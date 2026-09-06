@@ -55,7 +55,7 @@ async function confirmRefillOperation(det, operationId, movement) {
     ...movement,
     operationId,
     estadoOperacion: 'confirmed',
-    confirmadaEn: Date.now()
+    confirmadaEn: firebase.database.ServerValue.TIMESTAMP
   });
 }
 
@@ -312,7 +312,7 @@ async function executeRefillOperation(operation) {
   if (!det) throw new Error('Sin determinante');
 
   const usuario = firebase.auth().currentUser?.email || 'sistema';
-  const fecha = Date.now();
+  const fecha = firebase.database.ServerValue.TIMESTAMP;
   const reserved = await reserveRefillOperation(det, operationId, {
     productoNombre: product.nombre,
     productoCodigo: product.codigoBarras,

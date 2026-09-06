@@ -112,14 +112,14 @@ async function main() {
     await runWithLoggedGuaranteedRestore(async () => {
       await request('PUT', `productos/${QA_DETERMINANTE}/__qa_restore_probe_product`, {
         codigoBarras: '__qa_restore_probe_product', nombre: 'PROBE QA', marca: 'ÁGUILA QA', piezasPorCaja: 1,
-        actualizadoPor: QA_EMAIL, fechaActualizacion: 1787356800001,
-        lotes: { probe: { bodega: 'QA_BODEGA_A', fechaCaducidad: '2027-12-31', stock: 99, actualizado: 1787356800001 } }
+        actualizadoPor: QA_EMAIL, fechaActualizacion: { ".sv": "timestamp" },
+        lotes: { probe: { bodega: 'QA_BODEGA_A', fechaCaducidad: '2027-12-31', stock: 99, actualizado: { ".sv": "timestamp" } } }
       }, 'WRITE_PROBE_PRODUCT');
       await request('PUT', `movimientos/${QA_DETERMINANTE}/__qa_restore_probe_movement`, {
         tipo: 'qa_probe', productoNombre: 'PROBE QA', productoCodigo: '__qa_restore_probe_product', marca: 'ÁGUILA QA',
-        cajasMovidas: 1, piezasMovidas: 1, bodegasafectadas: [{ bodega: 'QA_BODEGA_A', tomado: 1 }], fecha: 1787356800001, usuario: QA_EMAIL
+        cajasMovidas: 1, piezasMovidas: 1, bodegasafectadas: [{ bodega: 'QA_BODEGA_A', tomado: 1 }], fecha: { ".sv": "timestamp" }, usuario: QA_EMAIL
       }, 'WRITE_PROBE_MOVEMENT');
-      await request('PATCH', `productos/${QA_DETERMINANTE}/QA-000000000002/lotes/qa-normal-a`, { stock: 41, actualizado: 1787356800001 }, 'MODIFY_QA_STOCK');
+      await request('PATCH', `productos/${QA_DETERMINANTE}/QA-000000000002/lotes/qa-normal-a`, { stock: 41, actualizado: 12345678 }, 'MODIFY_QA_STOCK_FAKE');
       await request('PUT', `auditorias/${QA_DETERMINANTE}/__qa_restore_probe_audit`, {
         producto: 'PROBE QA', codigo: '__qa_restore_probe_product', bodega: 'QA_BODEGA_A', loteId: 'probe', fechaCaducidad: '2027-12-31',
         esperado: 99, contado: 98, diferencia: -1, fecha: '2026-08-23T00:00:00.000Z', usuario: QA_EMAIL, modo: 'qa_probe'

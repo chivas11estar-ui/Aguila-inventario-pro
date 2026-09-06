@@ -259,7 +259,7 @@ async function guardarProducto(formData) {
 
   const usuario = firebase.auth().currentUser?.email || 'sistema';
   const loteId = generarLoteId(formData.ubicacion, validated.fechaCaducidad);
-  const ahora = Date.now();
+  const ahora = firebase.database.ServerValue.TIMESTAMP;
   const cajasLlegadas = validated.cajas;
   const piezasPorCaja = validated.piezasPorCaja;
   const bodega = formData.ubicacion?.trim() || 'General';
@@ -391,7 +391,7 @@ async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) 
         
         firebase.database()
           .ref(timestampPath)
-          .set(Date.now());
+          .set(firebase.database.ServerValue.TIMESTAMP);
         resolve(nuevoValor);
       }
     });
@@ -412,7 +412,7 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
   if (cantidadSolicitada <= 0) throw new Error('Cantidad inválida');
 
   const productRef = firebase.database().ref('productos/' + det + '/' + safeCode);
-  const ahora = Date.now();
+  const ahora = firebase.database.ServerValue.TIMESTAMP;
   const usuario = firebase.auth().currentUser?.email || 'sistema';
   let detalleConfirmado = [];
   let stockDisponible = 0;
@@ -501,7 +501,7 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
   if (!safeCode) throw new Error('Código inválido');
 
   const productRef = firebase.database().ref('productos/' + det + '/' + safeCode);
-  const ahora = Date.now();
+  const ahora = firebase.database.ServerValue.TIMESTAMP;
   const usuario = firebase.auth().currentUser?.email || 'sistema';
   const RECEPTION = window.INVENTORY_CORE.RECEPTION_WAREHOUSE;
 
@@ -706,7 +706,7 @@ async function handleAddProductV2(event) {
       if (!safeCode) throw new Error('Código de barras inválido');
 
       const usuario = firebase.auth().currentUser?.email || 'sistema';
-      const ahora = Date.now();
+      const ahora = firebase.database.ServerValue.TIMESTAMP;
       const productRef = firebase.database().ref('productos/' + det + '/' + safeCode);
 
       await new Promise((resolve, reject) => {

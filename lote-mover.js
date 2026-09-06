@@ -186,7 +186,7 @@
           delete lotes[loteOrigen.loteId];
         } else {
           lotes[loteOrigen.loteId].stock = parseFloat(nuevoStockOrg.toFixed(2));
-          lotes[loteOrigen.loteId].actualizado = Date.now();
+          lotes[loteOrigen.loteId].actualizado = firebase.database.ServerValue.TIMESTAMP;
         }
 
         // 2. Sumar al destino
@@ -195,18 +195,18 @@
 
         if (loteDestActual) {
           lotes[loteDestinoId].stock = parseFloat(nuevoStockDest.toFixed(2));
-          lotes[loteDestinoId].actualizado = Date.now();
+          lotes[loteDestinoId].actualizado = firebase.database.ServerValue.TIMESTAMP;
         } else {
           lotes[loteDestinoId] = {
             bodega: bodegaDestino,
             fechaCaducidad: loteOrigen.fechaCaducidad || '',
             stock: parseFloat(nuevoStockDest.toFixed(2)),
-            actualizado: Date.now()
+            actualizado: firebase.database.ServerValue.TIMESTAMP
           };
         }
 
         currentData.lotes = lotes;
-        currentData.fechaActualizacion = Date.now();
+        currentData.fechaActualizacion = firebase.database.ServerValue.TIMESTAMP;
         currentData.actualizadoPor = (firebase.auth().currentUser && firebase.auth().currentUser.email) || 'sistema';
 
         return currentData;
@@ -223,7 +223,7 @@
           // Registrar en historial (fuera de la transacción pero esperado)
           try {
             await firebase.database().ref('movimientos/' + det).push({
-              timestamp: Date.now(),
+              timestamp: firebase.database.ServerValue.TIMESTAMP,
               tipo: 'movimiento_bodega',
               codigoBarras: safeCode,
               nombre: producto.nombre || '',
