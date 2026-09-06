@@ -394,10 +394,15 @@ async function registrarConteo() {
           targetLoteId = arrival.loteId;
       }
 
-      await window.asignarStockDesdeRecepcion(codigo, currentAuditWarehouse, targetLoteId, cantidadAMover);
+      const res = await window.asignarStockDesdeRecepcion(codigo, currentAuditWarehouse, targetLoteId, cantidadAMover);
 
-      // Si después de mover de recepción aún hay diferencia (excedente confirmado), ajustamos el remanente
-      const diferenciaRestante = cajasContadas - (stockActualSistema + cantidadAMover);
+      if (!res || res.committed !== true || res.moved !== cantidadAMover) {
+        showToast('⚠️ No se pudo completar el movimiento desde Recepción. El inventario cambió mientras realizabas la auditoría. Vuelve a intentar.', 'error');
+        return;
+      }
+
+      // Si después de mover de recepción aún hay diferencia (excedente confirmado), ajustamos el remanente usando res.moved confirmado
+      const diferenciaRestante = cajasContadas - (stockActualSistema + res.moved);
       if (Math.abs(diferenciaRestante) > 0.001) {
           await modificarStock(codigo, cajasContadas, 'establecer', targetLoteId);
       }
@@ -651,13 +656,12 @@ async function saveQuickAudit() {
 
         const res = await window.asignarStockDesdeRecepcion(safeCode, currentAuditWarehouse, targetLoteId, cantidadAMover);
 
-        if (res.committed) {
-          const finalExpected = stockActualBodega + res.moved;
-          if (Math.abs(item.quantity - finalExpected) > 0.001) {
-            await modificarStock(safeCode, item.quantity, 'establecer', targetLoteId);
-          }
-        } else {
-          // Si la asignación falló (ej. otro ya se llevó la recepción), hacemos ajuste directo
+        if (!res || res.committed !== true || res.moved !== cantidadAMover) {
+          throw new Error('No se pudo completar el movimiento desde Recepción. El inventario cambió mientras realizabas la auditoría. Vuelve a intentar.');
+        }
+
+        const finalExpected = stockActualBodega + res.moved;
+        if (Math.abs(item.quantity - finalExpected) > 0.001) {
           await modificarStock(safeCode, item.quantity, 'establecer', targetLoteId);
         }
       } else {
@@ -694,18 +698,21 @@ async function saveQuickAudit() {
 
       successCount++;
     } catch (error) {
-      console.error(`❌ Falló item ${item.codigoBarras}:`, error);
+      console.error(`❌ Falló item ${item.codigoBarras}:`, error.message);
       failCount++;
     }
   }
 
-  if (successCount > 0) {
-    showToast(`✅ ${successCount} productos guardados`, 'success');
-    if (failCount > 0) showToast(`⚠️ ${failCount} errores detectados`, 'warning');
+  if (failCount === 0 && successCount > 0) {
+    showToast(`✅ Auditoría Rápida completada: ${successCount} PASS / 0 FAIL`, 'success');
+    endQuickAudit();
+    if (typeof window.cargarInventario === 'function') window.cargarInventario();
+  } else if (successCount > 0 && failCount > 0) {
+    showToast(`⚠️ Auditoría parcial: ${successCount} PASS / ${failCount} FAIL. No se pudo completar el movimiento desde Recepción para algunos productos.`, 'warning');
     endQuickAudit();
     if (typeof window.cargarInventario === 'function') window.cargarInventario();
   } else {
-    showToast('❌ No se pudo guardar ningún cambio', 'error');
+    showToast(`❌ Auditoría fallida: 0 PASS / ${failCount} FAIL. No se pudo completar el movimiento desde Recepción. El inventario cambió mientras realizabas la auditoría. Vuelve a intentar.`, 'error');
   }
 }
 

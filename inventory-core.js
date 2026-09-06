@@ -505,7 +505,7 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
   const usuario = firebase.auth().currentUser?.email || 'sistema';
   const RECEPTION = window.INVENTORY_CORE.RECEPTION_WAREHOUSE;
 
-  console.log(`🚀 [CORE] Iniciando balanceo desde recepción para ${safeCode} -> ${bodegaDestino}`);
+  console.log(`🚀 [CORE] Iniciando balanceo STRICT desde recepción para ${safeCode} -> ${bodegaDestino}`);
 
   return new Promise((resolve, reject) => {
     let moved = 0;
@@ -534,18 +534,24 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
 
       const stockDisponible = parseFloat(loteOrig.stock) || 0;
       const solicitado = parseFloat(cantidadACubrir) || 0;
-      const aMoverReal = Math.min(stockDisponible, solicitado);
 
-      if (aMoverReal <= 0.001) {
-        console.warn(`[CORE] Nada que mover desde recepción para caducidad ${loteDest.fechaCaducidad}`);
+      if (solicitado <= 0.001) {
+        console.warn(`[CORE] Cantidad solicitada inválida o cero`);
         moved = 0;
         return undefined;
       }
 
-      moved = aMoverReal;
+      // STRICT MODE: Si stockDisponible < solicitado, rechazar completamente. Cero movimiento parcial.
+      if (stockDisponible + 0.001 < solicitado) {
+        console.warn(`[CORE] STRICT REJECT: Stock en recepción insuficiente (${stockDisponible} < ${solicitado})`);
+        moved = 0;
+        return undefined;
+      }
 
-      // 1. Restar de recepción
-      const nuevoStockOrig = parseFloat((stockDisponible - aMoverReal).toFixed(2));
+      moved = solicitado;
+
+      // 1. Restar exactamente lo solicitado de recepción
+      const nuevoStockOrig = parseFloat((stockDisponible - solicitado).toFixed(2));
       if (nuevoStockOrig <= 0.001) {
         delete lotes[loteOrigId];
       } else {
@@ -553,9 +559,9 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
         lotes[loteOrigId].actualizado = ahora;
       }
 
-      // 2. Sumar a bodega destino
+      // 2. Sumar exactamente lo solicitado a bodega destino
       const stockDestinoActual = parseFloat(loteDest.stock) || 0;
-      lotes[loteDestinoId].stock = parseFloat((stockDestinoActual + aMoverReal).toFixed(2));
+      lotes[loteDestinoId].stock = parseFloat((stockDestinoActual + solicitado).toFixed(2));
       lotes[loteDestinoId].actualizado = ahora;
 
       // Actualizar metadata raíz
@@ -569,10 +575,20 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
         console.error('❌ [TRANSACTION ERROR] Asignación fallida:', error);
         reject(error);
       } else if (!committed) {
-        resolve({ moved: 0, snapshot: snapshot.val(), committed: false });
+        console.warn('⚠️ [TRANSACTION] Asignación STRICT rechazada o en conflicto');
+        resolve({
+          committed: false,
+          moved: 0,
+          code: 'STOCK_RECEPCION_INSUFICIENTE_O_CONFLICTO'
+        });
       } else {
-        console.log('✅ [TRANSACTION] Balanceo completado con éxito');
-        resolve({ moved, snapshot: snapshot.val(), committed: true });
+        console.log('✅ [TRANSACTION] Balanceo STRICT completado con éxito. Movido:', moved);
+        resolve({
+          committed: true,
+          moved,
+          code: null,
+          snapshot: snapshot.val()
+        });
       }
     });
   });

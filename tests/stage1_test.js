@@ -40,9 +40,15 @@ function simulateTransaction(currentProduct, bodegaDestino, loteDestinoId, canti
 
     const stockDisponible = parseFloat(loteOrig.stock) || 0;
     const solicitado = parseFloat(cantidadACubrir) || 0;
-    const aMoverReal = Math.min(stockDisponible, solicitado);
 
-    if (aMoverReal <= 0.001) return { error: 'NOTHING_TO_MOVE' };
+    if (solicitado <= 0.001) return { error: 'NOTHING_TO_MOVE' };
+
+    // STRICT MODE: Rechazar completamente si stockDisponible < solicitado
+    if (stockDisponible + 0.001 < solicitado) {
+        return { error: 'STOCK_RECEPCION_INSUFICIENTE_O_CONFLICTO', moved: 0, committed: false };
+    }
+
+    const aMoverReal = solicitado;
 
     // 1. Restar de recepción
     const nuevoStockOrig = parseFloat((stockDisponible - aMoverReal).toFixed(2));
@@ -57,7 +63,7 @@ function simulateTransaction(currentProduct, bodegaDestino, loteDestinoId, canti
     lotes[loteDestinoId].stock = parseFloat((stockDestinoActual + aMoverReal).toFixed(2));
 
     const updatedProduct = { ...currentProduct, lotes };
-    return { success: true, updatedProduct };
+    return { success: true, updatedProduct, moved: aMoverReal, committed: true };
 }
 
 function calculateTotal(product) {
@@ -108,13 +114,13 @@ if (!resC.updatedProduct.lotes[LOTE_ORIG_ID] && resC.updatedProduct.lotes[LOTE_D
     console.error('❌ FAIL:', resC.updatedProduct.lotes);
 }
 
-// PRUEBA D: Intentar mover mas de lo disponible (Greedy mode)
-console.log('Prueba D: Intentar mover 101 (Debe mover 100)');
+// PRUEBA D: Intentar mover más de lo disponible (STRICT MODE: debe rechazar)
+console.log('Prueba D: Intentar mover 101 de 100 (STRICT MODE: debe rechazar)');
 const resD = simulateTransaction(initialState, "Bodega 12", LOTE_DEST_ID, 101);
-if (resD.updatedProduct.lotes[LOTE_DEST_ID].stock === 100 && !resD.updatedProduct.lotes[LOTE_ORIG_ID]) {
-    console.log('✅ PASS: Movió el máximo disponible (100) sin sobregiro.');
+if (resD.error === 'STOCK_RECEPCION_INSUFICIENTE_O_CONFLICTO' && resD.committed === false && resD.moved === 0) {
+    console.log('✅ PASS: Rechazado limpiamente por STOCK_RECEPCION_INSUFICIENTE_O_CONFLICTO sin movimiento parcial.');
 } else {
-    console.error('❌ FAIL: Comportamiento inesperado.', resD.updatedProduct.lotes);
+    console.error('❌ FAIL: Comportamiento inesperado en STRICT MODE.', resD);
 }
 
 // PRUEBA F: Verificación de Invariante
