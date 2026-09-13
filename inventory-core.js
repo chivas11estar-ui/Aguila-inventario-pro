@@ -386,7 +386,8 @@ const BASE_CATALOGO_PRODUCTOS = {
 };
 
 // ============================================================
-// 5. BUSCAR PRODUCTO — retorna info + lotes expandidos
+// ============================================================
+// 5. BUSCADOR INTELIGENTE MULTI-TIENDA (Firebase RTDB + Catálogo Maestro)
 // ============================================================
 async function buscarCatalogoPorNombre(query) {
   if (!query || query.trim().length < 2) return [];
@@ -399,9 +400,10 @@ async function buscarCatalogoPorNombre(query) {
   try {
     const now = Date.now();
     const cache = window.INVENTORY_CORE._catalogCache;
-    if (cache?.data && (now - (cache.timestamp || 0) <= 3600000)) {
+    // Cache de 30s para refresco dinámico cuando otras tiendas agreguen productos
+    if (cache?.data && (now - (cache.timestamp || 0) <= 30000)) {
       catalog = { ...catalog, ...cache.data };
-    } else {
+    } else if (typeof firebase !== 'undefined' && typeof firebase.database === 'function') {
       const snapshot = await firebase.database().ref('catalogoProductos').once('value');
       const val = snapshot.val();
       if (val && typeof val === 'object') {
@@ -413,12 +415,19 @@ async function buscarCatalogoPorNombre(query) {
     console.warn('⚡ [CORE] Usando catálogo integrado oficial de alta velocidad');
   }
 
-  // Merging: incluir también productos ya existentes en la tienda local
+  // Merging: incluir también productos ya existentes en la tienda local o memoria
   const items = Object.entries(catalog).map(([codigo, data]) => ({ codigo, ...data }));
   if (window.inventoryStore && typeof window.inventoryStore === 'object') {
     Object.entries(window.inventoryStore).forEach(([code, p]) => {
       if (!catalog[code]) {
         items.push({ codigo: code, nombre: p.nombre, marca: p.marca, piezasPorCaja: p.piezasPorCaja });
+      }
+    });
+  }
+  if (window.INVENTORY_STATE?.productos && Array.isArray(window.INVENTORY_STATE.productos)) {
+    window.INVENTORY_STATE.productos.forEach(p => {
+      if (p.codigoBarras && !catalog[p.codigoBarras] && !items.some(it => it.codigo === p.codigoBarras)) {
+        items.push({ codigo: p.codigoBarras, nombre: p.nombre, marca: p.marca, piezasPorCaja: p.piezasPorCaja });
       }
     });
   }
@@ -431,13 +440,106 @@ async function buscarCatalogoPorNombre(query) {
     .sort((a, b) => {
       const aName = strip(a.nombre);
       const bName = strip(b.nombre);
-      // Puntuación: dar máxima prioridad si los términos de búsqueda están presentes en el nombre
       const aInName = terms.every(t => aName.includes(t)) ? 2 : (terms.some(t => aName.includes(t)) ? 1 : 0);
       const bInName = terms.every(t => bName.includes(t)) ? 2 : (terms.some(t => bName.includes(t)) ? 1 : 0);
       if (aInName !== bInName) return bInName - aInName;
       return a.nombre.localeCompare(b.nombre);
     })
     .slice(0, 25);
+}
+
+/**
+ * Conecta el listener en tiempo real al catálogo global de Firebase (/catalogoProductos).
+ * Si un promotor en CUALQUIER otra tienda da de alta o modifica un producto,
+ * se recibe en tiempo real en los dispositivos de todos los demás promotores.
+ */
+function iniciarSincronizacionEnTiempoRealCatalogo() {
+  if (window._catalogoRealtimeActive) return;
+  if (typeof firebase === 'undefined' || typeof firebase.database !== 'function') return;
+
+  try {
+    const catalogRef = firebase.database().ref('catalogoProductos');
+    window._catalogoRealtimeActive = true;
+
+    catalogRef.on('child_added', (snapshot) => {
+      const code = snapshot.key;
+      const val = snapshot.val();
+      if (code && val) {
+        if (!window.INVENTORY_CORE._catalogCache) {
+          window.INVENTORY_CORE._catalogCache = { data: { ...BASE_CATALOGO_PRODUCTOS }, timestamp: Date.now() };
+        }
+        window.INVENTORY_CORE._catalogCache.data[code] = {
+          nombre: val.nombre,
+          marca: val.marca,
+          piezasPorCaja: Number(val.piezasPorCaja) || 24,
+          categoria: val.categoria || val.marca
+        };
+      }
+    });
+
+    catalogRef.on('child_changed', (snapshot) => {
+      const code = snapshot.key;
+      const val = snapshot.val();
+      if (code && val && window.INVENTORY_CORE._catalogCache?.data) {
+        window.INVENTORY_CORE._catalogCache.data[code] = {
+          nombre: val.nombre,
+          marca: val.marca,
+          piezasPorCaja: Number(val.piezasPorCaja) || 24,
+          categoria: val.categoria || val.marca
+        };
+      }
+    });
+
+    console.log('📡 [CATÁLOGO] Sincronización multi-tienda en tiempo real activa en Firebase');
+  } catch (err) {
+    console.warn('⚠️ [CATÁLOGO] No se pudo conectar sincronización en tiempo real:', err.message);
+  }
+}
+
+/**
+ * Sube automáticamente al catálogo compartido de Firebase los productos que una tienda tenga
+ * registrados en su determinante local y que aún no estén en /catalogoProductos.
+ */
+function sincronizarProductosLocalesAlCatalogoGlobal(productsObject) {
+  if (!productsObject || typeof productsObject !== 'object') return;
+  if (typeof firebase === 'undefined' || typeof firebase.database !== 'function') return;
+  const user = firebase.auth().currentUser;
+  if (!user) return;
+
+  setTimeout(async () => {
+    try {
+      const updates = {};
+      const ahora = (firebase.database.ServerValue && firebase.database.ServerValue.TIMESTAMP)
+        ? firebase.database.ServerValue.TIMESTAMP
+        : Date.now();
+      const existingCatalog = window.INVENTORY_CORE._catalogCache?.data || BASE_CATALOGO_PRODUCTOS;
+
+      for (const [code, prod] of Object.entries(productsObject)) {
+        if (!prod || !prod.nombre) continue;
+        const safeCode = sanitizeBarcode(code);
+        if (!safeCode) continue;
+
+        // Si no está registrado en el catálogo compartido o le faltan piezas
+        if (!existingCatalog[safeCode] || !existingCatalog[safeCode].piezasPorCaja) {
+          updates[`catalogoProductos/${safeCode}`] = {
+            nombre: prod.nombre.trim(),
+            marca: (prod.marca && prod.marca.trim()) || 'Otra',
+            piezasPorCaja: Number(prod.piezasPorCaja) || 24,
+            categoria: (prod.marca && prod.marca.trim()) || 'Otra',
+            creadoEn: ahora,
+            creadoPor: user.uid
+          };
+        }
+      }
+
+      if (Object.keys(updates).length > 0) {
+        await firebase.database().ref().update(updates);
+        console.log(`🌐 [CATÁLOGO] ${Object.keys(updates).length} productos de esta tienda compartidos a todas las demás tiendas en Firebase.`);
+      }
+    } catch (e) {
+      console.warn('⚠️ [CATÁLOGO] Sincronización local-a-global en pausa:', e.message);
+    }
+  }, 2500);
 }
 
 /**
@@ -520,20 +622,29 @@ async function buscarProductoPorCodigo(codigoBarras) {
   const det = await getCachedDeterminante();
   if (!det) return null;
 
-  const ref = getProductRef(det, codigoBarras);
+  const safeCode = sanitizeBarcode(codigoBarras);
+  if (!safeCode) return null;
+
+  const ref = getProductRef(det, safeCode);
   if (!ref) return null;
 
   try {
     const snapshot = await ref.once('value');
 
+    // Si el producto no existe aún en esta tienda local, buscarlo en el catálogo global de Firebase
     if (!snapshot.exists()) {
-      const catalogRef = getCatalogProductRef(codigoBarras);
+      // 1. Consultar /catalogoProductos en Firebase (escrito por cualquier otra tienda o promotor)
+      const catalogRef = getCatalogProductRef(safeCode);
       const catalogSnapshot = catalogRef ? await catalogRef.once('value') : null;
 
       if (catalogSnapshot?.exists()) {
+        const catData = catalogSnapshot.val();
         return {
-          ...catalogSnapshot.val(),
-          codigoBarras: codigoBarras.trim(),
+          nombre: catData.nombre || '',
+          marca: catData.marca || 'Otra',
+          piezasPorCaja: Number(catData.piezasPorCaja) || 24,
+          categoria: catData.categoria || catData.marca || 'Otra',
+          codigoBarras: safeCode,
           stockTotal: 0,
           lotes: [],
           _exists: false,
@@ -542,15 +653,32 @@ async function buscarProductoPorCodigo(codigoBarras) {
         };
       }
 
-      // Fallback a catálogo base integrado offline
-      const cleanCode = codigoBarras.trim();
-      const baseProduct = BASE_CATALOGO_PRODUCTOS[cleanCode];
+      // 2. Consultar memoria caché en tiempo real (por si otra tienda lo agregó hace segundos)
+      const cached = window.INVENTORY_CORE?._catalogCache?.data?.[safeCode];
+      if (cached) {
+        return {
+          nombre: cached.nombre || '',
+          marca: cached.marca || 'Otra',
+          piezasPorCaja: Number(cached.piezasPorCaja) || 24,
+          categoria: cached.categoria || cached.marca || 'Otra',
+          codigoBarras: safeCode,
+          stockTotal: 0,
+          lotes: [],
+          _exists: false,
+          _catalogExists: true,
+          _ref: ref
+        };
+      }
+
+      // 3. Fallback a catálogo base integrado offline
+      const baseProduct = BASE_CATALOGO_PRODUCTOS[safeCode];
       if (baseProduct) {
         return {
           nombre: baseProduct.nombre,
           marca: baseProduct.marca,
-          piezasPorCaja: baseProduct.piezasPorCaja,
-          codigoBarras: cleanCode,
+          piezasPorCaja: Number(baseProduct.piezasPorCaja) || 24,
+          categoria: baseProduct.marca,
+          codigoBarras: safeCode,
           stockTotal: 0,
           lotes: [],
           _exists: false,
@@ -560,7 +688,7 @@ async function buscarProductoPorCodigo(codigoBarras) {
       }
 
       return {
-        codigoBarras: codigoBarras.trim(),
+        codigoBarras: safeCode,
         _exists: false,
         _catalogExists: false,
         _ref: ref
@@ -585,12 +713,6 @@ async function buscarProductoPorCodigo(codigoBarras) {
           actualizado: lote.actualizado
         });
       });
-      // Ordenar por caducidad más próxima primero
-      lotesArray.sort((a, b) => {
-        if (!a.fechaCaducidad) return 1;
-        if (!b.fechaCaducidad) return -1;
-        return new Date(a.fechaCaducidad) - new Date(b.fechaCaducidad);
-      });
     } else if (data.stockTotal !== undefined) {
       // Compatibilidad con productos V2 (estructura plana)
       stockTotal = parseFloat(data.stockTotal) || 0;
@@ -605,7 +727,7 @@ async function buscarProductoPorCodigo(codigoBarras) {
 
     return {
       ...data,
-      codigoBarras: codigoBarras.trim(),
+      codigoBarras: safeCode,
       stockTotal,
       lotes: lotesArray,
       _exists: true,
@@ -617,7 +739,6 @@ async function buscarProductoPorCodigo(codigoBarras) {
   }
 }
 
-// ============================================================
 // 6. GUARDAR PRODUCTO — quirúrgico por lote
 // ============================================================
 async function guardarProducto(formData) {
@@ -639,21 +760,52 @@ async function guardarProducto(formData) {
   const cajasLlegadas = validated.cajas;
   const piezasPorCaja = validated.piezasPorCaja;
 
-  // El catálogo compartido solo contiene datos descriptivos.
+  // Sincronizar catálogo global compartido en Firebase (/catalogoProductos) para TODAS las tiendas
   const catalogRef = getCatalogProductRef(safeCode);
-  const catalogSnapshot = await catalogRef.once('value');
-  if (!catalogSnapshot.exists()) {
-    await catalogRef.set({
-      nombre: formData.nombre.trim(),
-      marca: formData.marca.trim(),
-      piezasPorCaja,
-      ...(formData.categoria?.trim() ? { categoria: formData.categoria.trim() } : {}),
-      creadoEn: ahora,
-      creadoPor: firebase.auth().currentUser?.uid || 'sistema'
-    });
-    // Invalidad cache después de un alta exitosa en el catálogo
-    if (typeof window.INVENTORY_CORE.invalidateCatalogCache === 'function') {
-      window.INVENTORY_CORE.invalidateCatalogCache();
+  if (catalogRef) {
+    try {
+      const catalogSnapshot = await catalogRef.once('value');
+      const catVal = catalogSnapshot?.val();
+      const currentUid = firebase.auth().currentUser?.uid || 'sistema';
+
+      if (!catalogSnapshot.exists()) {
+        await catalogRef.set({
+          nombre: formData.nombre.trim(),
+          marca: formData.marca.trim(),
+          piezasPorCaja,
+          categoria: formData.marca.trim(),
+          creadoEn: ahora,
+          creadoPor: currentUid
+        });
+      } else if (catVal) {
+        const needsUpdate = (!catVal.nombre || catVal.nombre !== formData.nombre.trim() ||
+                             !catVal.piezasPorCaja || Number(catVal.piezasPorCaja) !== Number(piezasPorCaja) ||
+                             catVal.marca !== formData.marca.trim());
+        if (needsUpdate) {
+          await catalogRef.update({
+            nombre: formData.nombre.trim(),
+            marca: formData.marca.trim(),
+            piezasPorCaja,
+            categoria: formData.marca.trim(),
+            actualizadoEn: ahora,
+            actualizadoPor: currentUid
+          });
+        }
+      }
+
+      // Actualizar inmediatamente en memoria para consultas instantáneas
+      if (!window.INVENTORY_CORE) window.INVENTORY_CORE = {};
+      if (!window.INVENTORY_CORE._catalogCache || !window.INVENTORY_CORE._catalogCache.data) {
+        window.INVENTORY_CORE._catalogCache = { data: { ...BASE_CATALOGO_PRODUCTOS }, timestamp: Date.now() };
+      }
+      window.INVENTORY_CORE._catalogCache.data[safeCode] = {
+        nombre: formData.nombre.trim(),
+        marca: formData.marca.trim(),
+        piezasPorCaja,
+        categoria: formData.marca.trim()
+      };
+    } catch (catErr) {
+      console.warn('⚠️ [CORE] No se pudo sincronizar en catálogo global:', catErr.message);
     }
   }
 
@@ -1050,6 +1202,10 @@ async function cargarInventario() {
 
     window.INVENTORY_STATE.productos = productosExpandidos;
     console.log(`✅ [CORE V3] Inventario cargado: ${productosExpandidos.length} entradas`);
+    // Compartir en segundo plano productos de esta tienda hacia el catálogo global de Firebase
+    if (typeof sincronizarProductosLocalesAlCatalogoGlobal === 'function') {
+      sincronizarProductosLocalesAlCatalogoGlobal(productsObject);
+    }
 
     // Limpieza opcional de lotes (puedes activar esto para auditoría)
     if (typeof limpiarLotesAgotados === 'function') limpiarLotesAgotados();
@@ -1205,6 +1361,8 @@ window.BODEGAS_ESTANDAR_TODAS = BODEGAS_ESTANDAR_TODAS;
 window.buscarProductoPorCodigo = buscarProductoPorCodigo;
 window.buscarCatalogoPorNombre = buscarCatalogoPorNombre;
 window.sincronizarCatalogoBaseEnFirebase = sincronizarCatalogoBaseEnFirebase;
+window.iniciarSincronizacionEnTiempoRealCatalogo = iniciarSincronizacionEnTiempoRealCatalogo;
+window.sincronizarProductosLocalesAlCatalogoGlobal = sincronizarProductosLocalesAlCatalogoGlobal;
 window.guardarProducto = guardarProducto;
 window.modificarStock = modificarStock;
 window.modificarStockMultiLote = modificarStockMultiLote;

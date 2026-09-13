@@ -370,10 +370,13 @@ async function loadUserData(userId) {
         window.loadInventory();
       }
 
-      // Sincronizar catálogo maestro oficial con Firebase en segundo plano
+      // Sincronizar catálogo maestro oficial y conectar listener multi-tienda en segundo plano
       setTimeout(() => {
         if (typeof window.sincronizarCatalogoBaseEnFirebase === 'function') {
           window.sincronizarCatalogoBaseEnFirebase();
+        }
+        if (typeof window.iniciarSincronizacionEnTiempoRealCatalogo === 'function') {
+          window.iniciarSincronizacionEnTiempoRealCatalogo();
         }
       }, 1500);
 

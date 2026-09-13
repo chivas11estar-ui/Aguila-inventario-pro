@@ -641,6 +641,80 @@ await runAsyncTest('Prueba 14: Cacahuates (Mafer, Kacang, Karate) con Marca Caca
 });
 
 // -----------------------------------------------------------------
+// TEST 15: Búsqueda Multi-Tienda (Compartir productos entre distintas determinantes)
+// -----------------------------------------------------------------
+await runAsyncTest('Prueba 15: Búsqueda Multi-Tienda (Tienda A registra producto nuevo y Tienda B lo encuentra por código y nombre)', async () => {
+  // Configurar sesión de Promotor en Tienda 1 (Determinante 1001)
+  window.INVENTORY_CORE.determinante = '1001';
+  global.firebase.auth = () => ({
+    currentUser: { uid: 'promotor-tienda-1', email: 'tienda1@aguilapro.mx' }
+  });
+
+  const nuevoProductoTienda1 = {
+    codigoBarras: '7509999999991',
+    nombre: 'Galletas Chokis Nieve 80g',
+    marca: 'Gamesa',
+    piezasPorCaja: 24,
+    ubicacion: 'Galleta 1',
+    fechaCaducidad: '2026-12-31',
+    cajas: 10
+  };
+
+  // Tienda 1 guarda el producto nuevo
+  await window.guardarProducto(nuevoProductoTienda1);
+
+  // Verificar que se guardó en la determinante 1001
+  const snapTienda1 = await firebase.database().ref('productos/1001/7509999999991').once('value');
+  assert.ok(snapTienda1.exists(), 'Debe existir en la tienda 1001');
+
+  // Verificar que automáticamente se compartió al catálogo global (/catalogoProductos)
+  const snapGlobal = await firebase.database().ref('catalogoProductos/7509999999991').once('value');
+  assert.ok(snapGlobal.exists(), 'El producto debe registrarse en el catálogo global compartido para todas las tiendas');
+  assert.equal(snapGlobal.val().nombre, 'Galletas Chokis Nieve 80g');
+  assert.equal(snapGlobal.val().piezasPorCaja, 24);
+
+  // Ahora cambiamos de tienda: Promotor en Tienda 2 (Determinante 2002)
+  window.INVENTORY_CORE.determinante = '2002';
+  global.firebase.auth = () => ({
+    currentUser: { uid: 'promotor-tienda-2', email: 'tienda2@aguilapro.mx' }
+  });
+
+  // En la Tienda 2 no hay existencias locales aún de este producto
+  const snapTienda2 = await firebase.database().ref('productos/2002/7509999999991').once('value');
+  assert.strictEqual(snapTienda2.exists(), false, 'Tienda 2 todavía no tiene stock de este producto');
+
+  // 1. Tienda 2 busca por código de barras
+  const encontradoPorCodigo = await window.buscarProductoPorCodigo('7509999999991');
+  assert.ok(encontradoPorCodigo, 'Tienda 2 debe encontrar el producto registrado por Tienda 1');
+  assert.equal(encontradoPorCodigo._catalogExists, true, 'Debe marcar que existe en el catálogo global');
+  assert.equal(encontradoPorCodigo._exists, false, 'Debe indicar que en su tienda local es nuevo');
+  assert.equal(encontradoPorCodigo.nombre, 'Galletas Chokis Nieve 80g');
+  assert.equal(encontradoPorCodigo.marca, 'Gamesa');
+  assert.equal(encontradoPorCodigo.piezasPorCaja, 24);
+
+  // 2. Tienda 2 busca por nombre en el buscador
+  const encontradosPorNombre = await window.buscarCatalogoPorNombre('chokis nieve');
+  assert.ok(encontradosPorNombre.length > 0, 'Tienda 2 debe encontrarlo al escribir el nombre en el buscador');
+  assert.equal(encontradosPorNombre[0].codigo, '7509999999991');
+  assert.equal(encontradosPorNombre[0].piezasPorCaja, 24);
+
+  // 3. Tienda 2 registra llegada de 4 cajas en Recepción Ferrari sin tener que capturar nombre ni piezas
+  const recepcionTienda2 = {
+    codigoBarras: encontradoPorCodigo.codigoBarras,
+    nombre: encontradoPorCodigo.nombre,
+    marca: encontradoPorCodigo.marca,
+    piezasPorCaja: encontradoPorCodigo.piezasPorCaja,
+    ubicacion: '📥 Recepción',
+    fechaCaducidad: 'sin-fecha',
+    cajas: 4
+  };
+  await window.guardarProducto(recepcionTienda2);
+
+  const snapTienda2Confirmado = await firebase.database().ref('productos/2002/7509999999991').once('value');
+  assert.ok(snapTienda2Confirmado.exists(), 'Tienda 2 ahora tiene el producto en su stock gracias a los datos compartidos');
+});
+
+// -----------------------------------------------------------------
 // REPORTE FINAL DEL AGENTE ROMPEDOR DE CÓDIGO
 // -----------------------------------------------------------------
 console.log('\n======================================================');

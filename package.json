@@ -18,7 +18,8 @@
     "google-play"
   ],
   "author": "Jose A. G. Betancourt",
-  "license": "ISC",
+  "private": true,
+  "license": "UNLICENSED",
   "engines": {
     "node": "20"
   },

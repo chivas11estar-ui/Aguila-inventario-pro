@@ -28,7 +28,7 @@
     'security-utils.js?v=1.2',
     'ui.js?v=1.9',
     'listener-manager.js?v=1.0',
-    'inventory-core.js?v=5.8',
+    'inventory-core.js?v=5.9',
     'scanner-mlkit.js?v=7.2',
     'refill-safe.js?v=6.7',
     'inventory.js?v=3.3',
