@@ -12,6 +12,19 @@ let refillMode = 'exit';
 let refillSubmitPromise = null;
 let refillActiveOperationId = null;
 
+function safeEscape(str) {
+  if (typeof window !== 'undefined' && typeof window.escapeHtml === 'function' && window.escapeHtml !== safeEscape) {
+    return window.escapeHtml(str);
+  }
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+
 function createRefillOperationId() {
   const randomPart = Math.random().toString(36).slice(2, 10);
   return 'refill-' + Date.now().toString(36) + '-' + randomPart;
@@ -141,9 +154,9 @@ function initRefillAutocomplete() {
       const results = await window.buscarCatalogoPorNombre(query);
       if (results.length > 0) {
         suggestions.innerHTML = results.map(p => `
-          <div class="suggestion-item" data-code="${window.escapeHtml(p.codigo)}">
-            <strong>${window.escapeHtml(p.nombre)}</strong>
-            <small>${window.escapeHtml(p.marca)} • ${window.escapeHtml(p.codigo)}</small>
+          <div class="suggestion-item" data-code="${safeEscape(p.codigo)}">
+            <strong>${safeEscape(p.nombre)}</strong>
+            <small>${safeEscape(p.marca)} • ${safeEscape(p.codigo)}</small>
           </div>
         `).join('');
         suggestions.style.display = 'block';
@@ -176,22 +189,81 @@ setTimeout(initRefillAutocomplete, 1000);
 // 2. BÚSQUEDA Y SELECCIÓN
 window.searchProductForRefillSafe = async function(barcode) {
   if (!barcode || barcode.trim().length < 8) return;
+  const cleanCode = barcode.trim();
 
   try {
-    const producto = await buscarProductoPorCodigo(barcode);
-    if (!producto || !producto._exists) {
-      showToast('❌ Producto no registrado', 'error');
+    const searchFn = window.buscarProductoPorCodigo || (typeof buscarProductoPorCodigo === "function" ? buscarProductoPorCodigo : null);
+    const producto = searchFn ? await searchFn(cleanCode) : null;
+    const isEntryOrReception = (refillMode === 'entry' || refillMode === 'reception');
+
+    // Si no existe en tienda ni en catálogo y es modo salida
+    if ((!producto || (!producto._exists && !producto._catalogExists)) && !isEntryOrReception) {
+      showToast('❌ Producto no registrado para salidas', 'error');
       limpiarFormularioRefillSafe();
       return;
     }
 
+    const nombreInput = document.getElementById('refill-nombre');
+    const marcaSelect = document.getElementById('refill-marca');
+    const piezasInput = document.getElementById('refill-piezas');
+
+    // Caso 1: Producto nuevo en tienda (puede venir del catálogo global o ser alta manual)
+    if (!producto || !producto._exists) {
+      const fromCatalog = Boolean(producto?._catalogExists);
+      refillCurrentProduct = {
+        codigoBarras: cleanCode,
+        nombre: producto?.nombre || '',
+        marca: producto?.marca || 'Gamesa',
+        piezasPorCaja: producto?.piezasPorCaja || 24,
+        stockTotal: 0,
+        lotes: [],
+        _isNew: true,
+        _catalogExists: fromCatalog
+      };
+
+      if (nombreInput) {
+        nombreInput.value = producto?.nombre || '';
+        nombreInput.readOnly = fromCatalog;
+        if (!fromCatalog) nombreInput.placeholder = "Escribe el nombre del producto";
+      }
+      if (marcaSelect) {
+        marcaSelect.value = producto?.marca || 'Gamesa';
+        marcaSelect.disabled = fromCatalog;
+      }
+      if (piezasInput) {
+        piezasInput.value = producto?.piezasPorCaja || '';
+        piezasInput.readOnly = Boolean(fromCatalog && producto?.piezasPorCaja);
+        if (!piezasInput.value) piezasInput.placeholder = "Piezas por caja";
+      }
+
+      showToast(fromCatalog 
+        ? `📦 Encontrado en catálogo: ${producto.nombre}` 
+        : '✨ Producto nuevo: ingresa los datos para darlo de alta', 'info');
+
+      renderLoteSelector([]);
+      return;
+    }
+
+    // Caso 2: Producto existente en la tienda
     refillCurrentProduct = producto;
-    document.getElementById('refill-nombre').value = producto.nombre;
-    document.getElementById('refill-marca').value = producto.marca || 'Otra';
-    document.getElementById('refill-piezas').value = producto.piezasPorCaja || 0;
+    if (nombreInput) {
+      nombreInput.value = producto.nombre;
+      nombreInput.readOnly = true;
+    }
+    if (marcaSelect) {
+      marcaSelect.value = producto.marca || 'Otra';
+      marcaSelect.disabled = true;
+    }
+    if (piezasInput) {
+      piezasInput.value = producto.piezasPorCaja || 0;
+      piezasInput.readOnly = true;
+    }
 
     renderLoteSelector(producto.lotes || []);
-  } catch (e) { showToast('❌ Error de red', 'error'); }
+  } catch (e) {
+    console.error('[refill-safe] Error en búsqueda:', e);
+    showToast('❌ Error de red', 'error');
+  }
 };
 
 function renderLoteSelector(lotes) {
@@ -199,60 +271,125 @@ function renderLoteSelector(lotes) {
   if (!infoDiv) return;
   infoDiv.style.display = 'block';
 
-  // Filtrar lotes duplicados (mismo nombre y fecha) para limpiar la UI
-  const seenLotes = new Set();
-  const uniqueLotes = lotes.filter(l => {
-    const key = `${(l.bodega || '').trim().toLowerCase()}_${(l.fechaCaducidad || '').trim()}`;
-    if (seenLotes.has(key)) return false;
-    seenLotes.add(key);
-    return true;
+  const marca = refillCurrentProduct?.marca || document.getElementById('refill-marca')?.value || 'Gamesa';
+  const getEstandar = window.getBodegasEstandarParaMarca || (() => ['Galleta 1', 'Galleta 2', 'Galleta 3', 'Galleta 4']);
+  const bodegasEstandar = getEstandar(marca);
+
+  // Consolidar existencias por bodega física real
+  const stockPorBodega = {};
+  (lotes || []).forEach(l => {
+    const bName = window.normalizarNombreBodega ? window.normalizarNombreBodega(l.bodega) : (l.bodega || 'General').trim();
+    const st = parseFloat(l.stock) || 0;
+    stockPorBodega[bName] = (stockPorBodega[bName] || 0) + st;
   });
 
-  const validLotes = refillMode === 'entry' ? uniqueLotes : uniqueLotes.filter(l => l.stock > 0);
   let html = `<div style="padding:10px; background:rgba(59,130,246,0.1); border-radius:12px; margin-bottom:15px;">
-                <h4 style="margin:0;">📦 Stock Total: ${window.escapeHtml(refillCurrentProduct.stockTotal)} cajas</h4>
+                <h4 style="margin:0;">📦 Stock Total en Tienda: ${safeEscape(refillCurrentProduct?.stockTotal ?? 0)} cajas</h4>
               </div>`;
 
-  if (validLotes.length > 0) {
-    html += `<p style="font-size:11px; opacity:0.7;">${refillMode === 'entry' ? 'Selecciona destino:' : 'Selecciona bodega o deja vacío para "Auto-Relleno":'}</p>
-             <div style="display:grid; gap:8px;">`;
-    validLotes.forEach(l => {
-      const loteIdSafe = window.escapeHtml(l.loteId);
-      const bodegaSafe = window.escapeHtml(l.bodega);
-      const fechaSafe = l.fechaCaducidad ? ` (Vence: ${window.escapeHtml(l.fechaCaducidad)})` : ' (Sin fecha)';
-      html += `<div data-lote-id="${loteIdSafe}" data-bodega="${bodegaSafe}" class="aguila-lote-btn"
-                style="padding:12px; border-radius:10px; border:2px solid var(--border); cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
-                <div style="display:flex; flex-direction:column;">
-                  <strong>📍 ${bodegaSafe}</strong>
-                  <small style="font-size:10px; opacity:0.6;">${fechaSafe}</small>
-                </div>
-                <span style="font-weight:700;">${window.escapeHtml(l.stock)} <small>caj</small></span>
-               </div>`;
+  if (refillMode === 'entry') {
+    // Modo Entrada: Ofrecer bodegas estándar según categoría + bodegas ocasionales con stock
+    html += `<p style="font-size:12px; font-weight:700; color:var(--text); margin-bottom:8px;">
+              📍 Selecciona bodega de destino (${safeEscape(marca)}):
+            </p>`;
+    html += `<div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; margin-bottom:12px;">`;
+    
+    bodegasEstandar.forEach(bName => {
+      const stock = stockPorBodega[bName] || 0;
+      const bSafe = safeEscape(bName);
+      html += `
+        <button type="button" data-bodega="${bSafe}" class="aguila-bodega-btn"
+          style="padding:10px; border-radius:10px; border:2px solid var(--border); background:var(--card-bg); cursor:pointer; text-align:left; display:flex; flex-direction:column; justify-content:space-between;">
+          <span style="font-weight:800; font-size:13px; color:var(--primary);">📍 ${bSafe}</span>
+          <small style="font-size:11px; color:var(--muted); font-weight:600; margin-top:4px;">${stock > 0 ? stock + ' caj actuales' : 'Sin stock'}</small>
+        </button>
+      `;
     });
     html += `</div>`;
-  } else if (refillMode === 'entry') {
-    html += `<p style="font-size:11px; color:var(--primary); font-weight:700;">✨ No hay bodegas registradas. Crea una nueva abajo.</p>`;
+
+    // Si existen bodegas ocasionales con stock que no son estándar (ej. Azúcar, Aceites)
+    const bodegasOcasionales = Object.keys(stockPorBodega).filter(b => !bodegasEstandar.includes(b) && stockPorBodega[b] > 0);
+    if (bodegasOcasionales.length > 0) {
+      html += `<p style="font-size:11px; font-weight:700; color:var(--muted); margin-bottom:6px;">⚠️ Bodegas de Desborde con stock activo:</p>
+               <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">`;
+      bodegasOcasionales.forEach(bOcasional => {
+        const bSafe = safeEscape(bOcasional);
+        const st = stockPorBodega[bOcasional];
+        html += `
+          <button type="button" data-bodega="${bSafe}" class="aguila-bodega-btn"
+            style="padding:6px 10px; border-radius:8px; border:1px dashed var(--warning); background:rgba(245,158,11,0.08); cursor:pointer; font-size:12px;">
+            ⚠️ ${bSafe} (${st} caj)
+          </button>
+        `;
+      });
+      html += `</div>`;
+    }
+  } else {
+    // Modos de Salida (Rellenar anaquel / Piezas): Elegir lote con stock para descontar
+    const validLotes = (lotes || []).filter(l => (parseFloat(l.stock) || 0) > 0);
+    if (validLotes.length > 0) {
+      html += `<p style="font-size:11px; opacity:0.7;">Selecciona de qué bodega/lote tomar:</p>
+               <div style="display:grid; gap:8px;">`;
+      validLotes.forEach(l => {
+        const loteIdSafe = safeEscape(l.loteId);
+        const bodegaSafe = safeEscape(l.bodega);
+        const fechaSafe = l.fechaCaducidad ? ` (Vence: ${safeEscape(l.fechaCaducidad)})` : ' (Sin fecha)';
+        html += `<div data-lote-id="${loteIdSafe}" data-bodega="${bodegaSafe}" class="aguila-lote-btn"
+                  style="padding:12px; border-radius:10px; border:2px solid var(--border); cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
+                  <div style="display:flex; flex-direction:column;">
+                    <strong>📍 ${bodegaSafe}</strong>
+                    <small style="font-size:10px; opacity:0.6;">${fechaSafe}</small>
+                  </div>
+                  <span style="font-weight:700;">${safeEscape(l.stock)} <small>caj</small></span>
+                 </div>`;
+      });
+      html += `</div>`;
+    } else {
+      html += `<p style="font-size:12px; color:var(--muted); font-weight:700;">Sin stock en bodega. Las salidas se registrarán como entrada directa a anaquel.</p>`;
+    }
   }
 
   infoDiv.innerHTML = html;
 
-  // Delegación de eventos
-  infoDiv.querySelectorAll('.aguila-lote-btn').forEach((btn) => {
+  // Listeners para botones de bodega en modo Entrada
+  infoDiv.querySelectorAll('.aguila-bodega-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      window.seleccionarBodegaDestino(btn.dataset.bodega);
+    });
+  });
+
+  // Listeners para botones de lote en modo Salida
+  infoDiv.querySelectorAll('.aguila-lote-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       window.seleccionarLote(btn.dataset.loteId, btn.dataset.bodega);
     });
   });
 
-  // Si solo hay un lote en modo entrada, seleccionarlo automáticamente
+  // En modo Entrada, preseleccionar por defecto la primera bodega estándar si no hay nada escrito
   refillCurrentLoteId = null;
-  if (refillMode === 'entry' && validLotes.length === 1) {
-    window.seleccionarLote(validLotes[0].loteId, validLotes[0].bodega);
+  if (refillMode === 'entry') {
+    const currentWh = document.getElementById('refill-warehouse').value.trim();
+    const defaultWh = currentWh || bodegasEstandar[0] || 'Galleta 1';
+    window.seleccionarBodegaDestino(defaultWh);
   } else {
-    // Si no hay selección automática, resetear inputs de manual
     document.getElementById('refill-warehouse').value = '';
     actualizarVisibilidadManualEntry();
   }
 }
+
+window.seleccionarBodegaDestino = function(bodega) {
+  const normalized = window.normalizarNombreBodega ? window.normalizarNombreBodega(bodega) : bodega;
+  const whInput = document.getElementById('refill-warehouse');
+  if (whInput) whInput.value = normalized;
+
+  document.querySelectorAll('.aguila-bodega-btn').forEach(el => {
+    const isSelected = (el.dataset.bodega === normalized);
+    el.style.borderColor = isSelected ? 'var(--primary)' : 'var(--border)';
+    el.style.background = isSelected ? 'rgba(59,130,246,0.1)' : 'var(--card-bg)';
+  });
+
+  actualizarVisibilidadManualEntry();
+};
 
 window.seleccionarLote = function(id, bodega) {
   refillCurrentLoteId = id;
@@ -260,7 +397,8 @@ window.seleccionarLote = function(id, bodega) {
     el.style.borderColor = el.dataset.loteId === id ? 'var(--primary)' : 'var(--border)';
     el.style.background = el.dataset.loteId === id ? 'rgba(59,130,246,0.05)' : 'transparent';
   });
-  document.getElementById('refill-warehouse').value = bodega;
+  const whInput = document.getElementById('refill-warehouse');
+  if (whInput) whInput.value = bodega;
   actualizarVisibilidadManualEntry();
 };
 
@@ -275,15 +413,16 @@ function actualizarVisibilidadManualEntry() {
       warehouseInput.readOnly = true;
       warehouseInput.value = RECEPTION;
     }
-  } else if (refillMode === 'entry' && !refillCurrentLoteId) {
-    // Modo Entrada y NO se ha seleccionado un lote existente -> Mostrar fecha y permitir editar bodega
+  } else if (refillMode === 'entry') {
+    // En modo Entrada, la caducidad NUNCA debe ocultarse:
+    // el promotor debe poder registrar la caducidad de la nueva llegada.
     if (expiryGroup) expiryGroup.style.display = 'block';
     if (warehouseInput) {
       warehouseInput.readOnly = false;
-      warehouseInput.placeholder = "Escribe el nombre de la bodega";
+      warehouseInput.placeholder = "Selecciona o escribe la bodega";
     }
   } else {
-    // Otros modos o lote seleccionado -> Ocultar fecha y bloquear bodega
+    // Otros modos (salida, piezas)
     if (expiryGroup) expiryGroup.style.display = 'none';
     if (warehouseInput) {
       warehouseInput.readOnly = true;
@@ -339,24 +478,25 @@ async function executeRefillOperation(operation) {
 
     if (mode === 'entry' || mode === 'reception') {
       const RECEPTION = window.INVENTORY_CORE?.RECEPTION_WAREHOUSE || "📥 Recepción";
-      const targetWarehouse = mode === 'reception' ? RECEPTION : (warehouse || 'General');
+      const rawWarehouse = mode === 'reception' ? RECEPTION : (warehouse || 'General');
+      const targetWarehouse = (typeof window.normalizarNombreBodega === 'function')
+        ? window.normalizarNombreBodega(rawWarehouse)
+        : rawWarehouse.trim();
 
-      if (selectedLoteId && mode !== 'reception') {
-        await modificarStock(product.codigoBarras, totalCajas, 'sumar', selectedLoteId);
-        const selected = (product.lotes || []).find((lote) => lote.loteId === selectedLoteId);
-        result = { detalle: [{ loteId: selectedLoteId, bodega: selected?.bodega || targetWarehouse, tomado: totalCajas }] };
-      } else {
-        const arrival = await guardarProducto({
-          codigoBarras: product.codigoBarras,
-          nombre: product.nombre,
-          marca: product.marca || 'Otra',
-          piezasPorCaja: ppc,
-          ubicacion: targetWarehouse,
-          fechaCaducidad: expiryDate || '',
-          cajas: totalCajas
-        });
-        result = { detalle: [{ loteId: arrival.loteId, bodega: targetWarehouse, tomado: totalCajas }] };
-      }
+      const prodNombre = document.getElementById('refill-nombre')?.value.trim() || product.nombre || 'Sin nombre';
+      const prodMarca = document.getElementById('refill-marca')?.value || product.marca || 'Gamesa';
+
+      const saveFn = window.guardarProducto || (typeof guardarProducto === "function" ? guardarProducto : null);
+      const arrival = await saveFn({
+        codigoBarras: product.codigoBarras,
+        nombre: prodNombre,
+        marca: prodMarca,
+        piezasPorCaja: ppc,
+        ubicacion: targetWarehouse,
+        fechaCaducidad: expiryDate || '',
+        cajas: totalCajas
+      });
+      result = { detalle: [{ loteId: arrival.loteId, bodega: targetWarehouse, tomado: totalCajas }] };
       movementType = mode === 'reception' ? 'recepcion' : 'entrada';
       origenStock = mode === 'reception' ? 'recepcion_tarima' : 'entrada_bodega';
       stockBodegaDescontado = false;
@@ -368,12 +508,14 @@ async function executeRefillOperation(operation) {
       stockBodegaDescontado = false;
       stockMutationConfirmed = true;
     } else if (selectedLoteId) {
-      await modificarStock(product.codigoBarras, totalCajas, 'restar', selectedLoteId);
+      const modFn = window.modificarStock || (typeof modificarStock === "function" ? modificarStock : null);
+      await modFn(product.codigoBarras, totalCajas, 'restar', selectedLoteId);
       result = { detalle: [{ loteId: selectedLoteId, bodega: warehouse, tomado: totalCajas }] };
       movementType = 'salida';
       stockMutationConfirmed = true;
     } else {
-      result = await modificarStockMultiLote(product.codigoBarras, totalCajas);
+      const multiFn = window.modificarStockMultiLote || (typeof modificarStockMultiLote === "function" ? modificarStockMultiLote : null);
+      result = await multiFn(product.codigoBarras, totalCajas);
       movementType = 'salida';
       stockMutationConfirmed = true;
     }
@@ -447,14 +589,18 @@ window.handleRefillSubmitSafe = function(event) {
   let boxes;
   let ppc;
   try {
-    boxes = window.parseRequiredInteger(document.getElementById('refill-boxes').value, 'Cajas', 0);
-    ppc = window.parseRequiredInteger(refillCurrentProduct.piezasPorCaja, 'Piezas por caja', 1);
+    const rawBoxes = document.getElementById('refill-boxes')?.value;
+    boxes = parseFloat(rawBoxes) || 0;
+    if (boxes < 0) throw new Error('Cajas no puede ser negativo');
+
+    const ppcVal = refillCurrentProduct.piezasPorCaja || document.getElementById('refill-piezas')?.value;
+    ppc = window.parseRequiredInteger(ppcVal, 'Piezas por caja', 1);
   } catch (error) {
     showToast('⚠️ ' + error.message, 'warning');
     return Promise.resolve({ success: false, reason: 'INVALID_QUANTITY', error });
   }
   const pieces = parseInt(document.getElementById('refill-pieces').value) || 0;
-  const totalCajas = boxes + (pieces / ppc);
+  const totalCajas = parseFloat((boxes + (pieces / ppc)).toFixed(2));
 
   if (totalCajas <= 0) {
     showToast('⚠️ Cantidad inválida', 'warning');

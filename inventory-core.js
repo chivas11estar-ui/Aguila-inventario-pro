@@ -71,19 +71,84 @@ function parseRequiredInteger(value, fieldName, minimum) {
   return numeric;
 }
 
-function validateRequiredIsoLocalDate(value) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error('Fecha de caducidad debe ser una fecha válida YYYY-MM-DD');
-  const [year, month, day] = value.split('-').map(Number);
-  const date = new Date(year, month - 1, day);
-  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) throw new Error('Fecha de caducidad debe ser una fecha válida YYYY-MM-DD');
-  return value;
+function parseRequiredQuantity(value, fieldName, minimum = 0) {
+  const raw = typeof value === 'string' ? value.trim() : value;
+  if (raw === '' || raw === null || raw === undefined) throw new Error(fieldName + ' es obligatorio');
+  const numeric = Number(raw);
+  if (!Number.isFinite(numeric) || numeric < minimum || Object.is(numeric, -0)) {
+    throw new Error(fieldName + (minimum > 0 ? ' debe ser mayor que 0' : ' debe ser mayor o igual a 0'));
+  }
+  return parseFloat(numeric.toFixed(2));
 }
 
-function validateProductInput(formData) {
+function validateRequiredIsoLocalDate(value, allowEmpty = false) {
+  if (!value || typeof value !== 'string' || !value.trim()) {
+    if (allowEmpty) return '';
+    throw new Error('Fecha de caducidad debe ser una fecha válida YYYY-MM-DD');
+  }
+  const trimmed = value.trim();
+  if (trimmed === 'sin-fecha') return 'sin-fecha';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    if (allowEmpty) return 'sin-fecha';
+    throw new Error('Fecha de caducidad debe ser una fecha válida YYYY-MM-DD');
+  }
+  const [year, month, day] = trimmed.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    if (allowEmpty) return 'sin-fecha';
+    throw new Error('Fecha de caducidad debe ser una fecha válida YYYY-MM-DD');
+  }
+  return trimmed;
+}
+
+// Catálogo estándar de bodegas por marca / categoría oficial
+const BODEGAS_ESTANDAR_POR_MARCA = {
+  'Gamesa': ['Galleta 1', 'Galleta 2', 'Galleta 3', 'Galleta 4'],
+  'Sabritas': ['Botana 1', 'Botana 2', 'Botana 3', 'Botana 4'],
+  'Quaker': ['Avena', 'Cereal'],
+  'Sonric\'s': ['Dulces 1', 'Dulces 2'],
+  'Cacahuates': ['Botana 1', 'Botana 2', 'Botana 3', 'Botana 4'],
+  'default': ['General']
+};
+
+const BODEGAS_ESTANDAR_TODAS = [
+  'Galleta 1', 'Galleta 2', 'Galleta 3', 'Galleta 4',
+  'Botana 1', 'Botana 2', 'Botana 3', 'Botana 4',
+  'Avena', 'Cereal',
+  'Dulces 1', 'Dulces 2',
+  'General', '📥 Recepción'
+];
+
+function normalizarNombreBodega(nombre) {
+  if (!nombre || typeof nombre !== 'string') return 'General';
+  const trimmed = nombre.trim().replace(/\s+/g, ' ');
+  if (!trimmed) return 'General';
+
+  // Buscar coincidencia insensible a mayúsculas/minúsculas con bodegas estándar
+  const matched = BODEGAS_ESTANDAR_TODAS.find(b => b.toLowerCase() === trimmed.toLowerCase());
+  if (matched) return matched;
+
+  // Si es recepción
+  if (/recepci[oó]n/i.test(trimmed)) return '📥 Recepción';
+
+  // Capitalización de primera letra en palabras si es bodega personalizada
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
+function getBodegasEstandarParaMarca(marca) {
+  const m = (marca || '').trim();
+  return BODEGAS_ESTANDAR_POR_MARCA[m] || BODEGAS_ESTANDAR_POR_MARCA['default'];
+}
+
+function validateProductInput(formData, allowEmptyDate = false) {
+  const isReception = formData?.ubicacion === (window.INVENTORY_CORE?.RECEPTION_WAREHOUSE || "📥 Recepción")
+    || /recepci[oó]n/i.test(String(formData?.ubicacion || ''));
+  const canBeEmptyDate = allowEmptyDate || isReception || !formData?.fechaCaducidad;
+
   return {
-    cajas: parseRequiredInteger(formData?.cajas, 'Cajas', 0),
+    cajas: parseRequiredQuantity(formData?.cajas, 'Cajas', 0),
     piezasPorCaja: parseRequiredInteger(formData?.piezasPorCaja, 'Piezas por caja', 1),
-    fechaCaducidad: validateRequiredIsoLocalDate(formData?.fechaCaducidad)
+    fechaCaducidad: validateRequiredIsoLocalDate(formData?.fechaCaducidad, canBeEmptyDate)
   };
 }
 
@@ -250,7 +315,10 @@ async function buscarProductoPorCodigo(codigoBarras) {
 // 6. GUARDAR PRODUCTO — quirúrgico por lote
 // ============================================================
 async function guardarProducto(formData) {
-  const validated = validateProductInput(formData);
+  const isReception = formData?.ubicacion === (window.INVENTORY_CORE?.RECEPTION_WAREHOUSE || "📥 Recepción")
+    || /recepci[oó]n/i.test(String(formData?.ubicacion || ''));
+  const allowEmptyDate = !formData?.fechaCaducidad || isReception;
+  const validated = validateProductInput(formData, allowEmptyDate);
   const det = await getCachedDeterminante();
   if (!det) throw new Error('No se pudo obtener el determinante');
 
@@ -258,12 +326,12 @@ async function guardarProducto(formData) {
   if (!safeCode) throw new Error('Código de barras inválido');
 
   const usuario = firebase.auth().currentUser?.email || 'sistema';
-  const loteId = generarLoteId(formData.ubicacion, validated.fechaCaducidad);
+  const bodega = normalizarNombreBodega(formData.ubicacion);
+  const fechaCaducidad = validated.fechaCaducidad || 'sin-fecha';
+  const loteId = generarLoteId(bodega, fechaCaducidad);
   const ahora = firebase.database.ServerValue.TIMESTAMP;
   const cajasLlegadas = validated.cajas;
   const piezasPorCaja = validated.piezasPorCaja;
-  const bodega = formData.ubicacion?.trim() || 'General';
-  const fechaCaducidad = validated.fechaCaducidad;
 
   // El catálogo compartido solo contiene datos descriptivos.
   const catalogRef = getCatalogProductRef(safeCode);
@@ -812,8 +880,13 @@ if (document.readyState === 'loading') {
 window.getCachedDeterminante = getCachedDeterminante;
 window.sanitizeBarcode = sanitizeBarcode;
 window.parseRequiredInteger = parseRequiredInteger;
+window.parseRequiredQuantity = parseRequiredQuantity;
 window.validateProductInput = validateProductInput;
 window.generarLoteId = generarLoteId;
+window.normalizarNombreBodega = normalizarNombreBodega;
+window.getBodegasEstandarParaMarca = getBodegasEstandarParaMarca;
+window.BODEGAS_ESTANDAR_POR_MARCA = BODEGAS_ESTANDAR_POR_MARCA;
+window.BODEGAS_ESTANDAR_TODAS = BODEGAS_ESTANDAR_TODAS;
 window.buscarProductoPorCodigo = buscarProductoPorCodigo;
 window.buscarCatalogoPorNombre = buscarCatalogoPorNombre;
 window.guardarProducto = guardarProducto;

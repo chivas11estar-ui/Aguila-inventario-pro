@@ -139,8 +139,11 @@ function groupProductsByBarcode(productos) {
 
   productos.forEach(prod => {
     const codigo = prod.codigoBarras || prod.id;
-    // V2: soportar tanto 'stockTotal' (nueva estructura) como 'cajas' (legacy)
     const cajasProducto = parseFloat(prod.stockTotal) || parseFloat(prod.cajas) || 0;
+    const rawUbicacion = prod.ubicacion || 'General';
+    const ubicacionNormalizada = (typeof window.normalizarNombreBodega === 'function')
+      ? window.normalizarNombreBodega(rawUbicacion)
+      : rawUbicacion.trim();
 
     if (!agrupados[codigo]) {
       agrupados[codigo] = {
@@ -149,25 +152,53 @@ function groupProductsByBarcode(productos) {
         codigoBarras: prod.codigoBarras,
         piezasPorCaja: prod.piezasPorCaja,
         bodegas: [],
+        _bodegasMap: {},
         totalCajas: 0,
         totalPiezas: 0
       };
     }
 
-    agrupados[codigo].bodegas.push({
-      ubicacion: prod.ubicacion,
+    const prodEntry = agrupados[codigo];
+    const bKey = ubicacionNormalizada.toLowerCase();
+
+    if (!prodEntry._bodegasMap[bKey]) {
+      const nuevaBodega = {
+        ubicacion: ubicacionNormalizada,
+        cajas: 0,
+        fechaCaducidad: prod.fechaCaducidad || '',
+        id: prod.id,
+        loteId: prod.loteId || prod.id,
+        lotes: []
+      };
+      prodEntry._bodegasMap[bKey] = nuevaBodega;
+      prodEntry.bodegas.push(nuevaBodega);
+    }
+
+    const bodegaTarget = prodEntry._bodegasMap[bKey];
+    bodegaTarget.cajas = parseFloat((bodegaTarget.cajas + cajasProducto).toFixed(2));
+    bodegaTarget.lotes.push({
+      id: prod.id,
+      loteId: prod.loteId || prod.id,
       cajas: cajasProducto,
-      fechaCaducidad: prod.fechaCaducidad,
-      id: prod.id
+      fechaCaducidad: prod.fechaCaducidad || ''
     });
 
-    agrupados[codigo].totalCajas += cajasProducto;
-    agrupados[codigo].totalPiezas = Math.round(
-      agrupados[codigo].totalCajas * (prod.piezasPorCaja || 0)
+    if (prod.fechaCaducidad) {
+      if (!bodegaTarget.fechaCaducidad || new Date(prod.fechaCaducidad) < new Date(bodegaTarget.fechaCaducidad)) {
+        bodegaTarget.fechaCaducidad = prod.fechaCaducidad;
+      }
+    }
+
+    prodEntry.totalCajas = parseFloat((prodEntry.totalCajas + cajasProducto).toFixed(2));
+    prodEntry.totalPiezas = Math.round(
+      prodEntry.totalCajas * (prod.piezasPorCaja || 0)
     );
   });
 
-  return Object.values(agrupados);
+  return Object.values(agrupados).map(p => {
+    delete p._bodegasMap;
+    return p;
+  });
 }
 
 // ============================================================

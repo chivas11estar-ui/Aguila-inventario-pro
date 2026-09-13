@@ -318,14 +318,15 @@ function renderProductCard(product, targetId) {
 // ============================================================
 function renderMultipleWarehouses(product, salesAvg = 0) {
   const productCodeArg = window.escapeHtml(`'${window.escapeJsStr(product.codigoBarras || '')}'`);
+  const activeBodegas = product.bodegas.filter(b => b.cajas > 0);
   return `
     <details class="bodega-details" style="background: var(--surface-dim); border-radius: 10px; border: 1px solid var(--border);">
       <summary style="cursor: pointer; font-weight: 700; color: var(--primary); padding: 12px; font-size: 13px; display: flex; align-items: center; gap: 8px;">
         <span class="material-icons-round" style="font-size:18px;">place</span>
-        Ubicado en ${Number(product.bodegas.length)} bodegas
+        Ubicado en ${Number(activeBodegas.length)} bodega(s) física(s)
       </summary>
       <ul style="list-style: none; padding: 0 12px 12px 12px; margin: 0; display: flex; flex-direction: column; gap: 8px;">
-        ${product.bodegas.filter(b => b.cajas > 0).map(bodega => {
+        ${activeBodegas.map(bodega => {
           const loteIdArg = window.escapeHtml(`'${window.escapeJsStr(bodega.id || '')}'`);
           const bodegaExpiry = bodega.fechaCaducidad ? new Date(bodega.fechaCaducidad) : null;
           const bodegaDays = bodegaExpiry 
@@ -341,7 +342,16 @@ function renderMultipleWarehouses(product, salesAvg = 0) {
               <div style="font-size: 11px; color: var(--primary); font-weight: 600;">📈 Promedio: ${salesAvg} pzas/día</div>
               ${bodegaDays !== null ? `
                 <div style="font-size: 11px; color: ${bodegaDays <= 30 ? 'var(--error)' : 'var(--muted)'}; font-weight: 500; margin-top: 2px;">
-                  📅 Cad: ${window.escapeHtml(bodega.fechaCaducidad)} (${bodegaDays} días)
+                  📅 Cad. próxima: ${window.escapeHtml(bodega.fechaCaducidad)} (${bodegaDays} días)
+                </div>
+              ` : ''}
+              ${Array.isArray(bodega.lotes) && bodega.lotes.length > 1 ? `
+                <div style="font-size: 10px; color: var(--muted); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px;">
+                  ${bodega.lotes.map(l => `
+                    <span style="background: var(--surface-container); padding: 2px 6px; border-radius: 4px;">
+                      ${l.cajas} caj (${l.fechaCaducidad || 'Sin fecha'})
+                    </span>
+                  `).join('')}
                 </div>
               ` : ''}
               <div style="display:flex; gap:8px; margin-top:8px;">

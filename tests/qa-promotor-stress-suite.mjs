@@ -1,0 +1,353 @@
+/**
+ * ÁGUILA INVENTARIO PRO — SUITE DE ESTRÉS EXTREMA DEL AGENTE ROMPEDOR DE CÓDIGO
+ * Simula el comportamiento extremo y caótico del promotor en piso de ventas:
+ * - Altas de productos nuevos y del catálogo
+ * - Llegadas con fechas nuevas a bodegas existentes
+ * - Acumulación y suma atómica de stock
+ * - Cajas fraccionadas con piezas sueltas (decimales)
+ * - Eliminación de bodegas duplicadas ("Galleta 1" repetida)
+ * - Segregación de bodegas ocasionales (azúcar, aceites)
+ * - Recepción rápida sin fecha obligatoria inmediata
+ * - Estrés concurrente por doble clic rápido
+ */
+
+import assert from 'node:assert/strict';
+
+console.log('🔥 [AGENTE ROMPEDOR DE CÓDIGO] Iniciando Batería de Pruebas de Estrés Extremo...\n');
+
+// Mock Database en memoria que replica las transacciones de Firebase Realtime DB
+function createMockFirebaseDB() {
+  const store = {};
+
+  function getRef(path) {
+    return {
+      once: async (event) => {
+        const val = store[path] !== undefined ? JSON.parse(JSON.stringify(store[path])) : null;
+        return {
+          exists: () => val !== null && val !== undefined,
+          val: () => val
+        };
+      },
+      set: async (val) => {
+        store[path] = JSON.parse(JSON.stringify(val));
+      },
+      update: async (updates) => {
+        store[path] = Object.assign(store[path] || {}, JSON.parse(JSON.stringify(updates)));
+      },
+      transaction: (updateFn, onComplete) => {
+        try {
+          const current = store[path] !== undefined ? JSON.parse(JSON.stringify(store[path])) : null;
+          const updated = updateFn(current);
+          if (updated === undefined) {
+            if (onComplete) onComplete(null, false, { val: () => current });
+            return;
+          }
+          store[path] = JSON.parse(JSON.stringify(updated));
+          if (onComplete) onComplete(null, true, { val: () => store[path] });
+        } catch (err) {
+          if (onComplete) onComplete(err, false, null);
+        }
+      }
+    };
+  }
+
+  return {
+    ref: (path) => getRef(path),
+    _raw: store
+  };
+}
+
+// Emulador de entorno de navegador para los módulos
+global.document = {
+  readyState: 'complete',
+  addEventListener: () => {},
+  querySelector: () => null,
+  querySelectorAll: () => [],
+  getElementById: () => null
+};
+global.btoa = (str) => Buffer.from(str).toString('base64');
+global.unescape = (str) => decodeURI(str);
+
+global.window = {
+  INVENTORY_STATE: { productos: [] },
+  APP_STATE: { activeTab: 'refill' }
+};
+
+// Cargar funciones de inventory-core
+import { readFileSync } from 'node:fs';
+const coreCode = readFileSync('./inventory-core.js', 'utf8');
+
+// Ejecutar código del core en el contexto
+const mockDb = createMockFirebaseDB();
+global.firebase = {
+  auth: () => ({ currentUser: { email: 'promotor.qa@pepsico.com', uid: 'uid-promotor-qa' } }),
+  database: Object.assign(() => mockDb, {
+    ServerValue: { TIMESTAMP: 1773000000000 }
+  })
+};
+
+// Evaluación de los módulos
+eval(coreCode);
+const inventoryCode = readFileSync('./inventory.js', 'utf8');
+eval(inventoryCode);
+
+const DET = 'TIENDA_9999';
+window.INVENTORY_CORE.determinante = DET;
+window.getCachedDeterminante = async () => DET;
+
+let totalPasses = 0;
+let totalFails = 0;
+
+function runTest(name, fn) {
+  try {
+    fn();
+    console.log(`✅ [PASS] ${name}`);
+    totalPasses++;
+  } catch (err) {
+    console.error(`❌ [FAIL] ${name}:`, err.message);
+    totalFails++;
+  }
+}
+
+async function runAsyncTest(name, fn) {
+  try {
+    await fn();
+    console.log(`✅ [PASS] ${name}`);
+    totalPasses++;
+  } catch (err) {
+    console.error(`❌ [FAIL] ${name}:`, err.message);
+    totalFails++;
+  }
+}
+
+// -----------------------------------------------------------------
+// TEST 1: Validación y Cajas Decimales/Piezas Fraccionadas
+// -----------------------------------------------------------------
+runTest('Prueba 1: Cajas fraccionadas con piezas (ej. 3.5 cajas)', () => {
+  const result = window.validateProductInput({
+    cajas: '3.5',
+    piezasPorCaja: 24,
+    fechaCaducidad: '2026-12-31'
+  });
+  assert.equal(result.cajas, 3.5, 'Debe aceptar 3.5 cajas sin redondear a entero');
+  assert.equal(result.piezasPorCaja, 24);
+  assert.equal(result.fechaCaducidad, '2026-12-31');
+});
+
+// -----------------------------------------------------------------
+// TEST 2: Normalización de nombres de Bodegas Estándar
+// -----------------------------------------------------------------
+runTest('Prueba 2: Normalización de nombres de Bodega (Mayúsculas, espacios)', () => {
+  assert.equal(window.normalizarNombreBodega('  galleta 1 '), 'Galleta 1');
+  assert.equal(window.normalizarNombreBodega('BOTANA 2'), 'Botana 2');
+  assert.equal(window.normalizarNombreBodega('avena'), 'Avena');
+  assert.equal(window.normalizarNombreBodega('recepcion'), '📥 Recepción');
+  assert.equal(window.normalizarNombreBodega('azucar'), 'Azucar');
+});
+
+// -----------------------------------------------------------------
+// TEST 3: Catálogo de Bodegas por Marca Oficial
+// -----------------------------------------------------------------
+runTest('Prueba 3: Obtención de Bodegas Oficiales por Marca', () => {
+  const gamesa = window.getBodegasEstandarParaMarca('Gamesa');
+  assert.deepEqual(gamesa, ['Galleta 1', 'Galleta 2', 'Galleta 3', 'Galleta 4']);
+
+  const sabritas = window.getBodegasEstandarParaMarca('Sabritas');
+  assert.deepEqual(sabritas, ['Botana 1', 'Botana 2', 'Botana 3', 'Botana 4']);
+
+  const quaker = window.getBodegasEstandarParaMarca('Quaker');
+  assert.deepEqual(quaker, ['Avena', 'Cereal']);
+});
+
+// -----------------------------------------------------------------
+// TEST 4: Recepción rápida sin fecha obligatoria inmediata
+// -----------------------------------------------------------------
+runTest('Prueba 4: Recepción rápida permite fecha vacía o tránsito sin error fatal', () => {
+  const validated = window.validateProductInput({
+    cajas: 10,
+    piezasPorCaja: 20,
+    ubicacion: '📥 Recepción',
+    fechaCaducidad: ''
+  }, true);
+
+  assert.equal(validated.cajas, 10);
+  assert.equal(validated.fechaCaducidad, '');
+});
+
+// -----------------------------------------------------------------
+// TEST 5: Acumulación de Stock Atómica en la MISMA Bodega y Misma Fecha
+// -----------------------------------------------------------------
+await runAsyncTest('Prueba 5: Acumulación de Stock (10 cajas + 15 cajas = 25 cajas)', async () => {
+  const code = '7501000123456';
+  
+  // Llegada 1: 10 cajas a Galleta 1
+  await window.guardarProducto({
+    codigoBarras: code,
+    nombre: 'Emperador Chocolate 100g',
+    marca: 'Gamesa',
+    piezasPorCaja: 24,
+    ubicacion: 'galleta 1',
+    fechaCaducidad: '2026-11-30',
+    cajas: 10
+  });
+
+  // Llegada 2: 15 cajas adicionales a Galleta 1 con la MISMA caducidad
+  await window.guardarProducto({
+    codigoBarras: code,
+    nombre: 'Emperador Chocolate 100g',
+    marca: 'Gamesa',
+    piezasPorCaja: 24,
+    ubicacion: 'Galleta 1',
+    fechaCaducidad: '2026-11-30',
+    cajas: 15
+  });
+
+  const p = await window.buscarProductoPorCodigo(code);
+  assert.equal(p.stockTotal, 25, 'El stock total debe ser exactamente 25');
+  assert.equal(p.lotes.length, 1, 'Debe existir 1 solo lote para la misma bodega y fecha');
+  assert.equal(p.lotes[0].stock, 25, 'El lote debe acumular 25 cajas');
+  assert.equal(p.lotes[0].bodega, 'Galleta 1', 'Debe normalizar el nombre a Galleta 1');
+});
+
+// -----------------------------------------------------------------
+// TEST 6: Llegada a la Misma Bodega con FECHA DISTINTA (No sobrescribe, suma al total)
+// -----------------------------------------------------------------
+await runAsyncTest('Prueba 6: Llegada a Galleta 1 con Fecha Distinta (Lotes múltiples sin pérdida)', async () => {
+  const code = '7501000123456';
+
+  // Llegada 3: 5 cajas a Galleta 1 pero con fecha posterior 2026-12-31
+  await window.guardarProducto({
+    codigoBarras: code,
+    nombre: 'Emperador Chocolate 100g',
+    marca: 'Gamesa',
+    piezasPorCaja: 24,
+    ubicacion: 'Galleta 1',
+    fechaCaducidad: '2026-12-31',
+    cajas: 5
+  });
+
+  const p = await window.buscarProductoPorCodigo(code);
+  assert.equal(p.stockTotal, 30, 'El stock total debe sumar los dos lotes: 25 + 5 = 30');
+  assert.equal(p.lotes.length, 2, 'Deben existir 2 lotes con distintas fechas');
+});
+
+// -----------------------------------------------------------------
+// TEST 7: Consolidación Visual por Bodega Física (Evitar 'Galleta 1' repetida 5 veces)
+// -----------------------------------------------------------------
+runTest('Prueba 7: groupProductsByBarcode consolida lotes por bodega física', () => {
+  const mockExpanded = [
+    { codigoBarras: '75010001', nombre: 'Chokis', marca: 'Gamesa', piezasPorCaja: 20, ubicacion: 'galleta 1', fechaCaducidad: '2026-10-01', stockTotal: 5 },
+    { codigoBarras: '75010001', nombre: 'Chokis', marca: 'Gamesa', piezasPorCaja: 20, ubicacion: 'Galleta 1', fechaCaducidad: '2026-10-15', stockTotal: 3 },
+    { codigoBarras: '75010001', nombre: 'Chokis', marca: 'Gamesa', piezasPorCaja: 20, ubicacion: 'Galleta 1', fechaCaducidad: '2026-11-01', stockTotal: 2 },
+    { codigoBarras: '75010001', nombre: 'Chokis', marca: 'Gamesa', piezasPorCaja: 20, ubicacion: 'galleta 1 ', fechaCaducidad: '2026-11-20', stockTotal: 10 },
+    { codigoBarras: '75010001', nombre: 'Chokis', marca: 'Gamesa', piezasPorCaja: 20, ubicacion: 'Galleta 1', fechaCaducidad: '2026-12-05', stockTotal: 4 },
+    // Bodega ocasional de desborde
+    { codigoBarras: '75010001', nombre: 'Chokis', marca: 'Gamesa', piezasPorCaja: 20, ubicacion: 'Azúcar', fechaCaducidad: '2026-12-05', stockTotal: 6 }
+  ];
+
+  const grouped = window.groupProductsByBarcode(mockExpanded);
+  assert.equal(grouped.length, 1);
+  const chokis = grouped[0];
+
+  assert.equal(chokis.totalCajas, 30, 'Total cajas debe ser 5+3+2+10+4+6 = 30');
+  // Debe tener únicamente 2 bodegas físicas: "Galleta 1" y "Azúcar" (NO 6)
+  assert.equal(chokis.bodegas.length, 2, 'Debe haber exactamente 2 bodegas físicas (Galleta 1 y Azúcar)');
+
+  const bGalleta = chokis.bodegas.find(b => b.ubicacion === 'Galleta 1');
+  assert.ok(bGalleta, 'Debe existir la bodega Galleta 1 unificada');
+  assert.equal(bGalleta.cajas, 24, 'Galleta 1 debe acumular 24 cajas (5+3+2+10+4)');
+  assert.equal(bGalleta.lotes.length, 5, 'Galleta 1 debe contener internamente sus 5 lotes');
+
+  const bAzucar = chokis.bodegas.find(b => b.ubicacion === 'Azúcar');
+  assert.ok(bAzucar, 'Debe existir la bodega de desborde Azúcar');
+  assert.equal(bAzucar.cajas, 6, 'Azúcar debe tener 6 cajas');
+});
+
+// -----------------------------------------------------------------
+// TEST 8: Concurrencia y Doble Clic Rápido
+// -----------------------------------------------------------------
+await runAsyncTest('Prueba 8: Estrés por concurrencia (doble guardado simultáneo)', async () => {
+  const code = '7501000999999';
+  
+  await Promise.all([
+    window.guardarProducto({
+      codigoBarras: code,
+      nombre: 'Sabritas Sal 45g',
+      marca: 'Sabritas',
+      piezasPorCaja: 30,
+      ubicacion: 'Botana 1',
+      fechaCaducidad: '2026-10-31',
+      cajas: 10
+    }),
+    window.guardarProducto({
+      codigoBarras: code,
+      nombre: 'Sabritas Sal 45g',
+      marca: 'Sabritas',
+      piezasPorCaja: 30,
+      ubicacion: 'Botana 1',
+      fechaCaducidad: '2026-10-31',
+      cajas: 10
+    })
+  ]);
+
+  const p = await window.buscarProductoPorCodigo(code);
+  assert.equal(p.stockTotal, 20, 'Ambas llegadas concurrentes deben sumarse atómicamente: 10 + 10 = 20');
+});
+
+// -----------------------------------------------------------------
+// TEST 9: Simulación de Entrada en refill-safe con producto nuevo
+// -----------------------------------------------------------------
+await runAsyncTest('Prueba 9: Entrada de producto nuevo sin bloqueo de "Producto no registrado"', async () => {
+  // Mock elements de la interfaz para refill-safe
+  const domElements = {
+    'refill-nombre': { value: '', readOnly: true, placeholder: '' },
+    'refill-marca': { value: '', disabled: true },
+    'refill-piezas': { value: '', readOnly: true, placeholder: '' },
+    'refill-warehouse': { value: '', readOnly: false, placeholder: '' },
+    'refill-expiry-date': { value: '2026-11-25' },
+    'refill-expiry-date-group': { style: { display: 'none' } },
+    'refill-boxes': { value: '12' },
+    'refill-pieces': { value: '0' },
+    'refill-product-info': { style: { display: 'none' }, innerHTML: '', querySelectorAll: () => [] }
+  };
+
+  global.document.getElementById = (id) => domElements[id] || null;
+  global.showToast = (msg, type) => {
+    if (type === 'error' && msg.includes('no registrado')) {
+      throw new Error('Bloqueo erróneo de "Producto no registrado"');
+    }
+  };
+
+  const refillCode = readFileSync('./refill-safe.js', 'utf8');
+  eval(refillCode);
+
+  // Poner modo Entrada
+  window.setRefillModeSafe('entry');
+
+  // Buscar un código completamente nuevo en la tienda
+  const newCode = '7501000888888';
+  await window.searchProductForRefillSafe(newCode);
+
+  // Verificar que NO se bloqueó y los campos fueron preparados
+  assert.equal(domElements['refill-nombre'].readOnly, false, 'El nombre debe ser editable para el promotor');
+  assert.equal(domElements['refill-expiry-date-group'].style.display, 'block', 'La fecha de caducidad DEBE estar visible en modo entrada');
+
+  // Seleccionar la bodega 'Galleta 2'
+  window.seleccionarBodegaDestino('galleta 2');
+  assert.equal(domElements['refill-warehouse'].value, 'Galleta 2', 'La bodega debe normalizarse a Galleta 2');
+  assert.equal(domElements['refill-expiry-date-group'].style.display, 'block', 'La fecha debe seguir visible tras seleccionar bodega');
+});
+
+// -----------------------------------------------------------------
+// REPORTE FINAL DEL AGENTE ROMPEDOR DE CÓDIGO
+// -----------------------------------------------------------------
+console.log('\n======================================================');
+console.log(`🏁 RESULTADOS: ${totalPasses} PASARON | ${totalFails} FALLARON`);
+console.log('======================================================\n');
+
+if (totalFails > 0) {
+  process.exit(1);
+} else {
+  console.log('🎉 [PASS TOTAL] La aplicación superó todas las pruebas de estrés extremo sin fallas ni errores.');
+  process.exit(0);
+}

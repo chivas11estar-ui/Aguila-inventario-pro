@@ -145,38 +145,58 @@ function hydrateAuditWarehouseOptions() {
   const select = document.getElementById('audit-warehouse');
   if (!select) return;
 
+  const normFn = window.normalizarNombreBodega || (b => String(b || '').trim());
   const seen = new Set();
   const productos = window.INVENTORY_STATE?.productos || [];
 
   for (const p of productos) {
     const lotes = Array.isArray(p.lotes) ? p.lotes : [];
     for (const l of lotes) {
-      const b = String(l?.bodega || '').trim();
+      const b = normFn(l?.bodega);
       if (b) seen.add(b);
     }
 
     const bodegas = Array.isArray(p.bodegas) ? p.bodegas : [];
     for (const b of bodegas) {
-      const name = String(b?.ubicacion || b?.bodega || '').trim();
+      const name = normFn(b?.ubicacion || b?.bodega);
       if (name) seen.add(name);
     }
 
-    const legacyUbicacion = String(p?.ubicacion || '').trim();
+    const legacyUbicacion = normFn(p?.ubicacion);
     if (legacyUbicacion) seen.add(legacyUbicacion);
   }
 
-  availableAuditWarehouses = Array.from(seen).sort((a, b) => a.localeCompare(b, 'es-MX'));
+  const allBodegas = Array.from(seen);
+  const stdList = window.BODEGAS_ESTANDAR_TODAS || [
+    'Galleta 1', 'Galleta 2', 'Galleta 3', 'Galleta 4',
+    'Botana 1', 'Botana 2', 'Botana 3', 'Botana 4',
+    'Avena', 'Cereal', 'Dulces 1', 'Dulces 2', 'General'
+  ];
 
-  // Evitar reconstruir el <select> si las opciones no cambiaron:
-  // preserva la selección actual del usuario y reduce trabajo de DOM.
+  const presentStd = stdList.filter(s => allBodegas.some(b => b.toLowerCase() === s.toLowerCase()));
+  const presentOcasionales = allBodegas
+    .filter(b => !stdList.some(s => s.toLowerCase() === b.toLowerCase()))
+    .sort((a, b) => a.localeCompare(b, 'es-MX'));
+
+  availableAuditWarehouses = [...presentStd, ...presentOcasionales];
+
   const newOptionsKey = availableAuditWarehouses.join('|');
   if (newOptionsKey === window.__auditLastOptionsKey) return;
   window.__auditLastOptionsKey = newOptionsKey;
 
   const selectedBefore = select.value;
-  const options = ['<option value="">Selecciona una bodega...</option>']
-    .concat(availableAuditWarehouses.map(b => `<option value="${escapeAuditHtml(b)}">${escapeAuditHtml(b)}</option>`));
-  select.innerHTML = options.join('');
+  let optionsHtml = '<option value="">Selecciona una bodega...</option>';
+  if (presentStd.length > 0) {
+    optionsHtml += '<optgroup label="📍 Bodegas Estándar">';
+    optionsHtml += presentStd.map(b => `<option value="${escapeAuditHtml(b)}">${escapeAuditHtml(b)}</option>`).join('');
+    optionsHtml += '</optgroup>';
+  }
+  if (presentOcasionales.length > 0) {
+    optionsHtml += '<optgroup label="⚠️ Bodegas Ocasionales / Desborde">';
+    optionsHtml += presentOcasionales.map(b => `<option value="${escapeAuditHtml(b)}">${escapeAuditHtml(b)}</option>`).join('');
+    optionsHtml += '</optgroup>';
+  }
+  select.innerHTML = optionsHtml;
 
   if (selectedBefore && availableAuditWarehouses.includes(selectedBefore)) {
     select.value = selectedBefore;

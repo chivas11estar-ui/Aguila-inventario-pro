@@ -233,6 +233,11 @@ const AIService = (function() {
                                        const santo = getSantoDia();
                                        const inventoryContext = getInventoryPhraseContext();
 
+                                       // Obtener idToken de Firebase para autenticar la petición
+                                       const user = firebase.auth().currentUser;
+                                       if (!user) throw new Error('Usuario no autenticado');
+                                       const idToken = await user.getIdToken();
+
                 const payload = {
                                     userName: safeName,
                                     tone: sanitize(tone),
@@ -256,7 +261,10 @@ const AIService = (function() {
                 try {
                                     const response = await fetch(NETLIFY_FUNCTION_URL, {
                                                             method: 'POST',
-                                                            headers: { 'Content-Type': 'application/json' },
+                                                            headers: {
+                                                                'Content-Type': 'application/json',
+                                                                'Authorization': `Bearer ${idToken}`
+                                                            },
                                                             body: JSON.stringify(payload),
                                                             signal: controller.signal
                                     });

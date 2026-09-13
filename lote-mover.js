@@ -61,16 +61,32 @@
       'position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:10000;' +
       'display:flex;align-items:center;justify-content:center;padding:20px;';
 
-    const destinosActivos = Array.from(new Set(
+    const normFn = window.normalizarNombreBodega || (b => String(b || '').trim());
+    const origenNorm = normFn(loteOrigen.bodega);
+    const marca = producto.marca || '';
+    const stdFn = window.getBodegasEstandarParaMarca || (() => ['Galleta 1', 'Galleta 2', 'Galleta 3', 'Galleta 4']);
+    const bodegasEstandar = stdFn(marca).filter(b => b.toLowerCase() !== origenNorm.toLowerCase());
+
+    const destinosOcasionales = Array.from(new Set(
       bodegasUsadas
-        .map(b => String(b || '').trim())
+        .map(b => normFn(b))
         .filter(Boolean)
     ))
-      .filter(b => b !== loteOrigen.bodega)
+      .filter(b => b.toLowerCase() !== origenNorm.toLowerCase() && !bodegasEstandar.some(s => s.toLowerCase() === b.toLowerCase()))
       .sort((a, b) => a.localeCompare(b, 'es-MX'));
-    const optionsHtml = destinosActivos
-      .map(b => '<option value="' + window.escapeHtml(b) + '">' + window.escapeHtml(b) + '</option>')
-      .join('');
+
+    let optionsHtml = '';
+    if (bodegasEstandar.length > 0) {
+      optionsHtml += '<optgroup label="📍 Bodegas Estándar (' + window.escapeHtml(marca || 'Oficiales') + ')">';
+      optionsHtml += bodegasEstandar.map(b => '<option value="' + window.escapeHtml(b) + '">' + window.escapeHtml(b) + '</option>').join('');
+      optionsHtml += '</optgroup>';
+    }
+    if (destinosOcasionales.length > 0) {
+      optionsHtml += '<optgroup label="⚠️ Bodegas Ocasionales / Desborde">';
+      optionsHtml += destinosOcasionales.map(b => '<option value="' + window.escapeHtml(b) + '">' + window.escapeHtml(b) + '</option>').join('');
+      optionsHtml += '</optgroup>';
+    }
+    const destinosActivos = [...bodegasEstandar, ...destinosOcasionales];
 
     modal.innerHTML =
       '<div style="background:#fff;border-radius:12px;max-width:420px;width:100%;' +
