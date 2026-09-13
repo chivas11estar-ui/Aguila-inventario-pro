@@ -174,8 +174,15 @@ function initRefillAutocomplete() {
       if (results.length > 0) {
         suggestions.innerHTML = results.map(p => `
           <div class="suggestion-item" data-code="${safeEscape(p.codigo)}" data-name="${safeEscape(p.nombre)}">
-            <strong>${safeEscape(p.nombre)}</strong>
-            <small>${safeEscape(p.marca)} • ${safeEscape(p.codigo)}</small>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <strong style="font-size:13px; font-weight:700; color:var(--text);">${safeEscape(p.nombre)}</strong>
+              <span style="font-size:11px; font-weight:800; background:rgba(16,185,129,0.15); color:#059669; padding:2px 7px; border-radius:6px; white-space:nowrap;">
+                📦 ${p.piezasPorCaja || 24} pzs/caj
+              </span>
+            </div>
+            <small style="color:var(--muted); font-size:11px; display:block; margin-top:3px;">
+              🏷️ ${safeEscape(p.marca)} • Código: <code style="font-family:monospace; background:rgba(0,0,0,0.06); padding:1px 4px; border-radius:4px;">${safeEscape(p.codigo)}</code>
+            </small>
           </div>
         `).join('');
         suggestions.style.display = 'block';
@@ -346,9 +353,29 @@ function renderLoteSelector(lotes) {
     stockPorBodega[bName] = (stockPorBodega[bName] || 0) + st;
   });
 
-  let html = `<div style="padding:10px; background:rgba(59,130,246,0.1); border-radius:12px; margin-bottom:15px;">
-                <h4 style="margin:0;">📦 Stock Total en Tienda: ${safeEscape(refillCurrentProduct?.stockTotal ?? 0)} cajas</h4>
-              </div>`;
+  const prodName = refillCurrentProduct?.nombre || document.getElementById('refill-nombre')?.value || '';
+  const prodCode = refillCurrentProduct?.codigoBarras || document.getElementById('refill-barcode')?.value || '';
+  const prodPpc = refillCurrentProduct?.piezasPorCaja || document.getElementById('refill-piezas')?.value || 24;
+
+  let html = `
+    <div style="padding:12px; background:rgba(99,102,241,0.08); border:1px solid rgba(99,102,241,0.25); border-radius:12px; margin-bottom:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+        <div>
+          <strong style="font-size:14px; color:var(--text); display:block;">${safeEscape(prodName)}</strong>
+          <small style="font-size:11px; color:var(--muted); margin-top:2px; display:block;">
+            🏷️ ${safeEscape(marca)} • EAN: <code>${safeEscape(prodCode)}</code>
+          </small>
+        </div>
+        <span style="font-size:11px; font-weight:800; background:#6366f1; color:#fff; padding:3px 8px; border-radius:8px; white-space:nowrap;">
+          📦 ${safeEscape(prodPpc)} pzs/caj
+        </span>
+      </div>
+      <div style="margin-top:8px; padding-top:8px; border-top:1px dashed rgba(99,102,241,0.2); display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:12px; color:var(--muted); font-weight:600;">Stock Actual en Tienda:</span>
+        <strong style="font-size:13px; color:var(--primary);">${safeEscape(refillCurrentProduct?.stockTotal ?? 0)} cajas</strong>
+      </div>
+    </div>
+  `;
 
   if (refillMode === 'reception') {
     html += `

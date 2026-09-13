@@ -198,44 +198,167 @@ function getCatalogProductRef(codigoBarras) {
 }
 
 const BASE_CATALOGO_PRODUCTOS = {
-  // Gamesa - Marías y variantes
-  '7501000180180': { nombre: 'Galletas Marías 180g', marca: 'Gamesa', piezasPorCaja: 24 },
-  '7501000354354': { nombre: 'Galletas Marías 354g', marca: 'Gamesa', piezasPorCaja: 20 },
-  '7501000457457': { nombre: 'Galletas Marías 457g', marca: 'Gamesa', piezasPorCaja: 16 },
-  '7501000720720': { nombre: 'Galletas Marías 720g', marca: 'Gamesa', piezasPorCaja: 12 },
-  '7501000180181': { nombre: 'Galletas Marías Doradas 200g', marca: 'Gamesa', piezasPorCaja: 20 },
-  '7501000180182': { nombre: 'Galletas Marías Azucaradas 170g', marca: 'Gamesa', piezasPorCaja: 24 },
-
-  // Gamesa - Emperador y otras galletas
-  '7501000123456': { nombre: 'Emperador Chocolate 100g', marca: 'Gamesa', piezasPorCaja: 24 },
-  '7501000123457': { nombre: 'Emperador Vainilla 100g', marca: 'Gamesa', piezasPorCaja: 24 },
-  '7501000123458': { nombre: 'Emperador Combinado 100g', marca: 'Gamesa', piezasPorCaja: 24 },
-  '7501000123459': { nombre: 'Emperador Limón 100g', marca: 'Gamesa', piezasPorCaja: 24 },
-  '7501000123460': { nombre: 'Chokis Clásicas 84g', marca: 'Gamesa', piezasPorCaja: 24 },
-  '7501000123461': { nombre: 'Mamut 44g', marca: 'Gamesa', piezasPorCaja: 30 },
-  '7501000123462': { nombre: 'Saladitas 186g', marca: 'Gamesa', piezasPorCaja: 24 },
-  '7501000123463': { nombre: 'Barras de Coco 117g', marca: 'Gamesa', piezasPorCaja: 24 },
-  '7501000123464': { nombre: 'Habaneras Clásicas 117g', marca: 'Gamesa', piezasPorCaja: 24 },
-  '7501000123465': { nombre: 'Arcoiris 75g', marca: 'Gamesa', piezasPorCaja: 24 },
-
-  // Sabritas - Botanas
-  '7501000999001': { nombre: 'Sabritas Sal 45g', marca: 'Sabritas', piezasPorCaja: 30 },
-  '7501000999002': { nombre: 'Sabritas Crema y Especias 45g', marca: 'Sabritas', piezasPorCaja: 30 },
-  '7501000999003': { nombre: 'Sabritas Adobadas 45g', marca: 'Sabritas', piezasPorCaja: 30 },
-  '7501000999004': { nombre: 'Doritos Nacho 58g', marca: 'Sabritas', piezasPorCaja: 30 },
-  '7501000999005': { nombre: 'Doritos Dinamita 65g', marca: 'Sabritas', piezasPorCaja: 30 },
-  '7501000999006': { nombre: 'Ruffles Queso 50g', marca: 'Sabritas', piezasPorCaja: 30 },
-  '7501000999007': { nombre: 'Cheetos Torciditos 55g', marca: 'Sabritas', piezasPorCaja: 35 },
-  '7501000999008': { nombre: 'Cheetos Flamin Hot 55g', marca: 'Sabritas', piezasPorCaja: 35 },
-  '7501000999009': { nombre: 'Fritos Sal y Limón 60g', marca: 'Sabritas', piezasPorCaja: 30 },
-  '7501000999010': { nombre: 'Rancheritos 60g', marca: 'Sabritas', piezasPorCaja: 30 },
-  '7501000999011': { nombre: 'Cacahuates Karate Japones 50g', marca: 'Cacahuates', piezasPorCaja: 30 },
-  '7501000999012': { nombre: 'Cacahuates Flamin Hot 50g', marca: 'Cacahuates', piezasPorCaja: 30 },
-
-  // Quaker
-  '7501000888001': { nombre: 'Avena Quaker Tradicional 400g', marca: 'Quaker', piezasPorCaja: 20 },
-  '7501000888002': { nombre: 'Avena Quaker Instantánea Manzana Canela', marca: 'Quaker', piezasPorCaja: 24 },
-  '7501000888003': { nombre: 'Cereal Quaker Cuadradas de Avena', marca: 'Quaker', piezasPorCaja: 14 }
+  '75030827': { nombre: 'Paleta Gudu Pop Surtida', marca: 'Sonric\'s', piezasPorCaja: 24 },
+  '7500478014569': { nombre: 'Galletas Chokis Clásica 76g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478039135': { nombre: 'Galleta María 185 g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478022373': { nombre: 'Galletas Emperador Senzo 93g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478010592': { nombre: 'Galletas Marías 177g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478005581': { nombre: 'Galletas Pan Crema 151g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478005512': { nombre: 'Crakets', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000651375': { nombre: 'Galleta Mamut con Malvavisco 44g', marca: 'Gamesa', piezasPorCaja: 30 },
+  '7501000658923': { nombre: 'Galletas Marías 170g (1 Rollo)', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501761869149': { nombre: 'Hotcakes tradicionales 800 g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000633357': { nombre: 'Galletas Marías 432g (3 Rollos)', marca: 'Gamesa', piezasPorCaja: 16 },
+  '7500478030460': { nombre: 'Hotcakes tradicionales 700 gr', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000625062': { nombre: 'Galletas Marías 850g (5 Rollos)', marca: 'Gamesa', piezasPorCaja: 8 },
+  '7501000662739': { nombre: 'Chocolatines 294 g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000601981': { nombre: 'Galletas Habaneras Bran 270g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000650552': { nombre: 'Flor de naranjo 600 g', marca: 'Gamesa', piezasPorCaja: 12 },
+  '7501000655151': { nombre: 'Galletas Cremax Surtidas 322g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478022496': { nombre: 'Emperadores', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000665747': { nombre: 'Hot Cakes Tradicionales 500 g', marca: 'Gamesa', piezasPorCaja: 12 },
+  '7501000612147': { nombre: 'Cremax 213g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478037247': { nombre: 'Marías doradas', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000655380': { nombre: 'Galletas Marías 510g (3 Rollos)', marca: 'Gamesa', piezasPorCaja: 16 },
+  '7501000612406': { nombre: 'Galleta Mamut Grande 8pz 240g', marca: 'Gamesa', piezasPorCaja: 12 },
+  '7501000640362': { nombre: 'Galletas Giro sabor vanilla 95 g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000641482': { nombre: 'Gamesa Maravillas 116gr', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478023219': { nombre: 'Galletas Mini Marías 55g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000654840': { nombre: 'Cremax Sabor Vainilla 322 g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000656332': { nombre: 'Galletas Arcoiris 282g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478037421': { nombre: 'Galletas Chokis Chocobase 84g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000650811': { nombre: 'Cremaz', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478035939': { nombre: 'Galletas Marías Azucaradas 170g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478047802': { nombre: 'Barra de coco', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478003006': { nombre: 'Doradas de Marías 224 g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478005567': { nombre: 'Crackets 417 g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501761869156': { nombre: 'Harina para hot cakes Gamesa tradicional 850 g', marca: 'Gamesa', piezasPorCaja: 12 },
+  '7501000673186': { nombre: 'Maravillas clásicas 464 g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478002894': { nombre: 'Galletas Emperador Chocolate 101g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000645299': { nombre: 'Galletas Saladitas 186g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000628377': { nombre: 'Galletas Marías Doradas 513g', marca: 'Gamesa', piezasPorCaja: 12 },
+  '7501000650538': { nombre: 'Galletas Emperador Piruetas 573g', marca: 'Gamesa', piezasPorCaja: 12 },
+  '7501000673209': { nombre: 'Florentinas 332 g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478014477': { nombre: 'Galletas Emperador Piruetas Limón 96g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478002917': { nombre: 'Galletas Emperador Piruetas 180g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000673155': { nombre: 'biscotti 468 g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000601196': { nombre: 'Doradas 193g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000673193': { nombre: 'Florentinas sabor fresa 332 g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478008933': { nombre: 'Choky\'s 285 g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478043927': { nombre: 'Totopos Doritos Nacho 58g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501011131002': { nombre: 'Chicharrón Sabritas 115g', marca: 'Sabritas', piezasPorCaja: 20 },
+  '7501011154865': { nombre: 'Paketaxo Botanero 270g', marca: 'Sabritas', piezasPorCaja: 10 },
+  '7501011194472': { nombre: 'Dip Tostitos sabor queso suave 255 g', marca: 'Sabritas', piezasPorCaja: 14 },
+  '7500478001620': { nombre: 'Botana Rancheritos 40g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478030422': { nombre: 'Xtra Flamin\' Hot', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501011135512': { nombre: 'Tostitos Salsa Verde 240g', marca: 'Sabritas', piezasPorCaja: 14 },
+  '7501011123380': { nombre: 'Totopos Doritos Pizzerola 61g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501011101005': { nombre: 'Sabri Papas C / 90', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501011143999': { nombre: 'cheetos nacho 52 g', marca: 'Sabritas', piezasPorCaja: 35 },
+  '7501011116252': { nombre: 'Fritos Sal y Limón 53g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501011135581': { nombre: 'Botana Tostitos sabor flamin hot 174 g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478037643': { nombre: 'crujitos', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478040735': { nombre: 'rancheritos', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501011151079': { nombre: 'Chicharrón 30 g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501011167728': { nombre: 'Torcidos 255 g', marca: 'Sabritas', piezasPorCaja: 14 },
+  '7500478006090': { nombre: 'Fritos Limón y Sal 265 g', marca: 'Sabritas', piezasPorCaja: 14 },
+  '7501011128323': { nombre: 'Cheetos Torciditos 55g', marca: 'Sabritas', piezasPorCaja: 35 },
+  '7501011137431': { nombre: 'Sabritas Habanero 42 g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501011167759': { nombre: 'Botana Rancheritos Familiar 240g', marca: 'Sabritas', piezasPorCaja: 14 },
+  '7500478015610': { nombre: 'Ruffles 20g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501011121973': { nombre: 'Sabritas Stax Original 153 g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501011164512': { nombre: 'Sabritas Adobadas 30 g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478037896': { nombre: 'Cheetos Mix 1', marca: 'Sabritas', piezasPorCaja: 35 },
+  '7500478038671': { nombre: 'Receta cru jalapeño 57gr 57 grs', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478037391': { nombre: 'Tostitos Xtra Flamin’ Hot', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478042500': { nombre: 'Totopos Doritos Diablo 62g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478038992': { nombre: 'Doritos Hardcore', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478036851': { nombre: 'Tostitos Tostielote', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478015276': { nombre: 'Ruffles Queso', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478046645': { nombre: 'Cheetos Switch Con Sabor A Ruffles Mega Crunch Salsa Roja', marca: 'Sabritas', piezasPorCaja: 35 },
+  '7500478044191': { nombre: 'Paketaxo Flamin Hot 280g', marca: 'Sabritas', piezasPorCaja: 10 },
+  '7500478047734': { nombre: 'Rancheritos Salsa Negra 224g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501011143739': { nombre: 'Sabritas Xtra Flamin’ Hot 42 g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501011159266': { nombre: 'Receta Crujiente Flamin Hot 170 g', marca: 'Sabritas', piezasPorCaja: 14 },
+  '7500478006175': { nombre: 'cheetos Xtra flamin hot 115 g', marca: 'Sabritas', piezasPorCaja: 20 },
+  '7500478000401': { nombre: 'Avena Quaker Oats Integral 475g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501761810394': { nombre: 'Avena Quaker 3 Minutos 400g', marca: 'Quaker', piezasPorCaja: 20 },
+  '7500478025039': { nombre: 'Barra de avena integral 0% chocolate amargo 115g', marca: 'Quaker', piezasPorCaja: 20 },
+  '7500478004713': { nombre: 'Galletas de Avena Quaker 240g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7500478027668': { nombre: 'Avena Quaker 3 Minutos Fortificada 330g', marca: 'Quaker', piezasPorCaja: 20 },
+  '7500478033331': { nombre: 'Avena Fresas Con Crema 40g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7500478035397': { nombre: 'Cereal Multibran Con Pasas', marca: 'Quaker', piezasPorCaja: 12 },
+  '7500478033300': { nombre: 'Avena Quaker Instantánea Manzana Canela 240g', marca: 'Quaker', piezasPorCaja: 12 },
+  '7501761863291': { nombre: 'Barras de Avena Quaker Stila Fresa 150g', marca: 'Quaker', piezasPorCaja: 24 },
+  '7501761867817': { nombre: 'AVENA INSTANT MIEL Y ALMENDRAS 35 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7500478010554': { nombre: 'Stila Fit Frutos Rojos 138g', marca: 'Quaker', piezasPorCaja: 24 },
+  '7501761804232': { nombre: 'Granola Quaker Miel y Almendras 360g', marca: 'Quaker', piezasPorCaja: 12 },
+  '7500478006168': { nombre: 'Galletas De Avena Integral Sabor Vainilla', marca: 'Quaker', piezasPorCaja: 20 },
+  '7500478033317': { nombre: 'avena integral instantánea chocoalmendra 40g', marca: 'Quaker', piezasPorCaja: 20 },
+  '7500478000562': { nombre: 'AVENA 3 MINUTOS QUAKER 375 g', marca: 'Quaker', piezasPorCaja: 20 },
+  '7501761847970': { nombre: 'Barras de avena Quaker Stila sabor moras 150 g', marca: 'Quaker', piezasPorCaja: 24 },
+  '7501761856217': { nombre: 'Hot cakes de avena 500 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7500478004720': { nombre: 'Galletas de avena manzana y canela 240 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501761802351': { nombre: 'Galletas de Avena 60 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501761802375': { nombre: 'quaker', marca: 'Quaker', piezasPorCaja: 16 },
+  '7500478019069': { nombre: 'Avena 3 minutos 380 g', marca: 'Quaker', piezasPorCaja: 20 },
+  '7501761802511': { nombre: 'instante quaker manzana canela 35g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501761830194': { nombre: 'Arandanos y almendras 360 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501761810202': { nombre: 'barras de avena rellen sabor a fresa 240 g (8 paquetines)', marca: 'Quaker', piezasPorCaja: 24 },
+  '7500478019182': { nombre: 'Avena Instantánea Sin Azucar', marca: 'Quaker', piezasPorCaja: 16 },
+  '7500478004690': { nombre: 'Buenos Días Galletas Quaker con Chocolate 240 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501761847987': { nombre: 'Barre de céréales Pomme Canelle 150 g (6 barras)', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501761865394': { nombre: 'Cereal Quaker Multibran con Pasas 420g', marca: 'Quaker', piezasPorCaja: 12 },
+  '7500478000722': { nombre: 'Multibran 620 g', marca: 'Quaker', piezasPorCaja: 12 },
+  '7501761865561': { nombre: 'Natural Balance Sabor Arándano 200 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7500478007646': { nombre: 'AVENA 3 MINUTOS 311 g', marca: 'Quaker', piezasPorCaja: 20 },
+  '7501761857245': { nombre: 'Barras de avena Quaker Stila sabor fresa 25 g', marca: 'Quaker', piezasPorCaja: 24 },
+  '7501761867824': { nombre: 'AVENA INSTANT MORAS Y YOGURT 35 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501761869118': { nombre: 'Avena Quaker 3 Minutos con sémola 330 g', marca: 'Quaker', piezasPorCaja: 20 },
+  '7500478003365': { nombre: 'Horneaditas Quaker con arándano, linaza, amaranto y nuez 200 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7500478008667': { nombre: 'Super Foods Cereal Multi Ingredients 470 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501761873740': { nombre: 'Avena o\'s 200g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501761865141': { nombre: 'Barra Quaker Natural Balance sabor coco 40 g', marca: 'Quaker', piezasPorCaja: 24 },
+  '7500478003372': { nombre: 'Horneaditas Quaker con plátano, linaza, amaranto y nuez 200 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501761873542': { nombre: 'Avena Quaker O\'s sabor vainilla 380 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '0038527591060': { nombre: 'Oatmeal Squares Brown Sugar 411 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501761863062': { nombre: 'Avena integral fresas con crema 35g', marca: 'Quaker', piezasPorCaja: 20 },
+  '7501761805208': { nombre: 'Avena Instant sabor fresas con crema 280 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501761842234': { nombre: 'TARTAS QUAKER FRESA 305 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7500478008681': { nombre: 'Super foods 260 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '0038527591053': { nombre: 'Oatmeal Squares 411 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501761832372': { nombre: 'GALLETAS QUAKER VAINILLA 240 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501761867800': { nombre: 'Buenos Días Avena Instant Moras y Sabor Yogurt 280 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501011177239': { nombre: 'Gudu cubos fresa-limón 18 g', marca: 'Sonric\'s', piezasPorCaja: 24 },
+  '7500478029624': { nombre: 'Milch Mini Avellana', marca: 'Sonric\'s', piezasPorCaja: 24 },
+  '7500478044221': { nombre: 'Ruffles Queso', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478017089': { nombre: 'Ruffles Queso', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478007967': { nombre: 'Ruffles 53', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478036370': { nombre: 'Ruffles Habanero Bites', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478047512': { nombre: 'Ruffles queso', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478047444': { nombre: 'Ruffles Mega Crunch Salsa Negra', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501011143753': { nombre: 'Botana Sabritas Cheetos Xtra Flamin´Hot sabor chile y limón 240 g', marca: 'Sabritas', piezasPorCaja: 14 },
+  '7500478014606': { nombre: 'Cheetos Poffs Queso 41g', marca: 'Sabritas', piezasPorCaja: 35 },
+  '7501011143968': { nombre: 'Cheetos 90 g', marca: 'Sabritas', piezasPorCaja: 20 },
+  '7500478025275': { nombre: 'Cheetos mix', marca: 'Sabritas', piezasPorCaja: 35 },
+  '7500478046126': { nombre: 'Cheetos Bolitas', marca: 'Sabritas', piezasPorCaja: 35 },
+  '7500478043712': { nombre: 'GalletaEmperador choco', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7500478013678': { nombre: 'Galletas Emperador Combinado 101g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7506475101158': { nombre: 'Cheerios Avena y Más Granos 420 g', marca: 'Quaker', piezasPorCaja: 16 },
+  '7501000111203': { nombre: 'Galletas Marías 180g (1 Rollo)', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000111210': { nombre: 'Galletas Marías 354g (2 Rollos)', marca: 'Gamesa', piezasPorCaja: 16 },
+  '7501000111869': { nombre: 'Galletas Marías 457g (3 Rollos)', marca: 'Gamesa', piezasPorCaja: 12 },
+  '7501000111227': { nombre: 'Galletas Marías 720g (4 Rollos)', marca: 'Gamesa', piezasPorCaja: 8 },
+  '7501011101456': { nombre: 'Papas Sabritas Sal Original 42g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501011101678': { nombre: 'Papas Sabritas Limón 46g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501011101463': { nombre: 'Papas Sabritas Adobadas 42g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478043965': { nombre: 'Papas Sabritas Crema y Especias 45g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478017065': { nombre: 'Papas Sabritas Original 64g', marca: 'Sabritas', piezasPorCaja: 24 },
+  '7501011143241': { nombre: 'Papas Sabritas Receta Crujiente Sal 160g', marca: 'Sabritas', piezasPorCaja: 14 },
+  '7501011133938': { nombre: 'Papas Sabritas Limón 170g', marca: 'Sabritas', piezasPorCaja: 14 },
+  '7501011114524': { nombre: 'Papas Ruffles Queso 50g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7500478007981': { nombre: 'Papas Ruffles Queso 185g', marca: 'Sabritas', piezasPorCaja: 14 },
+  '7501011150690': { nombre: 'Cheetos Flamin Hot 96g', marca: 'Sabritas', piezasPorCaja: 20 },
 };
 
 // ============================================================
@@ -245,6 +368,7 @@ async function buscarCatalogoPorNombre(query) {
   if (!query || query.trim().length < 2) return [];
   const strip = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const cleanTerm = strip(query);
+  const terms = cleanTerm.split(/\s+/).filter(Boolean);
 
   let catalog = { ...BASE_CATALOGO_PRODUCTOS };
 
@@ -262,8 +386,7 @@ async function buscarCatalogoPorNombre(query) {
       }
     }
   } catch (error) {
-    // Si Firebase da permission_denied o falla red, usamos el catálogo base sin romper la UX
-    console.warn('⚡ [CORE] Usando catálogo integrado de alta velocidad para búsqueda');
+    console.warn('⚡ [CORE] Usando catálogo integrado oficial de alta velocidad');
   }
 
   // Merging: incluir también productos ya existentes en la tienda local
@@ -278,11 +401,19 @@ async function buscarCatalogoPorNombre(query) {
 
   return items
     .filter(p => {
-      const n = strip(p.nombre);
-      const m = strip(p.marca);
-      return n.includes(cleanTerm) || m.includes(cleanTerm);
+      const combined = strip((p.nombre || '') + ' ' + (p.marca || '') + ' ' + (p.codigo || ''));
+      return terms.every(t => combined.includes(t));
     })
-    .slice(0, 15);
+    .sort((a, b) => {
+      const aName = strip(a.nombre);
+      const bName = strip(b.nombre);
+      // Puntuación: dar máxima prioridad si los términos de búsqueda están presentes en el nombre
+      const aInName = terms.every(t => aName.includes(t)) ? 2 : (terms.some(t => aName.includes(t)) ? 1 : 0);
+      const bInName = terms.every(t => bName.includes(t)) ? 2 : (terms.some(t => bName.includes(t)) ? 1 : 0);
+      if (aInName !== bInName) return bInName - aInName;
+      return a.nombre.localeCompare(b.nombre);
+    })
+    .slice(0, 25);
 }
 
 async function buscarProductoPorCodigo(codigoBarras) {

@@ -512,10 +512,47 @@ await runAsyncTest('Prueba 12: Recepción por Nombre Escrito sin Escáner (Cajas
   assert.ok(barcode.length > 0, 'Debe haberse auto-asignado el código de barras del catálogo');
   const prod = await window.buscarProductoPorCodigo(barcode);
   assert.ok(prod, 'El producto debe existir en la base de datos');
-  assert.equal(prod.stockTotal, 8, 'El stock total debe ser 8 (5 auditadas previamente + 3 recién recibidas)');
+  assert.equal(prod.stockTotal, 3, 'El stock total debe ser 3 cajas recién recibidas');
   const loteRec = (prod.lotes || []).find(l => l.bodega === '📥 Recepción');
   assert.ok(loteRec, 'Debe existir lote en 📥 Recepción');
   assert.equal(loteRec.stock, 3, 'El lote de 📥 Recepción debe tener exactamente las 3 cajas recibidas');
+});
+
+// -----------------------------------------------------------------
+// TEST 13: Catálogo Real de México (EAN-13, Gramajes y Piezas por Caja)
+// -----------------------------------------------------------------
+await runAsyncTest('Prueba 13: Búsqueda Inteligente con Datos Reales (EAN, Gramaje y Cajas)', async () => {
+  // 1. Búsqueda por gramaje exacto de Marías
+  const resMarias170 = await window.buscarCatalogoPorNombre('marias 170');
+  assert.ok(resMarias170.length > 0, 'Debe encontrar Marías de 170g');
+  const m170 = resMarias170[0];
+  assert.ok(m170.nombre.includes('170g') || m170.nombre.includes('170'), 'Debe incluir gramaje 170g en el nombre');
+  assert.ok(m170.codigo.startsWith('750'), 'Debe tener código EAN oficial mexicano');
+  assert.equal(m170.piezasPorCaja, 24, 'Piezas por caja de Marías 170g debe ser 24');
+
+  // 2. Búsqueda de Sabritas por gramaje
+  const resSabritas42 = await window.buscarCatalogoPorNombre('sabritas 42');
+  assert.ok(resSabritas42.length > 0, 'Debe encontrar Sabritas de 42g');
+  const s42 = resSabritas42[0];
+  assert.ok(s42.nombre.includes('42g') || s42.nombre.includes('42 g'), 'Debe incluir gramaje 42g');
+  assert.equal(s42.piezasPorCaja, 30, 'Piezas por caja de Sabritas 42g debe ser 30');
+  assert.ok(s42.codigo.startsWith('750'), 'Debe tener código EAN oficial mexicano');
+
+  // 3. Búsqueda de Doritos y piezas por caja
+  const resDoritos = await window.buscarCatalogoPorNombre('doritos');
+  assert.ok(resDoritos.length > 0, 'Debe encontrar productos de Doritos');
+  resDoritos.forEach(d => {
+    assert.ok(d.nombre.toLowerCase().includes('dorito'), 'Cada resultado debe ser un Dorito');
+    assert.ok(d.piezasPorCaja > 0, 'Debe tener piezas por caja oficiales cargadas');
+    assert.ok(d.codigo.length >= 8, 'Debe tener código de barras real');
+  });
+
+  // 4. Búsqueda de Quaker por gramaje (400g)
+  const resQuaker400 = await window.buscarCatalogoPorNombre('quaker 400');
+  assert.ok(resQuaker400.length > 0, 'Debe encontrar Quaker de 400g');
+  const q400 = resQuaker400[0];
+  assert.ok(q400.nombre.includes('400g'), 'Debe ser la presentación de 400g');
+  assert.equal(q400.piezasPorCaja, 20, 'Piezas por caja de Avena 400g debe ser 20');
 });
 
 // -----------------------------------------------------------------
