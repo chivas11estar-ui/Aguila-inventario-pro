@@ -370,6 +370,13 @@ async function loadUserData(userId) {
         window.loadInventory();
       }
 
+      // Sincronizar catálogo maestro oficial con Firebase en segundo plano
+      setTimeout(() => {
+        if (typeof window.sincronizarCatalogoBaseEnFirebase === 'function') {
+          window.sincronizarCatalogoBaseEnFirebase();
+        }
+      }, 1500);
+
       // Retrasar analíticas 3 segundos para dar prioridad a la interacción
       setTimeout(() => {
         if (typeof window.loadStats === 'function') {

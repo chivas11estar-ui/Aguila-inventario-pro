@@ -20,19 +20,40 @@ function createMockFirebaseDB() {
   const store = {};
 
   function getRef(path) {
+    const cleanPath = (path || '').replace(/^\/+|\/+$/g, '');
     return {
       once: async (event) => {
-        const val = store[path] !== undefined ? JSON.parse(JSON.stringify(store[path])) : null;
+        let val = store[cleanPath] !== undefined ? JSON.parse(JSON.stringify(store[cleanPath])) : null;
+        if (val === null && cleanPath.includes('/')) {
+          const parts = cleanPath.split('/').filter(Boolean);
+          if (parts.length === 2 && store[parts[0]] && store[parts[0]][parts[1]] !== undefined) {
+            val = JSON.parse(JSON.stringify(store[parts[0]][parts[1]]));
+          }
+        }
         return {
           exists: () => val !== null && val !== undefined,
           val: () => val
         };
       },
       set: async (val) => {
-        store[path] = JSON.parse(JSON.stringify(val));
+        store[cleanPath] = JSON.parse(JSON.stringify(val));
+        if (cleanPath.includes('/')) {
+          const [parent, child] = cleanPath.split('/');
+          store[parent] = store[parent] || {};
+          store[parent][child] = JSON.parse(JSON.stringify(val));
+        }
       },
       update: async (updates) => {
-        store[path] = Object.assign(store[path] || {}, JSON.parse(JSON.stringify(updates)));
+        store[cleanPath] = Object.assign(store[cleanPath] || {}, JSON.parse(JSON.stringify(updates)));
+        for (const [key, val] of Object.entries(updates)) {
+          const fullKey = cleanPath ? `${cleanPath}/${key}` : key;
+          const parts = fullKey.split('/').filter(Boolean);
+          if (parts.length === 2) {
+            store[parts[0]] = store[parts[0]] || {};
+            store[parts[0]][parts[1]] = JSON.parse(JSON.stringify(val));
+          }
+          store[fullKey] = JSON.parse(JSON.stringify(val));
+        }
       },
       on: (evt, cb) => { if (cb) cb({ val: () => store[path] || {} }); },
       off: () => {},
@@ -553,6 +574,62 @@ await runAsyncTest('Prueba 13: Búsqueda Inteligente con Datos Reales (EAN, Gram
   const q400 = resQuaker400[0];
   assert.ok(q400.nombre.includes('400g'), 'Debe ser la presentación de 400g');
   assert.equal(q400.piezasPorCaja, 20, 'Piezas por caja de Avena 400g debe ser 20');
+});
+
+// -----------------------------------------------------------------
+// TEST 14: Cacahuates Mafer, Kacang, Karate y Sincronización con Firebase
+// -----------------------------------------------------------------
+await runAsyncTest('Prueba 14: Cacahuates (Mafer, Kacang, Karate) con Marca Cacahuates, Bodegas y Firebase Sync', async () => {
+  // 1. Búsqueda de Mafer
+  const resMafer = await window.buscarCatalogoPorNombre('mafer');
+  assert.ok(resMafer.length >= 5, `Debe encontrar al menos 5 variedades de Mafer, encontró: ${resMafer.length}`);
+  resMafer.forEach(m => {
+    assert.equal(m.marca, 'Cacahuates', 'Todos los Mafer deben tener asignada la marca comercial "Cacahuates"');
+    assert.ok(m.codigo.startsWith('750'), 'Debe contar con código de barras EAN-13 oficial');
+    assert.ok(m.piezasPorCaja > 0, 'Debe incluir piezas por corrugado/caja');
+  });
+
+  // 2. Búsqueda de Mafer por gramaje exacto (180g)
+  const resMafer180 = await window.buscarCatalogoPorNombre('mafer 180');
+  assert.ok(resMafer180.length >= 3, 'Debe encontrar Mafer de 180g (Salado, Enchilado, Japonés, Sin Sal)');
+  const m180 = resMafer180[0];
+  assert.ok(m180.nombre.includes('180g'), 'Debe reflejar 180g en el nombre comercial');
+  assert.equal(m180.piezasPorCaja, 12, 'Caja de Mafer 180g contiene 12 unidades');
+
+  // 3. Búsqueda de Kacang
+  const resKacang = await window.buscarCatalogoPorNombre('kacang');
+  assert.ok(resKacang.length >= 4, `Debe encontrar variedades de Kacang (Flamin, Sal y Limón, Fuego, Botanero), encontró: ${resKacang.length}`);
+  resKacang.forEach(k => {
+    assert.equal(k.marca, 'Cacahuates', 'Los productos Kacang deben catalogarse bajo "Cacahuates"');
+    assert.ok(k.piezasPorCaja > 0, 'Debe tener piezas por caja');
+  });
+
+  // 4. Búsqueda de Karate
+  const resKarate = await window.buscarCatalogoPorNombre('karate');
+  assert.ok(resKarate.length >= 3, 'Debe encontrar variedades de Cacahuates Karate');
+  resKarate.forEach(k => {
+    assert.equal(k.marca, 'Cacahuates', 'Los Karate deben tener marca "Cacahuates"');
+  });
+
+  // 5. Asignación automática de bodegas oficiales de Botana
+  const bodegasCacahuates = window.getBodegasEstandarParaMarca('Cacahuates');
+  assert.deepStrictEqual(bodegasCacahuates, ['Botana 1', 'Botana 2', 'Botana 3', 'Botana 4'], 'La marca Cacahuates debe mapear a las bodegas Botana 1..4');
+
+  // 6. Sincronización con Firebase (/catalogoProductos)
+  global.firebase.auth = () => ({
+    currentUser: { uid: 'promotor-qa-test-1', email: 'promotor@aguilapro.mx' }
+  });
+
+  const syncResult = await window.sincronizarCatalogoBaseEnFirebase();
+  assert.ok(syncResult.success, 'La sincronización con Firebase debe reportar éxito');
+  assert.ok(syncResult.subidos > 0 || syncResult.actualizados >= 0, 'Debe procesar la siembra de productos en Firebase');
+
+  // Verificar que en Firebase existen los cacahuates bajo catalogoProductos
+  const snapMafer = await firebase.database().ref('catalogoProductos/7501011125599').once('value');
+  const firebaseMafer = snapMafer.val();
+  assert.ok(firebaseMafer, 'El producto Mafer 7501011125599 debe haberse escrito en Firebase RTDB');
+  assert.equal(firebaseMafer.marca, 'Cacahuates', 'En Firebase debe quedar registrado con marca Cacahuates');
+  assert.equal(firebaseMafer.piezasPorCaja, 12, 'En Firebase debe tener 12 piezas por caja');
 });
 
 // -----------------------------------------------------------------
