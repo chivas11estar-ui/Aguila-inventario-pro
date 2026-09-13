@@ -412,7 +412,15 @@ async function buscarCatalogoPorNombre(query) {
       }
     }
   } catch (error) {
-    console.warn('⚡ [CORE] Usando catálogo integrado oficial de alta velocidad');
+    // Si Firebase no tiene reglas publicadas o está offline, cacheamos el catálogo base
+    // para evitar peticiones de red fallidas repetitivas en cada pulsación de tecla
+    if (window.INVENTORY_CORE) {
+      window.INVENTORY_CORE._catalogCache = { data: catalog, timestamp: now };
+    }
+    if (!window._catalogNoticeLogged) {
+      console.info('⚡ [CORE] Catálogo maestro local activo a máxima velocidad (184 productos disponibles)');
+      window._catalogNoticeLogged = true;
+    }
   }
 
   // Merging: incluir también productos ya existentes en la tienda local o memoria
@@ -613,7 +621,11 @@ async function sincronizarCatalogoBaseEnFirebase(forzar = false) {
       return { success: true, subidos: 0, actualizados: 0 };
     }
   } catch (error) {
-    console.warn('⚠️ [CATÁLOGO] Sincronización Firebase en pausa o modo offline:', error.message);
+    if (String(error.message || '').includes('permission_denied')) {
+      console.info('ℹ️ [CATÁLOGO] Modo local activado. Para sincronizar productos con la nube entre múltiples promotores, recuerda publicar las reglas en Firebase Console (pestaña Reglas de Realtime Database).');
+    } else {
+      console.warn('⚠️ [CATÁLOGO] Sincronización Firebase en pausa o modo offline:', error.message);
+    }
     return { success: false, error: error.message };
   }
 }
