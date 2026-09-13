@@ -210,10 +210,12 @@ window.searchProductForRefillSafe = async function(barcode) {
     // Caso 1: Producto nuevo en tienda (puede venir del catálogo global o ser alta manual)
     if (!producto || !producto._exists) {
       const fromCatalog = Boolean(producto?._catalogExists);
+      const currentSelectedMarca = document.getElementById('refill-marca')?.value?.trim();
+      const initialMarca = (producto?.marca && producto.marca.trim()) || currentSelectedMarca || 'Sabritas';
       refillCurrentProduct = {
         codigoBarras: cleanCode,
         nombre: producto?.nombre || '',
-        marca: producto?.marca || 'Gamesa',
+        marca: initialMarca,
         piezasPorCaja: producto?.piezasPorCaja || 24,
         stockTotal: 0,
         lotes: [],
@@ -227,7 +229,7 @@ window.searchProductForRefillSafe = async function(barcode) {
         if (!fromCatalog) nombreInput.placeholder = "Escribe el nombre del producto";
       }
       if (marcaSelect) {
-        marcaSelect.value = producto?.marca || 'Gamesa';
+        marcaSelect.value = initialMarca;
         marcaSelect.disabled = fromCatalog;
       }
       if (piezasInput) {
@@ -271,8 +273,12 @@ function renderLoteSelector(lotes) {
   if (!infoDiv) return;
   infoDiv.style.display = 'block';
 
-  const marca = refillCurrentProduct?.marca || document.getElementById('refill-marca')?.value || 'Gamesa';
-  const getEstandar = window.getBodegasEstandarParaMarca || (() => ['Galleta 1', 'Galleta 2', 'Galleta 3', 'Galleta 4']);
+  const selectedMarcaInDOM = document.getElementById('refill-marca')?.value?.trim();
+  const marca = selectedMarcaInDOM || refillCurrentProduct?.marca || 'Sabritas';
+  if (refillCurrentProduct && selectedMarcaInDOM) {
+    refillCurrentProduct.marca = selectedMarcaInDOM;
+  }
+  const getEstandar = window.getBodegasEstandarParaMarca || (() => ['Botana 1', 'Botana 2', 'Botana 3', 'Botana 4']);
   const bodegasEstandar = getEstandar(marca);
 
   // Consolidar existencias por bodega física real
@@ -365,11 +371,11 @@ function renderLoteSelector(lotes) {
     });
   });
 
-  // En modo Entrada, preseleccionar por defecto la primera bodega estándar si no hay nada escrito
+  // En modo Entrada, preseleccionar por defecto la primera bodega estándar si no hay nada escrito o si cambió de marca
   refillCurrentLoteId = null;
   if (refillMode === 'entry') {
-    const currentWh = document.getElementById('refill-warehouse').value.trim();
-    const defaultWh = currentWh || bodegasEstandar[0] || 'Galleta 1';
+    const currentWh = document.getElementById('refill-warehouse')?.value?.trim();
+    const defaultWh = (currentWh && bodegasEstandar.includes(currentWh)) ? currentWh : (bodegasEstandar[0] || 'Botana 1');
     window.seleccionarBodegaDestino(defaultWh);
   } else {
     document.getElementById('refill-warehouse').value = '';
@@ -657,6 +663,14 @@ function initRefillSafeBindings() {
   document.getElementById('btn-refill-mode-exit')?.addEventListener('click', () => window.setRefillModeSafe('exit'));
   document.getElementById('btn-refill-mode-pieces')?.addEventListener('click', () => window.setRefillModeSafe('pieces'));
   document.getElementById('btn-refill-mode-entry')?.addEventListener('click', () => window.setRefillModeSafe('entry'));
+  document.getElementById('refill-marca')?.addEventListener('change', (e) => {
+    const newMarca = e.target.value?.trim();
+    if (!newMarca) return;
+    if (refillCurrentProduct) {
+      refillCurrentProduct.marca = newMarca;
+    }
+    renderLoteSelector(refillCurrentProduct?.lotes || []);
+  });
 }
 
 if (document.readyState === 'loading') {

@@ -136,8 +136,24 @@ function normalizarNombreBodega(nombre) {
 }
 
 function getBodegasEstandarParaMarca(marca) {
-  const m = (marca || '').trim();
-  return BODEGAS_ESTANDAR_POR_MARCA[m] || BODEGAS_ESTANDAR_POR_MARCA['default'];
+  if (!marca || typeof marca !== 'string') return BODEGAS_ESTANDAR_POR_MARCA['default'] || ['General'];
+  const clean = marca.trim().toLowerCase();
+  for (const [key, val] of Object.entries(BODEGAS_ESTANDAR_POR_MARCA)) {
+    if (key.toLowerCase() === clean) return val;
+  }
+  if (clean.includes('sabritas') || clean.includes('botana') || clean.includes('cacahuate') || clean.includes('fritura') || clean.includes('dorito') || clean.includes('cheeto')) {
+    return BODEGAS_ESTANDAR_POR_MARCA['Sabritas'];
+  }
+  if (clean.includes('gamesa') || clean.includes('galleta') || clean.includes('maravilla') || clean.includes('emperador')) {
+    return BODEGAS_ESTANDAR_POR_MARCA['Gamesa'];
+  }
+  if (clean.includes('quaker') || clean.includes('avena') || clean.includes('cereal')) {
+    return BODEGAS_ESTANDAR_POR_MARCA['Quaker'];
+  }
+  if (clean.includes('sonric') || clean.includes('dulce')) {
+    return BODEGAS_ESTANDAR_POR_MARCA['Sonric\'s'];
+  }
+  return BODEGAS_ESTANDAR_POR_MARCA['default'] || ['General'];
 }
 
 function validateProductInput(formData, allowEmptyDate = false) {

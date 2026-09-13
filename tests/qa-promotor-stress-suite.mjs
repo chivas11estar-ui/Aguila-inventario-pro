@@ -301,7 +301,7 @@ await runAsyncTest('Prueba 9: Entrada de producto nuevo sin bloqueo de "Producto
   // Mock elements de la interfaz para refill-safe
   const domElements = {
     'refill-nombre': { value: '', readOnly: true, placeholder: '' },
-    'refill-marca': { value: '', disabled: true },
+    'refill-marca': { value: '', disabled: true, addEventListener: () => {} },
     'refill-piezas': { value: '', readOnly: true, placeholder: '' },
     'refill-warehouse': { value: '', readOnly: false, placeholder: '' },
     'refill-expiry-date': { value: '2026-11-25' },
@@ -311,7 +311,12 @@ await runAsyncTest('Prueba 9: Entrada de producto nuevo sin bloqueo de "Producto
     'refill-product-info': { style: { display: 'none' }, innerHTML: '', querySelectorAll: () => [] }
   };
 
-  global.document.getElementById = (id) => domElements[id] || null;
+  global.document.getElementById = (id) => {
+    const el = domElements[id];
+    if (!el) return null;
+    if (!el.addEventListener) el.addEventListener = () => {};
+    return el;
+  };
   global.showToast = (msg, type) => {
     if (type === 'error' && msg.includes('no registrado')) {
       throw new Error('Bloqueo erróneo de "Producto no registrado"');
@@ -336,6 +341,43 @@ await runAsyncTest('Prueba 9: Entrada de producto nuevo sin bloqueo de "Producto
   window.seleccionarBodegaDestino('galleta 2');
   assert.equal(domElements['refill-warehouse'].value, 'Galleta 2', 'La bodega debe normalizarse a Galleta 2');
   assert.equal(domElements['refill-expiry-date-group'].style.display, 'block', 'La fecha debe seguir visible tras seleccionar bodega');
+});
+
+// -----------------------------------------------------------------
+// TEST 10: Cambio dinámico de Marca actualiza bodegas correspondientes
+// -----------------------------------------------------------------
+await runAsyncTest('Prueba 10: Cambio dinámico de Marca a Sabritas y Quaker actualiza bodegas en UI', async () => {
+  const domElements = {
+    'refill-nombre': { value: 'Papas Sabritas', readOnly: false, placeholder: '' },
+    'refill-marca': { value: 'Sabritas', disabled: false },
+    'refill-piezas': { value: '24', readOnly: false, placeholder: '' },
+    'refill-warehouse': { value: 'Galleta 1', readOnly: false, placeholder: '' },
+    'refill-expiry-date': { value: '2026-11-25' },
+    'refill-expiry-date-group': { style: { display: 'block' } },
+    'refill-boxes': { value: '5' },
+    'refill-pieces': { value: '0' },
+    'refill-product-info': { style: { display: 'none' }, innerHTML: '', querySelectorAll: () => [] }
+  };
+
+  global.document.getElementById = (id) => domElements[id] || null;
+
+  // Cambiar a marca Sabritas
+  domElements['refill-marca'].value = 'Sabritas';
+  window.setRefillModeSafe('entry');
+  await window.searchProductForRefillSafe('7501000999999');
+
+  // Comprobar que en Sabritas se generan botones de Botana 1..4 y la bodega se preselecciona a Botana 1
+  assert.ok(domElements['refill-product-info'].innerHTML.includes('Botana 1'), 'Debe incluir Botana 1 para Sabritas');
+  assert.ok(domElements['refill-product-info'].innerHTML.includes('Botana 4'), 'Debe incluir Botana 4 para Sabritas');
+  assert.ok(!domElements['refill-product-info'].innerHTML.includes('Galleta 1'), 'NO debe mostrar Galleta 1 si la marca es Sabritas');
+  assert.equal(domElements['refill-warehouse'].value, 'Botana 1', 'La bodega preseleccionada para Sabritas debe ser Botana 1');
+
+  // Cambiar a marca Quaker
+  domElements['refill-marca'].value = 'Quaker';
+  await window.searchProductForRefillSafe('7501000777777');
+  assert.ok(domElements['refill-product-info'].innerHTML.includes('Avena'), 'Debe incluir Avena para Quaker');
+  assert.ok(domElements['refill-product-info'].innerHTML.includes('Cereal'), 'Debe incluir Cereal para Quaker');
+  assert.equal(domElements['refill-warehouse'].value, 'Avena', 'La bodega preseleccionada para Quaker debe ser Avena');
 });
 
 // -----------------------------------------------------------------
