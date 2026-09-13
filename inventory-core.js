@@ -201,8 +201,9 @@ function getCatalogProductRef(codigoBarras) {
 // 5. BUSCAR PRODUCTO — retorna info + lotes expandidos
 // ============================================================
 async function buscarCatalogoPorNombre(query) {
-  if (!query || query.trim().length < 3) return [];
-  const term = query.trim().toLowerCase();
+  if (!query || query.trim().length < 2) return [];
+  const strip = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const cleanTerm = strip(query);
 
   try {
     const now = Date.now();
@@ -219,27 +220,35 @@ async function buscarCatalogoPorNombre(query) {
       console.log('⚡ [CORE] Usando catálogo desde caché local');
     }
 
-    return Object.entries(catalog)
-      .map(([codigo, data]) => ({ codigo, ...data }))
-      .filter(p =>
-        String(p.nombre || '').toLowerCase().includes(term) ||
-        String(p.marca || '').toLowerCase().includes(term)
-      )
-      .slice(0, 8); // Límite de sugerencias
+    let items = Object.entries(catalog).map(([codigo, data]) => ({ codigo, ...data }));
+
+    // Fallback: incluir también productos ya existentes en la tienda local
+    if (window.inventoryStore && typeof window.inventoryStore === 'object') {
+      Object.entries(window.inventoryStore).forEach(([code, p]) => {
+        if (!catalog[code]) {
+          items.push({ codigo: code, nombre: p.nombre, marca: p.marca, piezasPorCaja: p.piezasPorCaja });
+        }
+      });
+    }
+
+    return items
+      .filter(p => {
+        const n = strip(p.nombre);
+        const m = strip(p.marca);
+        return n.includes(cleanTerm) || m.includes(cleanTerm);
+      })
+      .slice(0, 15); // Límite amplio para todas las presentaciones (180g, 354g, etc.)
   } catch (error) {
     console.error('❌ Error buscando en catálogo:', error);
-    // En caso de error, intentar usar el cache si existe (Resiliencia)
-    const fallback = window.INVENTORY_CORE._catalogCache.data;
-    if (fallback) {
-      return Object.entries(fallback)
-        .map(([codigo, data]) => ({ codigo, ...data }))
-        .filter(p =>
-          String(p.nombre || '').toLowerCase().includes(term) ||
-          String(p.marca || '').toLowerCase().includes(term)
-        )
-        .slice(0, 8);
-    }
-    return [];
+    const fallback = window.INVENTORY_CORE._catalogCache.data || {};
+    return Object.entries(fallback)
+      .map(([codigo, data]) => ({ codigo, ...data }))
+      .filter(p => {
+        const n = strip(p.nombre);
+        const m = strip(p.marca);
+        return n.includes(cleanTerm) || m.includes(cleanTerm);
+      })
+      .slice(0, 15);
   }
 }
 
@@ -606,12 +615,21 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
         return undefined;
       }
 
-      // Generar ID del lote origen en recepción (usando la misma caducidad)
-      const loteOrigId = generarLoteId(RECEPTION, loteDest.fechaCaducidad || '');
+      // Generar ID del lote origen en recepción (misma caducidad o fallback a 'sin-fecha' / lote con stock)
+      let targetLoteOrigId = generarLoteId(RECEPTION, loteDest.fechaCaducidad || '');
+      if (!lotes[targetLoteOrigId] || (parseFloat(lotes[targetLoteOrigId].stock) || 0) <= 0) {
+        const fallbackId = Object.keys(lotes).find(k => {
+          const l = lotes[k];
+          return l && l.bodega === RECEPTION && (parseFloat(l.stock) || 0) > 0;
+        });
+        if (fallbackId) targetLoteOrigId = fallbackId;
+      }
+
+      const loteOrigId = targetLoteOrigId;
       const loteOrig = lotes[loteOrigId];
 
       if (!loteOrig) {
-        console.warn(`[CORE] No hay stock de recepción para caducidad ${loteDest.fechaCaducidad}`);
+        console.warn(`[CORE] No hay stock disponible en recepción para ${loteDest.fechaCaducidad || 'sin-fecha'}`);
         moved = 0;
         return undefined;
       }

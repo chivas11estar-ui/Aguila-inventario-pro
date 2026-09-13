@@ -145,7 +145,7 @@ function initRefillAutocomplete() {
   input.addEventListener('input', () => {
     clearTimeout(timeout);
     const query = input.value.trim();
-    if (query.length < 3) {
+    if (query.length < 2) {
       suggestions.style.display = 'none';
       return;
     }
@@ -167,13 +167,21 @@ function initRefillAutocomplete() {
             document.getElementById('refill-barcode').value = code;
             window.searchProductForRefillSafe(code);
             suggestions.style.display = 'none';
-            input.value = item.querySelector('strong').textContent;
+            input.value = item.querySelector('strong')?.textContent || '';
+            // UX Ferrari: Pasar de inmediato a la cantidad de cajas para capturar a toda velocidad
+            setTimeout(() => {
+              const boxesInput = document.getElementById('refill-boxes');
+              if (boxesInput) {
+                boxesInput.focus();
+                boxesInput.select();
+              }
+            }, 120);
           });
         });
       } else {
         suggestions.style.display = 'none';
       }
-    }, 400);
+    }, 150);
   });
 
   document.addEventListener('click', (e) => {
@@ -292,6 +300,25 @@ function renderLoteSelector(lotes) {
   let html = `<div style="padding:10px; background:rgba(59,130,246,0.1); border-radius:12px; margin-bottom:15px;">
                 <h4 style="margin:0;">📦 Stock Total en Tienda: ${safeEscape(refillCurrentProduct?.stockTotal ?? 0)} cajas</h4>
               </div>`;
+
+  if (refillMode === 'reception') {
+    html += `
+      <div style="padding:14px; border-radius:12px; background:rgba(16,185,129,0.12); border:2px solid #10b981; margin-bottom:14px;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span style="font-size:22px;">🏎️</span>
+          <div>
+            <strong style="color:#059669; font-size:14px; display:block;">Recepción Ferrari Activa</strong>
+            <small style="font-size:11px; color:var(--text); opacity:0.85;">
+              Destino automático: <strong>📥 Recepción</strong>. Recibe tus cajas a toda velocidad sin decidir bodega física ahora; se distribuirán cuando audites las bodegas oficiales.
+            </small>
+          </div>
+        </div>
+      </div>
+    `;
+    infoDiv.innerHTML = html;
+    window.seleccionarBodegaDestino(window.INVENTORY_CORE?.RECEPTION_WAREHOUSE || "📥 Recepción");
+    return;
+  }
 
   if (refillMode === 'entry') {
     // Modo Entrada: Ofrecer bodegas estándar según categoría + bodegas ocasionales con stock
@@ -663,6 +690,7 @@ function initRefillSafeBindings() {
   document.getElementById('btn-refill-mode-exit')?.addEventListener('click', () => window.setRefillModeSafe('exit'));
   document.getElementById('btn-refill-mode-pieces')?.addEventListener('click', () => window.setRefillModeSafe('pieces'));
   document.getElementById('btn-refill-mode-entry')?.addEventListener('click', () => window.setRefillModeSafe('entry'));
+  document.getElementById('btn-refill-mode-reception')?.addEventListener('click', () => window.setRefillModeSafe('reception'));
   document.getElementById('refill-marca')?.addEventListener('change', (e) => {
     const newMarca = e.target.value?.trim();
     if (!newMarca) return;
@@ -671,6 +699,7 @@ function initRefillSafeBindings() {
     }
     renderLoteSelector(refillCurrentProduct?.lotes || []);
   });
+  initRefillAutocomplete();
 }
 
 if (document.readyState === 'loading') {

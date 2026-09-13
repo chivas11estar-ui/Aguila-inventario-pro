@@ -381,6 +381,96 @@ await runAsyncTest('Prueba 10: Cambio dinámico de Marca a Sabritas y Quaker act
 });
 
 // -----------------------------------------------------------------
+// TEST 11: Flujo Completo Recepción Ferrari -> Auditoría a Bodegas
+// -----------------------------------------------------------------
+await runAsyncTest('Prueba 11: Flujo Ferrari (marias sin acento -> 3 caj + 2 caj -> auditoría Galleta 1 y 2)', async () => {
+  // 1. Verificar búsqueda por nombre sin tilde
+  window.INVENTORY_CORE._catalogCache = {
+    timestamp: Date.now(),
+    data: {
+      '7501000180180': { nombre: 'Galletas Marías 180g', marca: 'Gamesa', piezasPorCaja: 24 },
+      '7501000354354': { nombre: 'Galletas Marías 354g', marca: 'Gamesa', piezasPorCaja: 20 },
+      '7501000457457': { nombre: 'Galletas Marías 457g', marca: 'Gamesa', piezasPorCaja: 16 },
+      '7501000720720': { nombre: 'Galletas Marías 720g', marca: 'Gamesa', piezasPorCaja: 12 }
+    }
+  };
+
+  const results = await window.buscarCatalogoPorNombre('marias');
+  assert.equal(results.length, 4, 'Búsqueda "marias" sin acento debe devolver las 4 presentaciones de Marías');
+
+  const codeMarias180 = '7501000180180';
+  const RECEPTION = window.INVENTORY_CORE.RECEPTION_WAREHOUSE;
+
+  // 2. Llegada de 3 cajas por la mañana a Recepción (sin fecha requerida)
+  await window.guardarProducto({
+    codigoBarras: codeMarias180,
+    nombre: 'Galletas Marías 180g',
+    marca: 'Gamesa',
+    piezasPorCaja: 24,
+    ubicacion: RECEPTION,
+    fechaCaducidad: '',
+    cajas: 3
+  });
+
+  // 3. Llegan 2 cajas más de Marías 180g a Recepción más tarde
+  await window.guardarProducto({
+    codigoBarras: codeMarias180,
+    nombre: 'Galletas Marías 180g',
+    marca: 'Gamesa',
+    piezasPorCaja: 24,
+    ubicacion: RECEPTION,
+    fechaCaducidad: '',
+    cajas: 2
+  });
+
+  let p = await window.buscarProductoPorCodigo(codeMarias180);
+  assert.equal(p.stockTotal, 5, 'En Recepción deben acumularse 3 + 2 = 5 cajas');
+
+  // 4. En la tarde, el promotor audita Galleta 1 y cuenta 3 cajas (vence 2026-11-30)
+  const loteG1Arrival = await window.guardarProducto({
+    codigoBarras: codeMarias180,
+    nombre: 'Galletas Marías 180g',
+    marca: 'Gamesa',
+    piezasPorCaja: 24,
+    ubicacion: 'Galleta 1',
+    fechaCaducidad: '2026-11-30',
+    cajas: 0
+  });
+
+  const res1 = await window.asignarStockDesdeRecepcion(codeMarias180, 'Galleta 1', loteG1Arrival.loteId, 3);
+  assert.equal(res1.committed, true, 'Debe transferir 3 cajas de Recepción a Galleta 1');
+  assert.equal(res1.moved, 3, 'Cantidad movida debe ser exactamente 3');
+
+  // 5. El promotor audita Galleta 2 y cuenta 2 cajas (vence 2026-12-31)
+  const loteG2Arrival = await window.guardarProducto({
+    codigoBarras: codeMarias180,
+    nombre: 'Galletas Marías 180g',
+    marca: 'Gamesa',
+    piezasPorCaja: 24,
+    ubicacion: 'Galleta 2',
+    fechaCaducidad: '2026-12-31',
+    cajas: 0
+  });
+
+  const res2 = await window.asignarStockDesdeRecepcion(codeMarias180, 'Galleta 2', loteG2Arrival.loteId, 2);
+  assert.equal(res2.committed, true, 'Debe transferir 2 cajas restantes de Recepción a Galleta 2');
+  assert.equal(res2.moved, 2, 'Cantidad movida debe ser exactamente 2');
+
+  // 6. Verificar estado final
+  p = await window.buscarProductoPorCodigo(codeMarias180);
+  const loteRec = (p.lotes || []).find(l => l.bodega === RECEPTION);
+  const loteG1 = (p.lotes || []).find(l => l.bodega === 'Galleta 1');
+  const loteG2 = (p.lotes || []).find(l => l.bodega === 'Galleta 2');
+
+  assert.ok(!loteRec, 'El lote de Recepción debe haber sido consumido en su totalidad (0 cajas en recepción)');
+  assert.ok(loteG1, 'Debe existir lote en Galleta 1');
+  assert.equal(loteG1.stock, 3, 'Galleta 1 debe tener exactamente 3 cajas');
+  assert.ok(loteG2, 'Debe existir lote en Galleta 2');
+  assert.equal(loteG2.stock, 2, 'Galleta 2 debe tener exactamente 2 cajas');
+  assert.equal(p.stockTotal, 5, 'El stock total sigue siendo 5 cajas sin pérdidas ni duplicaciones');
+});
+
+// -----------------------------------------------------------------
 // REPORTE FINAL DEL AGENTE ROMPEDOR DE CÓDIGO
 // -----------------------------------------------------------------
 console.log('\n======================================================');

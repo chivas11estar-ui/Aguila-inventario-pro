@@ -378,7 +378,10 @@ async function registrarConteo() {
     const stockActualSistema = loteActual ? parseFloat(loteActual.stock) || 0 : 0;
     const fechaCad = loteActual ? loteActual.fechaCaducidad : (document.getElementById('audit-expiry-date')?.value || '');
 
-    const loteRecepcion = lotes.find(l => l.bodega === RECEPTION && l.fechaCaducidad === fechaCad);
+    let loteRecepcion = lotes.find(l => l.bodega === RECEPTION && l.fechaCaducidad === fechaCad && (parseFloat(l.stock) || 0) > 0);
+    if (!loteRecepcion) {
+      loteRecepcion = lotes.find(l => l.bodega === RECEPTION && (parseFloat(l.stock) || 0) > 0);
+    }
     const stockRecepcion = loteRecepcion ? parseFloat(loteRecepcion.stock) || 0 : 0;
 
     const diferencia = cajasContadas - stockActualSistema;
@@ -650,7 +653,10 @@ async function saveQuickAudit() {
           : 0;
 
       const fechaCad = item.fechaCaducidad || (lotes.length > 0 ? lotes[0].fechaCaducidad : '');
-      const loteRecepcion = lotes.find(l => l.bodega === RECEPTION && l.fechaCaducidad === fechaCad);
+      let loteRecepcion = lotes.find(l => l.bodega === RECEPTION && l.fechaCaducidad === fechaCad && (parseFloat(l.stock) || 0) > 0);
+      if (!loteRecepcion) {
+        loteRecepcion = lotes.find(l => l.bodega === RECEPTION && (parseFloat(l.stock) || 0) > 0);
+      }
       const stockRecepcion = loteRecepcion ? parseFloat(loteRecepcion.stock) || 0 : 0;
 
       const diferencia = item.quantity - stockActualBodega;
