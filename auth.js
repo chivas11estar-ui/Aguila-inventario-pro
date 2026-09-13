@@ -242,6 +242,7 @@ async function handleRegister() {
 
 async function handleForgotPassword() {
   const email = document.getElementById('forgot-email')?.value.trim();
+  const submitBtn = document.querySelector('#forgot-password-form button[type="submit"]');
 
   if (!email) {
     showToast('❌ Ingresa tu email', 'error');
@@ -249,20 +250,33 @@ async function handleForgotPassword() {
   }
 
   try {
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.innerText = 'Enviando enlace...';
+    }
     await requireQaRuntimeReady();
     if (window.QA_RUNTIME?.enabled) throw new Error('QA_WRITE_BLOCKED');
     console.log('📧 Enviando enlace de recuperación a:', email);
     await firebase.auth().sendPasswordResetEmail(email);
-    showToast('✅ Enlace enviado a tu email', 'success');
+    showToast('✅ Enlace enviado. Revisa tu correo (incluyendo Spam)', 'success');
 
     setTimeout(() => {
-      document.getElementById('forgot-email').value = '';
+      const emailInput = document.getElementById('forgot-email');
+      if (emailInput) emailInput.value = '';
       showLoginForm();
-    }, 1500);
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerText = 'Enviar Enlace';
+      }
+    }, 2500);
 
   } catch (error) {
     console.error('❌ Error recovery:', error.code);
     showToast(getErrorMessage(error.code), 'error');
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.innerText = 'Enviar Enlace';
+    }
   }
 }
 
@@ -399,13 +413,16 @@ function getErrorMessage(errorCode) {
   const errors = {
     'auth/invalid-email': '❌ Email inválido',
     'auth/user-disabled': '❌ Usuario deshabilitado',
-    'auth/user-not-found': '❌ Usuario no encontrado',
+    'auth/user-not-found': '❌ Usuario no encontrado con este email',
     'auth/wrong-password': '❌ Contraseña incorrecta',
     'auth/invalid-credential': '❌ Credenciales inválidas',
     'auth/email-already-in-use': '❌ Email ya registrado',
     'auth/weak-password': '❌ Contraseña muy débil (mínimo 6 caracteres)',
-    'auth/network-request-failed': '❌ Error de red',
-    'auth/operation-not-allowed': '❌ Operación no permitida'
+    'auth/network-request-failed': '❌ Error de red o conexión',
+    'auth/operation-not-allowed': '❌ Operación no permitida en Firebase',
+    'auth/too-many-requests': '⏳ Demasiados intentos fallidos. Espera unos minutos e intenta de nuevo',
+    'auth/unauthorized-domain': '❌ Dominio no autorizado en Firebase Authentication',
+    'auth/missing-email': '❌ Ingresa un email válido'
   };
   return errors[errorCode] || '❌ Error de autenticación: ' + errorCode;
 }
