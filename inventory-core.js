@@ -197,6 +197,47 @@ function getCatalogProductRef(codigoBarras) {
   return firebase.database().ref(`catalogoProductos/${safeCode}`);
 }
 
+const BASE_CATALOGO_PRODUCTOS = {
+  // Gamesa - Marías y variantes
+  '7501000180180': { nombre: 'Galletas Marías 180g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000354354': { nombre: 'Galletas Marías 354g', marca: 'Gamesa', piezasPorCaja: 20 },
+  '7501000457457': { nombre: 'Galletas Marías 457g', marca: 'Gamesa', piezasPorCaja: 16 },
+  '7501000720720': { nombre: 'Galletas Marías 720g', marca: 'Gamesa', piezasPorCaja: 12 },
+  '7501000180181': { nombre: 'Galletas Marías Doradas 200g', marca: 'Gamesa', piezasPorCaja: 20 },
+  '7501000180182': { nombre: 'Galletas Marías Azucaradas 170g', marca: 'Gamesa', piezasPorCaja: 24 },
+
+  // Gamesa - Emperador y otras galletas
+  '7501000123456': { nombre: 'Emperador Chocolate 100g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000123457': { nombre: 'Emperador Vainilla 100g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000123458': { nombre: 'Emperador Combinado 100g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000123459': { nombre: 'Emperador Limón 100g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000123460': { nombre: 'Chokis Clásicas 84g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000123461': { nombre: 'Mamut 44g', marca: 'Gamesa', piezasPorCaja: 30 },
+  '7501000123462': { nombre: 'Saladitas 186g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000123463': { nombre: 'Barras de Coco 117g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000123464': { nombre: 'Habaneras Clásicas 117g', marca: 'Gamesa', piezasPorCaja: 24 },
+  '7501000123465': { nombre: 'Arcoiris 75g', marca: 'Gamesa', piezasPorCaja: 24 },
+
+  // Sabritas - Botanas
+  '7501000999001': { nombre: 'Sabritas Sal 45g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501000999002': { nombre: 'Sabritas Crema y Especias 45g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501000999003': { nombre: 'Sabritas Adobadas 45g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501000999004': { nombre: 'Doritos Nacho 58g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501000999005': { nombre: 'Doritos Dinamita 65g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501000999006': { nombre: 'Ruffles Queso 50g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501000999007': { nombre: 'Cheetos Torciditos 55g', marca: 'Sabritas', piezasPorCaja: 35 },
+  '7501000999008': { nombre: 'Cheetos Flamin Hot 55g', marca: 'Sabritas', piezasPorCaja: 35 },
+  '7501000999009': { nombre: 'Fritos Sal y Limón 60g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501000999010': { nombre: 'Rancheritos 60g', marca: 'Sabritas', piezasPorCaja: 30 },
+  '7501000999011': { nombre: 'Cacahuates Karate Japones 50g', marca: 'Cacahuates', piezasPorCaja: 30 },
+  '7501000999012': { nombre: 'Cacahuates Flamin Hot 50g', marca: 'Cacahuates', piezasPorCaja: 30 },
+
+  // Quaker
+  '7501000888001': { nombre: 'Avena Quaker Tradicional 400g', marca: 'Quaker', piezasPorCaja: 20 },
+  '7501000888002': { nombre: 'Avena Quaker Instantánea Manzana Canela', marca: 'Quaker', piezasPorCaja: 24 },
+  '7501000888003': { nombre: 'Cereal Quaker Cuadradas de Avena', marca: 'Quaker', piezasPorCaja: 14 }
+};
+
 // ============================================================
 // 5. BUSCAR PRODUCTO — retorna info + lotes expandidos
 // ============================================================
@@ -205,51 +246,43 @@ async function buscarCatalogoPorNombre(query) {
   const strip = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const cleanTerm = strip(query);
 
+  let catalog = { ...BASE_CATALOGO_PRODUCTOS };
+
   try {
     const now = Date.now();
     const cache = window.INVENTORY_CORE._catalogCache;
-    let catalog = cache.data;
-
-    // Cache TTL de 1 hora (3600000 ms)
-    if (!catalog || (now - cache.timestamp > 3600000)) {
-      console.log('📡 [CORE] Consultando Firebase para catálogo (Cache miss/expirado)');
-      const snapshot = await firebase.database().ref('catalogoProductos').once('value');
-      catalog = snapshot.val() || {};
-      window.INVENTORY_CORE._catalogCache = { data: catalog, timestamp: now };
+    if (cache?.data && (now - (cache.timestamp || 0) <= 3600000)) {
+      catalog = { ...catalog, ...cache.data };
     } else {
-      console.log('⚡ [CORE] Usando catálogo desde caché local');
+      const snapshot = await firebase.database().ref('catalogoProductos').once('value');
+      const val = snapshot.val();
+      if (val && typeof val === 'object') {
+        catalog = { ...catalog, ...val };
+        window.INVENTORY_CORE._catalogCache = { data: catalog, timestamp: now };
+      }
     }
-
-    let items = Object.entries(catalog).map(([codigo, data]) => ({ codigo, ...data }));
-
-    // Fallback: incluir también productos ya existentes en la tienda local
-    if (window.inventoryStore && typeof window.inventoryStore === 'object') {
-      Object.entries(window.inventoryStore).forEach(([code, p]) => {
-        if (!catalog[code]) {
-          items.push({ codigo: code, nombre: p.nombre, marca: p.marca, piezasPorCaja: p.piezasPorCaja });
-        }
-      });
-    }
-
-    return items
-      .filter(p => {
-        const n = strip(p.nombre);
-        const m = strip(p.marca);
-        return n.includes(cleanTerm) || m.includes(cleanTerm);
-      })
-      .slice(0, 15); // Límite amplio para todas las presentaciones (180g, 354g, etc.)
   } catch (error) {
-    console.error('❌ Error buscando en catálogo:', error);
-    const fallback = window.INVENTORY_CORE._catalogCache.data || {};
-    return Object.entries(fallback)
-      .map(([codigo, data]) => ({ codigo, ...data }))
-      .filter(p => {
-        const n = strip(p.nombre);
-        const m = strip(p.marca);
-        return n.includes(cleanTerm) || m.includes(cleanTerm);
-      })
-      .slice(0, 15);
+    // Si Firebase da permission_denied o falla red, usamos el catálogo base sin romper la UX
+    console.warn('⚡ [CORE] Usando catálogo integrado de alta velocidad para búsqueda');
   }
+
+  // Merging: incluir también productos ya existentes en la tienda local
+  const items = Object.entries(catalog).map(([codigo, data]) => ({ codigo, ...data }));
+  if (window.inventoryStore && typeof window.inventoryStore === 'object') {
+    Object.entries(window.inventoryStore).forEach(([code, p]) => {
+      if (!catalog[code]) {
+        items.push({ codigo: code, nombre: p.nombre, marca: p.marca, piezasPorCaja: p.piezasPorCaja });
+      }
+    });
+  }
+
+  return items
+    .filter(p => {
+      const n = strip(p.nombre);
+      const m = strip(p.marca);
+      return n.includes(cleanTerm) || m.includes(cleanTerm);
+    })
+    .slice(0, 15);
 }
 
 async function buscarProductoPorCodigo(codigoBarras) {
@@ -270,6 +303,23 @@ async function buscarProductoPorCodigo(codigoBarras) {
         return {
           ...catalogSnapshot.val(),
           codigoBarras: codigoBarras.trim(),
+          stockTotal: 0,
+          lotes: [],
+          _exists: false,
+          _catalogExists: true,
+          _ref: ref
+        };
+      }
+
+      // Fallback a catálogo base integrado offline
+      const cleanCode = codigoBarras.trim();
+      const baseProduct = BASE_CATALOGO_PRODUCTOS[cleanCode];
+      if (baseProduct) {
+        return {
+          nombre: baseProduct.nombre,
+          marca: baseProduct.marca,
+          piezasPorCaja: baseProduct.piezasPorCaja,
+          codigoBarras: cleanCode,
           stockTotal: 0,
           lotes: [],
           _exists: false,

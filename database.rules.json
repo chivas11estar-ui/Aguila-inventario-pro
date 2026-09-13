@@ -52,6 +52,7 @@
       }
     },
     "catalogoProductos": {
+      ".read": "auth != null",
       "$codigoBarras": {
         ".read": "auth != null",
         ".write": "auth != null && !data.exists()",

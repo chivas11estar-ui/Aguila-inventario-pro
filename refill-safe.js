@@ -142,6 +142,25 @@ function initRefillAutocomplete() {
   if (!input || !suggestions) return;
 
   let timeout;
+
+  const selectProduct = async (code, name) => {
+    const barcodeInput = document.getElementById('refill-barcode');
+    if (barcodeInput) barcodeInput.value = code;
+    input.value = name || '';
+    suggestions.style.display = 'none';
+    await window.searchProductForRefillSafe(code);
+
+    // UX Ferrari: Pasar de inmediato a la cantidad de cajas
+    setTimeout(() => {
+      const boxesInput = document.getElementById('refill-boxes');
+      if (boxesInput) {
+        if (boxesInput.value === '0') boxesInput.value = '';
+        boxesInput.focus();
+        boxesInput.select();
+      }
+    }, 80);
+  };
+
   input.addEventListener('input', () => {
     clearTimeout(timeout);
     const query = input.value.trim();
@@ -154,7 +173,7 @@ function initRefillAutocomplete() {
       const results = await window.buscarCatalogoPorNombre(query);
       if (results.length > 0) {
         suggestions.innerHTML = results.map(p => `
-          <div class="suggestion-item" data-code="${safeEscape(p.codigo)}">
+          <div class="suggestion-item" data-code="${safeEscape(p.codigo)}" data-name="${safeEscape(p.nombre)}">
             <strong>${safeEscape(p.nombre)}</strong>
             <small>${safeEscape(p.marca)} • ${safeEscape(p.codigo)}</small>
           </div>
@@ -162,26 +181,40 @@ function initRefillAutocomplete() {
         suggestions.style.display = 'block';
 
         suggestions.querySelectorAll('.suggestion-item').forEach(item => {
-          item.addEventListener('click', () => {
-            const code = item.dataset.code;
-            document.getElementById('refill-barcode').value = code;
-            window.searchProductForRefillSafe(code);
-            suggestions.style.display = 'none';
-            input.value = item.querySelector('strong')?.textContent || '';
-            // UX Ferrari: Pasar de inmediato a la cantidad de cajas para capturar a toda velocidad
-            setTimeout(() => {
-              const boxesInput = document.getElementById('refill-boxes');
-              if (boxesInput) {
-                boxesInput.focus();
-                boxesInput.select();
-              }
-            }, 120);
-          });
+          let handled = false;
+          const handler = (e) => {
+            if (handled) return;
+            handled = true;
+            e.preventDefault();
+            e.stopPropagation();
+            selectProduct(item.dataset.code, item.dataset.name);
+          };
+          item.addEventListener('pointerdown', handler);
+          item.addEventListener('mousedown', handler);
+          item.addEventListener('click', handler);
         });
       } else {
         suggestions.style.display = 'none';
       }
-    }, 150);
+    }, 120);
+  });
+
+  input.addEventListener('keydown', async (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const firstItem = suggestions.querySelector('.suggestion-item');
+      if (firstItem && suggestions.style.display === 'block') {
+        await selectProduct(firstItem.dataset.code, firstItem.dataset.name);
+      } else {
+        const q = input.value.trim();
+        if (q.length >= 2) {
+          const results = await window.buscarCatalogoPorNombre(q);
+          if (results && results.length > 0) {
+            await selectProduct(results[0].codigo, results[0].nombre);
+          }
+        }
+      }
+    }
   });
 
   document.addEventListener('click', (e) => {
@@ -196,8 +229,24 @@ setTimeout(initRefillAutocomplete, 1000);
 
 // 2. BÚSQUEDA Y SELECCIÓN
 window.searchProductForRefillSafe = async function(barcode) {
-  if (!barcode || barcode.trim().length < 8) return;
+  if (!barcode || !barcode.trim()) return;
   const cleanCode = barcode.trim();
+
+  // Si el promotor escribió un nombre en vez de un código (ej. "marias", "doritos"):
+  const isCode = /^[0-9]+$/.test(cleanCode) || cleanCode.startsWith('AUTO-') || cleanCode.startsWith('QA-');
+  if (!isCode && cleanCode.length >= 2) {
+    const results = typeof window.buscarCatalogoPorNombre === 'function'
+      ? await window.buscarCatalogoPorNombre(cleanCode)
+      : [];
+    if (results && results.length > 0) {
+      const best = results[0];
+      const barcodeInput = document.getElementById('refill-barcode');
+      if (barcodeInput) barcodeInput.value = best.codigo;
+      return window.searchProductForRefillSafe(best.codigo);
+    }
+  }
+
+  if (cleanCode.length < 8 && !cleanCode.startsWith('QA-') && !cleanCode.startsWith('AUTO-')) return;
 
   try {
     const searchFn = window.buscarProductoPorCodigo || (typeof buscarProductoPorCodigo === "function" ? buscarProductoPorCodigo : null);
@@ -480,7 +529,9 @@ async function executeRefillOperation(operation) {
     ppc
   } = operation;
 
-  const det = await getCachedDeterminante();
+  const det = (typeof window.getCachedDeterminante === 'function')
+    ? await window.getCachedDeterminante()
+    : (typeof getCachedDeterminante === 'function' ? await getCachedDeterminante() : null);
   if (!det) throw new Error('Sin determinante');
 
   const usuario = firebase.auth().currentUser?.email || 'sistema';
@@ -587,9 +638,11 @@ async function executeRefillOperation(operation) {
 
     // UX Ferrari: Mantener foco para el siguiente escaneo
     if (refillMode === 'reception') {
-      document.getElementById('refill-name-search')?.focus();
+      const searchEl = document.getElementById('refill-name-search');
+      if (typeof searchEl?.focus === 'function') searchEl.focus();
     } else {
-      document.getElementById('refill-barcode')?.focus();
+      const barEl = document.getElementById('refill-barcode');
+      if (typeof barEl?.focus === 'function') barEl.focus();
     }
 
     if (navigator.vibrate) navigator.vibrate([50, 30, 50]);
@@ -611,11 +664,58 @@ async function executeRefillOperation(operation) {
   }
 }
 
-window.handleRefillSubmitSafe = function(event) {
+window.handleRefillSubmitSafe = async function(event) {
   if (event) event.preventDefault();
   if (refillSubmitPromise) return refillSubmitPromise;
+
+  // Auto-resolución inteligente por nombre o código sin forzar escaneo
   if (!refillCurrentProduct) {
-    showToast('⚠️ Escanea primero', 'warning');
+    const nameSearchVal = document.getElementById('refill-name-search')?.value?.trim() || '';
+    const nameInputVal = document.getElementById('refill-nombre')?.value?.trim() || '';
+    const barcodeVal = document.getElementById('refill-barcode')?.value?.trim() || '';
+    const query = nameSearchVal || nameInputVal;
+
+    if (query) {
+      const results = typeof window.buscarCatalogoPorNombre === 'function' 
+        ? await window.buscarCatalogoPorNombre(query) 
+        : [];
+
+      if (results && results.length > 0) {
+        const cleanQuery = query.toLowerCase();
+        const best = results.find(r => r.nombre.toLowerCase().includes(cleanQuery)) || results[0];
+        const barcodeInput = document.getElementById('refill-barcode');
+        if (barcodeInput) barcodeInput.value = best.codigo;
+        await window.searchProductForRefillSafe(best.codigo);
+      } else {
+        // Producto no catalogado recibido en caja sellada:
+        // No obligamos al promotor a romper la caja para escanear
+        const autoBarcode = barcodeVal || ('AUTO-' + Date.now());
+        const barcodeInput = document.getElementById('refill-barcode');
+        if (barcodeInput) barcodeInput.value = autoBarcode;
+        const currentMarca = document.getElementById('refill-marca')?.value?.trim() || 'Gamesa';
+        const ppcVal = parseInt(document.getElementById('refill-piezas')?.value) || 24;
+
+        refillCurrentProduct = {
+          codigoBarras: autoBarcode,
+          nombre: query,
+          marca: currentMarca,
+          piezasPorCaja: ppcVal,
+          stockTotal: 0,
+          lotes: [],
+          _isNew: true,
+          _catalogExists: false
+        };
+      }
+    } else if (barcodeVal) {
+      await window.searchProductForRefillSafe(barcodeVal);
+    }
+  }
+
+  if (!refillCurrentProduct) {
+    const msg = (refillMode === 'reception')
+      ? '⚠️ Escribe el nombre del producto para recibirlo'
+      : '⚠️ Escribe o escanea el producto primero';
+    showToast(msg, 'warning');
     return Promise.resolve({ success: false, reason: 'NO_PRODUCT' });
   }
 
@@ -670,13 +770,18 @@ window.handleRefillSubmitSafe = function(event) {
   return activePromise;
 };
 
-window.limpiarFormularioRefillSafe = function() {
+function limpiarFormularioRefillSafe() {
   document.getElementById('refill-form')?.reset();
   const info = document.getElementById('refill-product-info');
   if (info) info.style.display = 'none';
+  const suggestions = document.getElementById('refill-name-suggestions');
+  if (suggestions) suggestions.style.display = 'none';
+  const nameSearch = document.getElementById('refill-name-search');
+  if (nameSearch) nameSearch.value = '';
   refillCurrentProduct = null;
   refillCurrentLoteId = null;
-};
+}
+window.limpiarFormularioRefillSafe = limpiarFormularioRefillSafe;
 
 // 4. EVENTOS
 function initRefillSafeBindings() {

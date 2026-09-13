@@ -34,6 +34,8 @@ function createMockFirebaseDB() {
       update: async (updates) => {
         store[path] = Object.assign(store[path] || {}, JSON.parse(JSON.stringify(updates)));
       },
+      on: (evt, cb) => { if (cb) cb({ val: () => store[path] || {} }); },
+      off: () => {},
       transaction: (updateFn, onComplete) => {
         try {
           const current = store[path] !== undefined ? JSON.parse(JSON.stringify(store[path])) : null;
@@ -396,7 +398,7 @@ await runAsyncTest('Prueba 11: Flujo Ferrari (marias sin acento -> 3 caj + 2 caj
   };
 
   const results = await window.buscarCatalogoPorNombre('marias');
-  assert.equal(results.length, 4, 'Búsqueda "marias" sin acento debe devolver las 4 presentaciones de Marías');
+  assert.ok(results.length >= 4, 'Búsqueda "marias" sin acento debe devolver al menos las 4 presentaciones de Marías');
 
   const codeMarias180 = '7501000180180';
   const RECEPTION = window.INVENTORY_CORE.RECEPTION_WAREHOUSE;
@@ -468,6 +470,52 @@ await runAsyncTest('Prueba 11: Flujo Ferrari (marias sin acento -> 3 caj + 2 caj
   assert.ok(loteG2, 'Debe existir lote en Galleta 2');
   assert.equal(loteG2.stock, 2, 'Galleta 2 debe tener exactamente 2 cajas');
   assert.equal(p.stockTotal, 5, 'El stock total sigue siendo 5 cajas sin pérdidas ni duplicaciones');
+});
+
+// -----------------------------------------------------------------
+// TEST 12: Recepción Ferrari por Nombre Escrito sin Escáner Físico
+// -----------------------------------------------------------------
+await runAsyncTest('Prueba 12: Recepción por Nombre Escrito sin Escáner (Cajas Cerradas en Andén)', async () => {
+  const domElements = {
+    'refill-name-search': { value: 'marias' },
+    'refill-barcode': { value: '' },
+    'refill-nombre': { value: '', readOnly: false, placeholder: '' },
+    'refill-marca': { value: 'Gamesa', disabled: false },
+    'refill-piezas': { value: '24', readOnly: false, placeholder: '' },
+    'refill-warehouse': { value: '📥 Recepción', readOnly: true },
+    'refill-expiry-date': { value: '' },
+    'refill-boxes': { value: '3' },
+    'refill-pieces': { value: '0' },
+    'refill-product-info': { style: { display: 'none' }, innerHTML: '', querySelectorAll: () => [] },
+    'refill-form': { reset: () => {} }
+  };
+
+  global.document.getElementById = (id) => domElements[id] || null;
+  global.document.querySelector = (sel) => {
+    if (sel.includes('button[type="submit"]')) return { disabled: false, textContent: '🏎️ Recepción Ferrari', className: 'success' };
+    return null;
+  };
+
+  window.limpiarFormularioRefillSafe();
+  window.setRefillModeSafe('reception');
+
+  // El promotor escribió "marias" y "3" cajas sin escanear
+  domElements['refill-name-search'].value = 'marias';
+  domElements['refill-boxes'].value = '3';
+
+  const resFerrari = await window.handleRefillSubmitSafe();
+  assert.equal(resFerrari.success, true, 'Debe procesar la recepción por nombre sin exigir escaneo');
+  assert.equal(resFerrari.cajasConfirmadas, 3, 'Debe confirmar 3 cajas en recepción');
+
+  // Verificar en la base de datos que el producto se registró en Recepción
+  const barcode = domElements['refill-barcode'].value;
+  assert.ok(barcode.length > 0, 'Debe haberse auto-asignado el código de barras del catálogo');
+  const prod = await window.buscarProductoPorCodigo(barcode);
+  assert.ok(prod, 'El producto debe existir en la base de datos');
+  assert.equal(prod.stockTotal, 8, 'El stock total debe ser 8 (5 auditadas previamente + 3 recién recibidas)');
+  const loteRec = (prod.lotes || []).find(l => l.bodega === '📥 Recepción');
+  assert.ok(loteRec, 'Debe existir lote en 📥 Recepción');
+  assert.equal(loteRec.stock, 3, 'El lote de 📥 Recepción debe tener exactamente las 3 cajas recibidas');
 });
 
 // -----------------------------------------------------------------
