@@ -52,11 +52,11 @@
       }
     },
     "catalogoProductos": {
-      ".read": "auth != null",
+      ".read": true,
       "$codigoBarras": {
-        ".read": "auth != null",
+        ".read": true,
         ".write": "auth != null",
-        ".validate": "newData.hasChildren(['nombre', 'marca', 'piezasPorCaja', 'creadoEn', 'creadoPor'])",
+        ".validate": "newData.hasChildren(['nombre', 'marca'])",
         "nombre": {
           ".validate": "newData.isString() && newData.val().length > 0"
         },
@@ -64,25 +64,22 @@
           ".validate": "newData.isString() && newData.val().length > 0"
         },
         "piezasPorCaja": {
-          ".validate": "newData.isNumber() && newData.val() > 0"
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() > 0)"
         },
         "categoria": {
-          ".validate": "newData.isString()"
+          ".validate": "!newData.exists() || newData.isString()"
         },
         "creadoEn": {
-          ".validate": "newData.val() == now || (data.exists() && newData.val() == data.child('creadoEn').val())"
+          ".validate": "!newData.exists() || newData.isNumber() || newData.val() == now"
         },
         "creadoPor": {
-          ".validate": "newData.isString() && (newData.val() == auth.uid || (data.exists() && newData.val() == data.child('creadoPor').val()))"
+          ".validate": "!newData.exists() || newData.isString()"
         },
         "actualizadoEn": {
-          ".validate": "newData.val() == now"
+          ".validate": "!newData.exists() || newData.isNumber() || newData.val() == now"
         },
         "actualizadoPor": {
-          ".validate": "newData.isString() && newData.val() == auth.uid"
-        },
-        "$other": {
-          ".validate": false
+          ".validate": "!newData.exists() || newData.isString()"
         }
       }
     },
