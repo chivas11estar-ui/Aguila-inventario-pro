@@ -574,6 +574,14 @@ await runAsyncTest('Prueba 13: Búsqueda Inteligente con Datos Reales (EAN, Gram
   const q400 = resQuaker400[0];
   assert.ok(q400.nombre.includes('400g'), 'Debe ser la presentación de 400g');
   assert.equal(q400.piezasPorCaja, 20, 'Piezas por caja de Avena 400g debe ser 20');
+
+  // 5. Búsqueda de Saladitas 186g con código oficial
+  const resSaladitas = await window.buscarCatalogoPorNombre('saladitas 186');
+  assert.ok(resSaladitas.length > 0, 'Debe encontrar Saladitas de 186g');
+  const s186Oficial = resSaladitas.find(p => p.codigo === '7501000664221');
+  assert.ok(s186Oficial, 'Debe incluir el código oficial 7501000664221 para Saladitas 186g');
+  assert.equal(s186Oficial.piezasPorCaja, 24, 'Piezas por caja de Saladitas 186g debe ser 24');
+  assert.equal(s186Oficial.marca, 'Gamesa', 'Marca de Saladitas debe ser Gamesa');
 });
 
 // -----------------------------------------------------------------
