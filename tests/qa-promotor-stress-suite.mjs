@@ -533,111 +533,99 @@ await runAsyncTest('Prueba 12: Recepción por Nombre Escrito sin Escáner (Cajas
   assert.ok(barcode.length > 0, 'Debe haberse auto-asignado el código de barras del catálogo');
   const prod = await window.buscarProductoPorCodigo(barcode);
   assert.ok(prod, 'El producto debe existir en la base de datos');
-  assert.equal(prod.stockTotal, 3, 'El stock total debe ser 3 cajas recién recibidas');
+  assert.equal(prod.stockTotal, 8, 'El stock total acumulado debe ser 8 cajas (5 previas + 3 nuevas)');
   const loteRec = (prod.lotes || []).find(l => l.bodega === '📥 Recepción');
   assert.ok(loteRec, 'Debe existir lote en 📥 Recepción');
   assert.equal(loteRec.stock, 3, 'El lote de 📥 Recepción debe tener exactamente las 3 cajas recibidas');
 });
 
 // -----------------------------------------------------------------
-// TEST 13: Catálogo Real de México (EAN-13, Gramajes y Piezas por Caja)
+// TEST 13: Búsqueda Exclusiva de Datos Guardados (Sin datos ficticios ni inventados)
 // -----------------------------------------------------------------
-await runAsyncTest('Prueba 13: Búsqueda Inteligente con Datos Reales (EAN, Gramaje y Cajas)', async () => {
-  // 1. Búsqueda por gramaje exacto de Marías
-  const resMarias170 = await window.buscarCatalogoPorNombre('marias 170');
-  assert.ok(resMarias170.length > 0, 'Debe encontrar Marías de 170g');
-  const m170 = resMarias170[0];
-  assert.ok(m170.nombre.includes('170g') || m170.nombre.includes('170'), 'Debe incluir gramaje 170g en el nombre');
-  assert.ok(m170.codigo.startsWith('750'), 'Debe tener código EAN oficial mexicano');
-  assert.equal(m170.piezasPorCaja, 24, 'Piezas por caja de Marías 170g debe ser 24');
+await runAsyncTest('Prueba 13: Búsqueda Inteligente Exclusiva de Datos Guardados (Sin datos de investigación)', async () => {
+  // 1. Si no hay nada guardado en el catálogo para un término ficticio, devuelve vacío
+  const resInexistente = await window.buscarCatalogoPorNombre('producto_no_registrado_xyz');
+  assert.equal(resInexistente.length, 0, 'No debe inventar productos que no estén guardados en la base de datos');
 
-  // 2. Búsqueda de Sabritas por gramaje
-  const resSabritas42 = await window.buscarCatalogoPorNombre('sabritas 42');
-  assert.ok(resSabritas42.length > 0, 'Debe encontrar Sabritas de 42g');
-  const s42 = resSabritas42[0];
-  assert.ok(s42.nombre.includes('42g') || s42.nombre.includes('42 g'), 'Debe incluir gramaje 42g');
-  assert.equal(s42.piezasPorCaja, 30, 'Piezas por caja de Sabritas 42g debe ser 30');
-  assert.ok(s42.codigo.startsWith('750'), 'Debe tener código EAN oficial mexicano');
+  // 2. Simular productos reales guardados en Firebase /catalogoProductos por los promotores
+  const productosGuardadosEnFirebase = {
+    '7501000658923': { nombre: 'Galletas Marías 170g', marca: 'Gamesa', piezasPorCaja: 24, categoria: 'Gamesa' },
+    '7501011115712': { nombre: 'Sabritas Sal 42g', marca: 'Sabritas', piezasPorCaja: 30, categoria: 'Sabritas' },
+    '7500478043927': { nombre: 'Totopos Doritos Nacho 58g', marca: 'Sabritas', piezasPorCaja: 30, categoria: 'Sabritas' },
+    '7501761869156': { nombre: 'Avena Quaker 400g', marca: 'Quaker', piezasPorCaja: 20, categoria: 'Quaker' },
+    '7501000664221': { nombre: 'Galletas Saladitas 186g', marca: 'Gamesa', piezasPorCaja: 24, categoria: 'Gamesa' }
+  };
 
-  // 3. Búsqueda de Doritos y piezas por caja
-  const resDoritos = await window.buscarCatalogoPorNombre('doritos');
-  assert.ok(resDoritos.length > 0, 'Debe encontrar productos de Doritos');
-  resDoritos.forEach(d => {
-    assert.ok(d.nombre.toLowerCase().includes('dorito'), 'Cada resultado debe ser un Dorito');
-    assert.ok(d.piezasPorCaja > 0, 'Debe tener piezas por caja oficiales cargadas');
-    assert.ok(d.codigo.length >= 8, 'Debe tener código de barras real');
-  });
+  for (const [code, item] of Object.entries(productosGuardadosEnFirebase)) {
+    await firebase.database().ref(`catalogoProductos/${code}`).set(item);
+  }
 
-  // 4. Búsqueda de Quaker por gramaje (400g)
-  const resQuaker400 = await window.buscarCatalogoPorNombre('quaker 400');
-  assert.ok(resQuaker400.length > 0, 'Debe encontrar Quaker de 400g');
-  const q400 = resQuaker400[0];
-  assert.ok(q400.nombre.includes('400g'), 'Debe ser la presentación de 400g');
-  assert.equal(q400.piezasPorCaja, 20, 'Piezas por caja de Avena 400g debe ser 20');
+  // Sincronizar hacia el caché local
+  await window.sincronizarCatalogoBaseEnFirebase();
 
-  // 5. Búsqueda de Saladitas 186g con código oficial
+  // 3. Búsqueda de Saladitas 186g guardadas
   const resSaladitas = await window.buscarCatalogoPorNombre('saladitas 186');
-  assert.ok(resSaladitas.length > 0, 'Debe encontrar Saladitas de 186g');
-  const s186Oficial = resSaladitas.find(p => p.codigo === '7501000664221');
-  assert.ok(s186Oficial, 'Debe incluir el código oficial 7501000664221 para Saladitas 186g');
-  assert.equal(s186Oficial.piezasPorCaja, 24, 'Piezas por caja de Saladitas 186g debe ser 24');
-  assert.equal(s186Oficial.marca, 'Gamesa', 'Marca de Saladitas debe ser Gamesa');
+  assert.ok(resSaladitas.length > 0, 'Debe encontrar Saladitas de 186g guardadas');
+  const s186 = resSaladitas.find(p => p.codigo === '7501000664221');
+  assert.ok(s186, 'Debe incluir el código guardado 7501000664221 para Saladitas 186g');
+  assert.equal(s186.piezasPorCaja, 24, 'Piezas por caja guardadas debe ser 24');
+
+  // 4. Búsqueda de Sabritas 42g guardadas
+  const resSabritas = await window.buscarCatalogoPorNombre('sabritas 42');
+  assert.ok(resSabritas.length > 0, 'Debe encontrar Sabritas de 42g');
+  assert.equal(resSabritas[0].piezasPorCaja, 30, 'Piezas por caja guardadas debe ser 30');
+
+  // 5. Búsqueda de Quaker 400g guardadas
+  const resQuaker = await window.buscarCatalogoPorNombre('quaker 400');
+  assert.ok(resQuaker.length > 0, 'Debe encontrar Quaker de 400g guardada');
+  assert.equal(resQuaker[0].piezasPorCaja, 20, 'Piezas por caja guardadas de Quaker debe ser 20');
 });
 
 // -----------------------------------------------------------------
-// TEST 14: Cacahuates Mafer, Kacang, Karate y Sincronización con Firebase
+// TEST 14: Cacahuates con Marca Comercial 'Cacahuates', Bodegas y Sincronización
 // -----------------------------------------------------------------
 await runAsyncTest('Prueba 14: Cacahuates (Mafer, Kacang, Karate) con Marca Cacahuates, Bodegas y Firebase Sync', async () => {
-  // 1. Búsqueda de Mafer
-  const resMafer = await window.buscarCatalogoPorNombre('mafer');
-  assert.ok(resMafer.length >= 5, `Debe encontrar al menos 5 variedades de Mafer, encontró: ${resMafer.length}`);
-  resMafer.forEach(m => {
-    assert.equal(m.marca, 'Cacahuates', 'Todos los Mafer deben tener asignada la marca comercial "Cacahuates"');
-    assert.ok(m.codigo.startsWith('750'), 'Debe contar con código de barras EAN-13 oficial');
-    assert.ok(m.piezasPorCaja > 0, 'Debe incluir piezas por corrugado/caja');
-  });
-
-  // 2. Búsqueda de Mafer por gramaje exacto (180g)
-  const resMafer180 = await window.buscarCatalogoPorNombre('mafer 180');
-  assert.ok(resMafer180.length >= 3, 'Debe encontrar Mafer de 180g (Salado, Enchilado, Japonés, Sin Sal)');
-  const m180 = resMafer180[0];
-  assert.ok(m180.nombre.includes('180g'), 'Debe reflejar 180g en el nombre comercial');
-  assert.equal(m180.piezasPorCaja, 12, 'Caja de Mafer 180g contiene 12 unidades');
-
-  // 3. Búsqueda de Kacang
-  const resKacang = await window.buscarCatalogoPorNombre('kacang');
-  assert.ok(resKacang.length >= 4, `Debe encontrar variedades de Kacang (Flamin, Sal y Limón, Fuego, Botanero), encontró: ${resKacang.length}`);
-  resKacang.forEach(k => {
-    assert.equal(k.marca, 'Cacahuates', 'Los productos Kacang deben catalogarse bajo "Cacahuates"');
-    assert.ok(k.piezasPorCaja > 0, 'Debe tener piezas por caja');
-  });
-
-  // 4. Búsqueda de Karate
-  const resKarate = await window.buscarCatalogoPorNombre('karate');
-  assert.ok(resKarate.length >= 3, 'Debe encontrar variedades de Cacahuates Karate');
-  resKarate.forEach(k => {
-    assert.equal(k.marca, 'Cacahuates', 'Los Karate deben tener marca "Cacahuates"');
-  });
-
-  // 5. Asignación automática de bodegas oficiales de Botana
+  // 1. Asignación automática de bodegas oficiales de Botana
   const bodegasCacahuates = window.getBodegasEstandarParaMarca('Cacahuates');
   assert.deepStrictEqual(bodegasCacahuates, ['Botana 1', 'Botana 2', 'Botana 3', 'Botana 4'], 'La marca Cacahuates debe mapear a las bodegas Botana 1..4');
 
-  // 6. Sincronización con Firebase (/catalogoProductos)
-  global.firebase.auth = () => ({
-    currentUser: { uid: 'promotor-qa-test-1', email: 'promotor@aguilapro.mx' }
-  });
+  // 2. Guardar productos de Cacahuates registrados por promotores en Firebase
+  const cacahuatesRegistrados = {
+    '7501011125599': { nombre: 'Cacahuates Mafer Tostado Salado 180g', marca: 'Cacahuates', piezasPorCaja: 12, categoria: 'Cacahuates' },
+    '7501011124783': { nombre: 'Cacahuates Mafer Enchilado 65g', marca: 'Cacahuates', piezasPorCaja: 24, categoria: 'Cacahuates' },
+    '7500478019571': { nombre: 'Cacahuates Kacang Flamin Hot 67g', marca: 'Cacahuates', piezasPorCaja: 24, categoria: 'Cacahuates' },
+    '7500478019564': { nombre: 'Cacahuates Kacang Sal y Limón 63g', marca: 'Cacahuates', piezasPorCaja: 24, categoria: 'Cacahuates' },
+    '7501011119505': { nombre: 'Cacahuates Karate Hot 42g', marca: 'Cacahuates', piezasPorCaja: 30, categoria: 'Cacahuates' }
+  };
 
+  for (const [code, item] of Object.entries(cacahuatesRegistrados)) {
+    await firebase.database().ref(`catalogoProductos/${code}`).set(item);
+  }
+
+  // 3. Sincronizar catálogo de Firebase hacia el core
   const syncResult = await window.sincronizarCatalogoBaseEnFirebase();
   assert.ok(syncResult.success, 'La sincronización con Firebase debe reportar éxito');
-  assert.ok(syncResult.subidos > 0 || syncResult.actualizados >= 0, 'Debe procesar la siembra de productos en Firebase');
 
-  // Verificar que en Firebase existen los cacahuates bajo catalogoProductos
+  // 4. Búsqueda de Mafer guardado
+  const resMafer = await window.buscarCatalogoPorNombre('mafer');
+  assert.ok(resMafer.length >= 2, `Debe encontrar los Mafer guardados, encontró: ${resMafer.length}`);
+  resMafer.forEach(m => {
+    assert.equal(m.marca, 'Cacahuates', 'Los Mafer guardados deben mantener la marca Cacahuates');
+  });
+
+  // 5. Búsqueda de Kacang guardado
+  const resKacang = await window.buscarCatalogoPorNombre('kacang');
+  assert.ok(resKacang.length >= 2, 'Debe encontrar los Kacang guardados');
+  resKacang.forEach(k => {
+    assert.equal(k.marca, 'Cacahuates', 'Los Kacang guardados deben tener marca Cacahuates');
+  });
+
+  // 6. Verificar persistencia en Firebase RTDB
   const snapMafer = await firebase.database().ref('catalogoProductos/7501011125599').once('value');
   const firebaseMafer = snapMafer.val();
-  assert.ok(firebaseMafer, 'El producto Mafer 7501011125599 debe haberse escrito en Firebase RTDB');
-  assert.equal(firebaseMafer.marca, 'Cacahuates', 'En Firebase debe quedar registrado con marca Cacahuates');
-  assert.equal(firebaseMafer.piezasPorCaja, 12, 'En Firebase debe tener 12 piezas por caja');
+  assert.ok(firebaseMafer, 'El producto Mafer debe existir en Firebase RTDB');
+  assert.equal(firebaseMafer.marca, 'Cacahuates');
+  assert.equal(firebaseMafer.piezasPorCaja, 12);
 });
 
 // -----------------------------------------------------------------
