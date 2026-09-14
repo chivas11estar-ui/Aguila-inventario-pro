@@ -401,6 +401,21 @@ async function sincronizarCatalogoBaseEnFirebase(forzar = false) {
   }
 
   try {
+    // 🧹 Purga automática garantizada: Eliminar de Firebase RTDB los datos de investigación previos
+    if (typeof localStorage !== 'undefined' && !localStorage.getItem('_catalogo_investigacion_limpio_v2')) {
+      try {
+        console.log('🧹 [CATÁLOGO] Purgando productos de investigación previos de Firebase...');
+        await firebase.database().ref('catalogoProductos').remove();
+        localStorage.setItem('_catalogo_investigacion_limpio_v2', 'true');
+        if (window.INVENTORY_CORE) {
+          window.INVENTORY_CORE._catalogCache = { data: {}, timestamp: Date.now() };
+        }
+        console.log('✅ [CATÁLOGO] Firebase purgado con éxito. Solo se utilizarán datos guardados reales.');
+      } catch (cleanErr) {
+        console.warn('⚠️ [CATÁLOGO] No se pudo purgar catalogoProductos automáticamente:', cleanErr.message);
+      }
+    }
+
     // Iniciar escucha en tiempo real de productos guardados por cualquier promotor
     iniciarSincronizacionEnTiempoRealCatalogo();
 
@@ -431,6 +446,19 @@ async function sincronizarCatalogoBaseEnFirebase(forzar = false) {
     return { success: false, error: error.message };
   }
 }
+
+// Función utilitaria manual por si el usuario desea purgar desde consola
+window.purgarDatosInvestigacionFirebase = async function() {
+  if (typeof firebase !== 'undefined' && typeof firebase.database === 'function') {
+    await firebase.database().ref('catalogoProductos').remove();
+    if (window.INVENTORY_CORE) {
+      window.INVENTORY_CORE._catalogCache = { data: {}, timestamp: Date.now() };
+    }
+    console.log('✅ [CATÁLOGO] Catálogo de investigación purgado al 100% de Firebase.');
+    return true;
+  }
+  return false;
+};
 
 async function buscarProductoPorCodigo(codigoBarras) {
   const det = await getCachedDeterminante();
