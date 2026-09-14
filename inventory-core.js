@@ -10,13 +10,16 @@ window.INVENTORY_CORE = {
   determinante: null,
   _initialized: false,
   RECEPTION_WAREHOUSE: "📥 Recepción",
-  _catalogCache: { data: null, timestamp: 0 },
+  _catalogCache: { data: {}, timestamp: 0 },
   invalidateCatalogCache: () => {
-    window.INVENTORY_CORE._catalogCache = { data: null, timestamp: 0 };
+    window.INVENTORY_CORE._catalogCache = { data: {}, timestamp: 0 };
     console.log('🧹 [CORE] Catalog Cache invalidado');
   },
   ...(window.INVENTORY_CORE || {})
 };
+if (!window.INVENTORY_CORE._catalogCache || typeof window.INVENTORY_CORE._catalogCache.data !== 'object' || window.INVENTORY_CORE._catalogCache.data === null) {
+  window.INVENTORY_CORE._catalogCache = { data: {}, timestamp: 0 };
+}
 
 // Inicializar estado global del inventario
 if (!window.INVENTORY_STATE) {
@@ -385,6 +388,14 @@ const BASE_CATALOGO_PRODUCTOS = {
   '75030827': { nombre: 'Paleta Gudu Pop Surtida', marca: 'Sonric\'s', piezasPorCaja: 24 },
 };
 
+// Precargar catálogo oficial en la memoria del core de inmediato
+if (window.INVENTORY_CORE) {
+  window.INVENTORY_CORE._catalogCache = {
+    data: { ...BASE_CATALOGO_PRODUCTOS, ...(window.INVENTORY_CORE._catalogCache?.data || {}) },
+    timestamp: Date.now()
+  };
+}
+
 // ============================================================
 // ============================================================
 // 5. BUSCADOR INTELIGENTE MULTI-TIENDA (Firebase RTDB + Catálogo Maestro)
@@ -470,31 +481,44 @@ function iniciarSincronizacionEnTiempoRealCatalogo() {
     window._catalogoRealtimeActive = true;
 
     catalogRef.on('child_added', (snapshot) => {
-      const code = snapshot.key;
-      const val = snapshot.val();
-      if (code && val) {
-        if (!window.INVENTORY_CORE._catalogCache) {
-          window.INVENTORY_CORE._catalogCache = { data: { ...BASE_CATALOGO_PRODUCTOS }, timestamp: Date.now() };
+      try {
+        const code = snapshot.key;
+        const val = snapshot.val();
+        if (code && val) {
+          if (!window.INVENTORY_CORE) window.INVENTORY_CORE = {};
+          if (!window.INVENTORY_CORE._catalogCache || typeof window.INVENTORY_CORE._catalogCache.data !== 'object' || window.INVENTORY_CORE._catalogCache.data === null) {
+            window.INVENTORY_CORE._catalogCache = { data: { ...(typeof BASE_CATALOGO_PRODUCTOS !== 'undefined' ? BASE_CATALOGO_PRODUCTOS : {}) }, timestamp: Date.now() };
+          }
+          window.INVENTORY_CORE._catalogCache.data[code] = {
+            nombre: val.nombre || '',
+            marca: val.marca || '',
+            piezasPorCaja: Number(val.piezasPorCaja) || 24,
+            categoria: val.categoria || val.marca || ''
+          };
         }
-        window.INVENTORY_CORE._catalogCache.data[code] = {
-          nombre: val.nombre,
-          marca: val.marca,
-          piezasPorCaja: Number(val.piezasPorCaja) || 24,
-          categoria: val.categoria || val.marca
-        };
+      } catch (e) {
+        console.warn('⚠️ [CATÁLOGO] Error procesando producto entrante:', e.message);
       }
     });
 
     catalogRef.on('child_changed', (snapshot) => {
-      const code = snapshot.key;
-      const val = snapshot.val();
-      if (code && val && window.INVENTORY_CORE._catalogCache?.data) {
-        window.INVENTORY_CORE._catalogCache.data[code] = {
-          nombre: val.nombre,
-          marca: val.marca,
-          piezasPorCaja: Number(val.piezasPorCaja) || 24,
-          categoria: val.categoria || val.marca
-        };
+      try {
+        const code = snapshot.key;
+        const val = snapshot.val();
+        if (code && val) {
+          if (!window.INVENTORY_CORE) window.INVENTORY_CORE = {};
+          if (!window.INVENTORY_CORE._catalogCache || typeof window.INVENTORY_CORE._catalogCache.data !== 'object' || window.INVENTORY_CORE._catalogCache.data === null) {
+            window.INVENTORY_CORE._catalogCache = { data: { ...(typeof BASE_CATALOGO_PRODUCTOS !== 'undefined' ? BASE_CATALOGO_PRODUCTOS : {}) }, timestamp: Date.now() };
+          }
+          window.INVENTORY_CORE._catalogCache.data[code] = {
+            nombre: val.nombre || '',
+            marca: val.marca || '',
+            piezasPorCaja: Number(val.piezasPorCaja) || 24,
+            categoria: val.categoria || val.marca || ''
+          };
+        }
+      } catch (e) {
+        console.warn('⚠️ [CATÁLOGO] Error procesando actualización de producto:', e.message);
       }
     });
 
