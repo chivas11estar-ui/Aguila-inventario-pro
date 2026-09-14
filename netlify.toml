@@ -86,13 +86,6 @@
     Content-Type = "application/xml; charset=utf-8"
     Cache-Control = "public, max-age=3600"
 
-# llms.txt - guia para agentes IA
-[[headers]]
-  for = "/llms.txt"
-  [headers.values]
-    Content-Type = "text/plain; charset=utf-8"
-    Cache-Control = "public, max-age=3600"
-
 # ============================================================
 # SEGURIDAD GLOBAL
 # ============================================================
@@ -103,10 +96,6 @@
     X-Frame-Options = "SAMEORIGIN"
     X-XSS-Protection = "1; mode=block"
     Referrer-Policy = "strict-origin-when-cross-origin"
-
-# ============================================================
-# REDIRECTS - SPA FALLBACK
-# ============================================================
 
 # Redirigir 404 al index.html (para SPA routing)
 [[redirects]]
