@@ -218,50 +218,52 @@ async function buscarCatalogoPorNombre(query) {
   const cleanTerm = strip(query);
   const terms = cleanTerm.split(/\s+/).filter(Boolean);
 
-  let catalog = { ...BASE_CATALOGO_PRODUCTOS };
+  let catalog = {};
 
-  try {
-    const now = Date.now();
-    const cache = window.INVENTORY_CORE._catalogCache;
-    // Cache de 30s para refresco dinámico cuando otras tiendas agreguen productos
-    if (cache?.data && (now - (cache.timestamp || 0) <= 30000)) {
-      catalog = { ...catalog, ...cache.data };
-    } else if (typeof firebase !== 'undefined' && typeof firebase.database === 'function') {
-      const snapshot = await firebase.database().ref('catalogoProductos').once('value');
-      const val = snapshot.val();
+  // 1. Integrar catálogo de productos guardados en caché/Firebase
+  if (window.INVENTORY_CORE?._catalogCache?.data && Object.keys(window.INVENTORY_CORE._catalogCache.data).length > 0) {
+    catalog = { ...catalog, ...window.INVENTORY_CORE._catalogCache.data };
+  } else if (typeof firebase !== 'undefined' && typeof firebase.database === 'function') {
+    try {
+      const snap = await firebase.database().ref('catalogoProductos').once('value');
+      const val = snap.val();
       if (val && typeof val === 'object') {
         catalog = { ...catalog, ...val };
-        window.INVENTORY_CORE._catalogCache = { data: catalog, timestamp: now };
+        if (window.INVENTORY_CORE) {
+          window.INVENTORY_CORE._catalogCache = { data: catalog, timestamp: Date.now() };
+        }
       }
-    }
-  } catch (error) {
-    // Si Firebase no tiene reglas publicadas o está offline, cacheamos el catálogo base
-    // para evitar peticiones de red fallidas repetitivas en cada pulsación de tecla
-    if (window.INVENTORY_CORE) {
-      window.INVENTORY_CORE._catalogCache = { data: catalog, timestamp: now };
-    }
-    if (!window._catalogNoticeLogged) {
-      // Búsqueda exclusiva en datos guardados
-      window._catalogNoticeLogged = true;
-    }
+    } catch {}
   }
 
-  // Merging: incluir también productos ya existentes en la tienda local o memoria
-  const items = Object.entries(catalog).map(([codigo, data]) => ({ codigo, ...data }));
+  // 2. Integrar productos guardados en el almacén local (window.inventoryStore)
   if (window.inventoryStore && typeof window.inventoryStore === 'object') {
     Object.entries(window.inventoryStore).forEach(([code, p]) => {
-      if (!catalog[code]) {
-        items.push({ codigo: code, nombre: p.nombre, marca: p.marca, piezasPorCaja: p.piezasPorCaja });
+      if (p && p.nombre && !catalog[code]) {
+        catalog[code] = {
+          nombre: p.nombre,
+          marca: p.marca || 'Otra',
+          piezasPorCaja: Number(p.piezasPorCaja) || 24
+        };
       }
     });
   }
+
+  // 3. Integrar productos en el estado activo del inventario (window.INVENTORY_STATE)
   if (window.INVENTORY_STATE?.productos && Array.isArray(window.INVENTORY_STATE.productos)) {
     window.INVENTORY_STATE.productos.forEach(p => {
-      if (p.codigoBarras && !catalog[p.codigoBarras] && !items.some(it => it.codigo === p.codigoBarras)) {
-        items.push({ codigo: p.codigoBarras, nombre: p.nombre, marca: p.marca, piezasPorCaja: p.piezasPorCaja });
+      const code = p.codigoBarras || p.codigo;
+      if (code && p.nombre && !catalog[code]) {
+        catalog[code] = {
+          nombre: p.nombre,
+          marca: p.marca || 'Otra',
+          piezasPorCaja: Number(p.piezasPorCaja) || 24
+        };
       }
     });
   }
+
+  const items = Object.entries(catalog).map(([codigo, data]) => ({ codigo, ...data }));
 
   return items
     .filter(p => {
@@ -401,21 +403,6 @@ async function sincronizarCatalogoBaseEnFirebase(forzar = false) {
   }
 
   try {
-    // 🧹 Purga automática garantizada: Eliminar de Firebase RTDB los datos de investigación previos
-    if (typeof localStorage !== 'undefined' && !localStorage.getItem('_catalogo_investigacion_limpio_v2')) {
-      try {
-        console.log('🧹 [CATÁLOGO] Purgando productos de investigación previos de Firebase...');
-        await firebase.database().ref('catalogoProductos').remove();
-        localStorage.setItem('_catalogo_investigacion_limpio_v2', 'true');
-        if (window.INVENTORY_CORE) {
-          window.INVENTORY_CORE._catalogCache = { data: {}, timestamp: Date.now() };
-        }
-        console.log('✅ [CATÁLOGO] Firebase purgado con éxito. Solo se utilizarán datos guardados reales.');
-      } catch (cleanErr) {
-        console.warn('⚠️ [CATÁLOGO] No se pudo purgar catalogoProductos automáticamente:', cleanErr.message);
-      }
-    }
-
     // Iniciar escucha en tiempo real de productos guardados por cualquier promotor
     iniciarSincronizacionEnTiempoRealCatalogo();
 
@@ -438,11 +425,6 @@ async function sincronizarCatalogoBaseEnFirebase(forzar = false) {
 
     return { success: true, count: Object.keys(remoteData).length };
   } catch (error) {
-    if (String(error.message || '').includes('permission_denied')) {
-      console.info('ℹ️ [CATÁLOGO] Modo local activado. Para sincronizar productos con la nube entre múltiples promotores, recuerda publicar las reglas en Firebase Console (pestaña Reglas de Realtime Database).');
-    } else {
-      console.warn('⚠️ [CATÁLOGO] Sincronización Firebase en pausa o modo offline:', error.message);
-    }
     return { success: false, error: error.message };
   }
 }
