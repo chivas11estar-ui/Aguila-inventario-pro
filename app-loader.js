@@ -30,7 +30,7 @@
     'listener-manager.js?v=1.0',
     'inventory-core.js?v=6.5',
     'scanner-mlkit.js?v=7.2',
-    'refill-safe.js?v=6.7',
+    'refill-safe.js?v=6.8',
     'inventory.js?v=3.3',
     'search-controller.js?v=1.1',
     'lote-mover.js?v=1.1',
@@ -47,7 +47,7 @@
 
   // Fase 2: módulos que dependen de la fase 1 (también en paralelo entre sí).
   const DEPENDENT_MODULES = [
-    'inventory-ui.js?v=3.2',
+    'inventory-ui.js?v=3.3',
     'analytics-ui.js?v=2.0'
   ];
 

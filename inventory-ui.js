@@ -224,29 +224,29 @@ function renderProductCard(product, targetId) {
           <h4 style="margin: 0 0 8px 0; color: var(--text); font-size: 17px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2;">
             ${window.escapeHtml(productName)} ${statusIcon}
           </h4>
-          <div style="font-size: 13px; color: var(--muted); font-weight: 500; line-height: 1.4;">
+          <div style="font-size: 13px; color: var(--muted); font-weight: 600; line-height: 1.4;">
             <div style="display: flex; align-items: center; gap: 6px;">
-              <span class="material-icons-round" style="font-size: 14px; opacity: 0.6;">qr_code_2</span>
-              <span>${window.escapeHtml(product.codigoBarras || 'N/A')}</span>
+              <span class="material-icons-round" style="font-size: 15px; color: var(--primary);">qr_code_2</span>
+              <span style="color: var(--text); font-weight: 700;">${window.escapeHtml(product.codigoBarras || 'N/A')}</span>
             </div>
             <div style="display: flex; align-items: center; gap: 6px; margin-top: 2px;">
-              <span class="material-icons-round" style="font-size: 14px; opacity: 0.6;">layers</span>
-              <span>${product.piezasPorCaja} pzs/caj</span>
+              <span class="material-icons-round" style="font-size: 15px; color: var(--primary);">layers</span>
+              <span style="color: var(--text); font-weight: 700;">${product.piezasPorCaja} pzs/caj</span>
             </div>
 
-            <!-- Dashboard de Ventas Sutil -->
+            <!-- Dashboard de Ventas Sutil (Alto Contraste) -->
             <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-top:12px;">
-              <div style="background:var(--bg); padding:8px; border-radius:12px; text-align:center; border: 1px solid var(--border);">
-                <div style="font-size:9px; color:var(--primary); font-weight:800; text-transform:uppercase;">Día</div>
-                <div style="font-size:15px; font-weight:800; color:var(--text);">${analytics.daily}</div>
+              <div style="background:var(--surface-dim); padding:8px 6px; border-radius:12px; text-align:center; border: 1.5px solid var(--border); box-shadow: var(--shadow-sm);">
+                <div style="font-size:10px; color:var(--primary); font-weight:900; text-transform:uppercase; letter-spacing:0.04em;">Día</div>
+                <div style="font-size:16px; font-weight:900; color:var(--text); margin-top:2px;">${analytics.daily}</div>
               </div>
-              <div style="background:var(--bg); padding:8px; border-radius:12px; text-align:center; border: 1px solid var(--border);">
-                <div style="font-size:9px; color:var(--secondary); font-weight:800; text-transform:uppercase;">Sem</div>
-                <div style="font-size:15px; font-weight:800; color:var(--text);">${analytics.weekly}</div>
+              <div style="background:var(--surface-dim); padding:8px 6px; border-radius:12px; text-align:center; border: 1.5px solid var(--border); box-shadow: var(--shadow-sm);">
+                <div style="font-size:10px; color:var(--secondary); font-weight:900; text-transform:uppercase; letter-spacing:0.04em;">Sem</div>
+                <div style="font-size:16px; font-weight:900; color:var(--text); margin-top:2px;">${analytics.weekly}</div>
               </div>
-              <div style="background:var(--bg); padding:8px; border-radius:12px; text-align:center; border: 1px solid var(--border);">
-                <div style="font-size:9px; color:var(--muted); font-weight:800; text-transform:uppercase;">Mes</div>
-                <div style="font-size:15px; font-weight:800; color:var(--text);">${analytics.monthly}</div>
+              <div style="background:var(--surface-dim); padding:8px 6px; border-radius:12px; text-align:center; border: 1.5px solid var(--border); box-shadow: var(--shadow-sm);">
+                <div style="font-size:10px; color:#ec4899; font-weight:900; text-transform:uppercase; letter-spacing:0.04em;">Mes</div>
+                <div style="font-size:16px; font-weight:900; color:var(--text); margin-top:2px;">${analytics.monthly}</div>
               </div>
             </div>
 
@@ -320,8 +320,8 @@ function renderMultipleWarehouses(product, salesAvg = 0) {
   const productCodeArg = window.escapeHtml(`'${window.escapeJsStr(product.codigoBarras || '')}'`);
   const activeBodegas = product.bodegas.filter(b => b.cajas > 0);
   return `
-    <details class="bodega-details" style="background: var(--surface-dim); border-radius: 10px; border: 1px solid var(--border);">
-      <summary style="cursor: pointer; font-weight: 700; color: var(--primary); padding: 12px; font-size: 13px; display: flex; align-items: center; gap: 8px;">
+    <details class="bodega-details" style="background: var(--surface-dim); border-radius: 12px; border: 1.5px solid var(--border); overflow: hidden;">
+      <summary style="cursor: pointer; font-weight: 800; color: var(--primary); padding: 12px 14px; font-size: 13px; display: flex; align-items: center; gap: 8px;">
         <span class="material-icons-round" style="font-size:18px;">place</span>
         Ubicado en ${Number(activeBodegas.length)} bodega(s) física(s)
       </summary>
@@ -334,21 +334,21 @@ function renderMultipleWarehouses(product, salesAvg = 0) {
             : null;
 
           return `
-            <li style="padding: 10px; background: var(--card-bg); border-radius: 8px; border: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; box-shadow: 0 1px 2px rgba(0,0,0,0.02);">
+            <li style="padding: 12px; background: var(--card-bg); border-radius: 10px; border: 1.5px solid var(--border); display: flex; flex-direction: column; gap: 4px; box-shadow: var(--shadow-sm);">
               <div style="display: flex; justify-content: space-between; align-items: center;">
-                <span style="font-weight: 700; color: var(--text);">${window.escapeHtml(bodega.ubicacion)}</span>
-                <span style="font-weight: 800; color: var(--primary); font-size: 15px;">${Number(bodega.cajas)} <small style="font-weight:400; color:var(--muted);">caj</small></span>
+                <span style="font-weight: 800; color: var(--text); font-size: 14px;">${window.escapeHtml(bodega.ubicacion)}</span>
+                <span style="font-weight: 900; color: var(--primary); font-size: 15px;">${Number(bodega.cajas)} <small style="font-weight:700; color:var(--muted);">caj</small></span>
               </div>
-              <div style="font-size: 11px; color: var(--primary); font-weight: 600;">📈 Promedio: ${salesAvg} pzas/día</div>
+              <div style="font-size: 12px; color: var(--primary); font-weight: 700;">📈 Promedio: ${salesAvg} pzas/día</div>
               ${bodegaDays !== null ? `
-                <div style="font-size: 11px; color: ${bodegaDays <= 30 ? 'var(--error)' : 'var(--muted)'}; font-weight: 500; margin-top: 2px;">
-                  📅 Cad. próxima: ${window.escapeHtml(bodega.fechaCaducidad)} (${bodegaDays} días)
+                <div style="font-size: 12px; color: ${bodegaDays <= 30 ? 'var(--error)' : 'var(--muted)'}; font-weight: 700; margin-top: 2px;">
+                  📅 Cad. próxima: <strong style="color:var(--text);">${window.escapeHtml(bodega.fechaCaducidad)}</strong> (${bodegaDays} días)
                 </div>
               ` : ''}
               ${Array.isArray(bodega.lotes) && bodega.lotes.length > 1 ? `
-                <div style="font-size: 10px; color: var(--muted); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px;">
+                <div style="font-size: 11px; color: var(--text); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 6px;">
                   ${bodega.lotes.map(l => `
-                    <span style="background: var(--surface-container); padding: 2px 6px; border-radius: 4px;">
+                    <span style="background: var(--surface-container); border: 1px solid var(--border); padding: 3px 8px; border-radius: 6px; font-weight: 700;">
                       ${l.cajas} caj (${l.fechaCaducidad || 'Sin fecha'})
                     </span>
                   `).join('')}
@@ -359,7 +359,7 @@ function renderMultipleWarehouses(product, salesAvg = 0) {
                   type="button"
                   onclick='event.stopPropagation(); window.editarProducto(${loteIdArg}, ${productCodeArg})'
                   class="secondary"
-                  style="flex:1; min-height:38px; margin:0; padding:8px; font-size:12px; background:var(--surface-container); color:var(--text);"
+                  style="flex:1; min-height:38px; margin:0; padding:8px; font-size:12px; font-weight:700; background:var(--surface-container); color:var(--text); border:1px solid var(--border);"
                 >
                   <span class="material-icons-round" style="font-size:16px;">edit</span>
                   Editar
@@ -368,7 +368,7 @@ function renderMultipleWarehouses(product, salesAvg = 0) {
                   type="button"
                   onclick='event.stopPropagation(); window.moverProducto && window.moverProducto(${loteIdArg}, ${productCodeArg})'
                   class="primary"
-                  style="flex:1; min-height:38px; margin:0; padding:8px; font-size:12px;"
+                  style="flex:1; min-height:38px; margin:0; padding:8px; font-size:12px; font-weight:700;"
                 >
                   <span class="material-icons-round" style="font-size:16px;">sync_alt</span>
                   Mover
@@ -390,9 +390,9 @@ function renderSingleWarehouse(product, salesAvg = 0) {
   const bodega = bodegas[0];
   if (!bodega) {
     return `
-      <div class="aguila-lote-card" style="background: var(--surface-dim); border: 1px solid var(--border); border-radius: 13px; padding: 11px 12px;">
-        <div style="font-size: 12px; color: var(--muted); font-weight: 600;">Sin bodega/lote asociado</div>
-        <div style="font-size: 11px; color: var(--primary); font-weight: 600; margin-top: 4px;">Promedio de venta: ${salesAvg} pzas/dia</div>
+      <div class="aguila-lote-card" style="background: var(--surface-dim); border: 1.5px solid var(--border); border-radius: 13px; padding: 12px 14px;">
+        <div style="font-size: 13px; color: var(--muted); font-weight: 700;">Sin bodega/lote asociado</div>
+        <div style="font-size: 12px; color: var(--primary); font-weight: 700; margin-top: 4px;">Promedio de venta: ${salesAvg} pzas/día</div>
       </div>
     `;
   }
@@ -402,17 +402,17 @@ function renderSingleWarehouse(product, salesAvg = 0) {
     : null;
   
   return `
-    <div class="aguila-lote-card" style="display: flex; flex-direction: column; gap: 4px; background: var(--surface-dim); border: 1px solid var(--border); border-radius: 13px; padding: 11px 12px;">
+    <div class="aguila-lote-card" style="display: flex; flex-direction: column; gap: 6px; background: var(--surface-dim); border: 1.5px solid var(--border); border-radius: 13px; padding: 12px 14px;">
       <div style="display: flex; justify-content: space-between; align-items: center;">
-        <span style="font-size: 13px; color: var(--text); display: flex; align-items: center; gap: 6px;">
-          <span class="material-icons-round" style="font-size:16px;">business</span>
-          <strong>Bodega:</strong> ${window.escapeHtml(bodega.ubicacion)}
+        <span style="font-size: 13px; color: var(--text); display: flex; align-items: center; gap: 6px; font-weight: 700;">
+          <span class="material-icons-round" style="font-size:18px; color:var(--primary);">business</span>
+          <span><strong>Bodega:</strong> ${window.escapeHtml(bodega.ubicacion)}</span>
         </span>
       </div>
-      <div style="font-size: 11px; color: var(--primary); font-weight: 600;">📈 Promedio de venta: ${salesAvg} pzas/día</div>
+      <div style="font-size: 12px; color: var(--primary); font-weight: 700;">📈 Promedio de venta: ${salesAvg} pzas/día</div>
       ${bodega.fechaCaducidad ? `
-        <div style="font-size: 11px; color: ${bodegaDays <= 30 ? 'var(--error)' : 'var(--muted)'}; font-weight: 500;">
-          📅 Caducidad: <strong>${window.escapeHtml(bodega.fechaCaducidad)}</strong> (${bodegaDays || '?'} días)
+        <div style="font-size: 12px; color: ${bodegaDays <= 30 ? 'var(--error)' : 'var(--muted)'}; font-weight: 700;">
+          📅 Caducidad: <strong style="color:var(--text);">${window.escapeHtml(bodega.fechaCaducidad)}</strong> (${bodegaDays || '?'} días)
         </div>
       ` : ''}
     </div>

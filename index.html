@@ -88,20 +88,21 @@
 
       <style>
         :root {
-          --primary: #0021e4;
-          --secondary: #565e74;
-          --success: #10b981;
-          --warning: #f59e0b;
-          --error: #ba1a1a;
-          --bg: #fbf8ff;
+          --primary: #1d4ed8;
+          --secondary: #475569;
+          --success: #059669;
+          --warning: #d97706;
+          --error: #dc2626;
+          --bg: #f1f5f9;
           --card-bg: #ffffff;
           --card: #ffffff;
           --input-bg: #ffffff;
-          --surface-container: #eeecfb;
-          --text: #1a1b25;
-          --muted: #444557;
-          --border: #e2e1f0;
-          --shadow-xl: 0 20px 30px -10px rgba(46, 68, 255, 0.12);
+          --surface-container: #e2e8f0;
+          --surface-dim: #f8fafc;
+          --text: #0f172a;
+          --muted: #334155;
+          --border: #cbd5e1;
+          --shadow-xl: 0 20px 25px -5px rgba(15, 23, 42, 0.12);
           --radius-md: 12px;
           --radius-lg: 16px;
           --spacing-lg: 24px;
@@ -109,14 +110,17 @@
         }
 
         :root.dark {
-          --bg: #020617;
-          --card-bg: #111827;
-          --card: #111827;
-          --input-bg: #1f2937;
-          --surface-container: #1f2937;
-          --text: #f8fafc;
+          --bg: #090d16;
+          --card-bg: #131b2e;
+          --card: #131b2e;
+          --input-bg: #1a243b;
+          --surface-container: #1a243b;
+          --surface-dim: #151e33;
+          --text: #ffffff;
           --muted: #cbd5e1;
-          --border: #334155;
+          --border: #2e3d5b;
+          --primary: #38bdf8;
+          --secondary: #a78bfa;
         }
 
         *, *::before, *::after {
@@ -435,8 +439,10 @@
           </button>
         </div>
       </div>
-      <p id="motivational-phrase"
-        style="color: var(--muted); font-size: 11px; font-style: italic; text-align: center; margin: 8px 0; width: 100%; white-space: normal; line-height: 1.3;"></p>
+      <div style="display: flex; justify-content: center; width: 100%; padding: 2px 12px; margin: 4px 0 10px 0;">
+        <p id="motivational-phrase" class="motivational-phrase-badge"
+          style="color: var(--text); font-size: 12px; font-weight: 700; font-style: italic; text-align: center; margin: 0; padding: 6px 18px; border-radius: 9999px; background: var(--surface-dim); border: 1.5px solid var(--border); box-shadow: var(--shadow-sm); max-width: 100%; white-space: normal; line-height: 1.4; letter-spacing: 0.01em;"></p>
+      </div>
 
       <!-- BOTTOM NAVIGATION -->
       <nav class="bottom-nav">

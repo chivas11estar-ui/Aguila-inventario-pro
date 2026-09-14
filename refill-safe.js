@@ -358,33 +358,33 @@ function renderLoteSelector(lotes) {
   const prodPpc = refillCurrentProduct?.piezasPorCaja || document.getElementById('refill-piezas')?.value || 24;
 
   let html = `
-    <div style="padding:12px; background:rgba(99,102,241,0.08); border:1px solid rgba(99,102,241,0.25); border-radius:12px; margin-bottom:14px;">
+    <div style="padding:12px; background:var(--surface-container); border:1px solid var(--border); border-radius:12px; margin-bottom:14px;">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
         <div>
-          <strong style="font-size:14px; color:var(--text); display:block;">${safeEscape(prodName)}</strong>
-          <small style="font-size:11px; color:var(--muted); margin-top:2px; display:block;">
-            🏷️ ${safeEscape(marca)} • EAN: <code>${safeEscape(prodCode)}</code>
+          <strong style="font-size:14px; color:var(--text); display:block; font-weight:700;">${safeEscape(prodName)}</strong>
+          <small style="font-size:12px; color:var(--muted); font-weight:600; margin-top:2px; display:block;">
+            🏷️ ${safeEscape(marca)} • EAN: <code style="color:var(--primary); font-weight:700;">${safeEscape(prodCode)}</code>
           </small>
         </div>
-        <span style="font-size:11px; font-weight:800; background:#6366f1; color:#fff; padding:3px 8px; border-radius:8px; white-space:nowrap;">
+        <span style="font-size:11px; font-weight:800; background:var(--primary); color:#ffffff; padding:4px 9px; border-radius:8px; white-space:nowrap;">
           📦 ${safeEscape(prodPpc)} pzs/caj
         </span>
       </div>
-      <div style="margin-top:8px; padding-top:8px; border-top:1px dashed rgba(99,102,241,0.2); display:flex; justify-content:space-between; align-items:center;">
-        <span style="font-size:12px; color:var(--muted); font-weight:600;">Stock Actual en Tienda:</span>
-        <strong style="font-size:13px; color:var(--primary);">${safeEscape(refillCurrentProduct?.stockTotal ?? 0)} cajas</strong>
+      <div style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--border); display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:12px; color:var(--muted); font-weight:700;">Stock Actual en Tienda:</span>
+        <strong style="font-size:14px; color:var(--primary); font-weight:800;">${safeEscape(refillCurrentProduct?.stockTotal ?? 0)} cajas</strong>
       </div>
     </div>
   `;
 
   if (refillMode === 'reception') {
     html += `
-      <div style="padding:14px; border-radius:12px; background:rgba(16,185,129,0.12); border:2px solid #10b981; margin-bottom:14px;">
+      <div style="padding:14px; border-radius:12px; background:rgba(16,185,129,0.15); border:2px solid #10b981; margin-bottom:14px;">
         <div style="display:flex; align-items:center; gap:8px;">
           <span style="font-size:22px;">🏎️</span>
           <div>
-            <strong style="color:#059669; font-size:14px; display:block;">Recepción Ferrari Activa</strong>
-            <small style="font-size:11px; color:var(--text); opacity:0.85;">
+            <strong style="color:#10b981; font-size:14px; display:block; font-weight:800;">Recepción Ferrari Activa</strong>
+            <small style="font-size:12px; color:var(--text); font-weight:600; display:block; margin-top:2px;">
               Destino automático: <strong>📥 Recepción</strong>. Recibe tus cajas a toda velocidad sin decidir bodega física ahora; se distribuirán cuando audites las bodegas oficiales.
             </small>
           </div>
@@ -398,7 +398,7 @@ function renderLoteSelector(lotes) {
 
   if (refillMode === 'entry') {
     // Modo Entrada: Ofrecer bodegas estándar según categoría + bodegas ocasionales con stock
-    html += `<p style="font-size:12px; font-weight:700; color:var(--text); margin-bottom:8px;">
+    html += `<p style="font-size:13px; font-weight:800; color:var(--text); margin-bottom:8px;">
               📍 Selecciona bodega de destino (${safeEscape(marca)}):
             </p>`;
     html += `<div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:8px; margin-bottom:12px;">`;
@@ -410,7 +410,7 @@ function renderLoteSelector(lotes) {
         <button type="button" data-bodega="${bSafe}" class="aguila-bodega-btn"
           style="padding:10px; border-radius:10px; border:2px solid var(--border); background:var(--card-bg); cursor:pointer; text-align:left; display:flex; flex-direction:column; justify-content:space-between;">
           <span style="font-weight:800; font-size:13px; color:var(--primary);">📍 ${bSafe}</span>
-          <small style="font-size:11px; color:var(--muted); font-weight:600; margin-top:4px;">${stock > 0 ? stock + ' caj actuales' : 'Sin stock'}</small>
+          <small style="font-size:11px; color:var(--muted); font-weight:700; margin-top:4px;">${stock > 0 ? stock + ' caj actuales' : 'Sin stock'}</small>
         </button>
       `;
     });
@@ -419,14 +419,14 @@ function renderLoteSelector(lotes) {
     // Si existen bodegas ocasionales con stock que no son estándar (ej. Azúcar, Aceites)
     const bodegasOcasionales = Object.keys(stockPorBodega).filter(b => !bodegasEstandar.includes(b) && stockPorBodega[b] > 0);
     if (bodegasOcasionales.length > 0) {
-      html += `<p style="font-size:11px; font-weight:700; color:var(--muted); margin-bottom:6px;">⚠️ Bodegas de Desborde con stock activo:</p>
+      html += `<p style="font-size:12px; font-weight:800; color:var(--warning); margin-bottom:6px;">⚠️ Bodegas de Desborde con stock activo:</p>
                <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">`;
       bodegasOcasionales.forEach(bOcasional => {
         const bSafe = safeEscape(bOcasional);
         const st = stockPorBodega[bOcasional];
         html += `
           <button type="button" data-bodega="${bSafe}" class="aguila-bodega-btn"
-            style="padding:6px 10px; border-radius:8px; border:1px dashed var(--warning); background:rgba(245,158,11,0.08); cursor:pointer; font-size:12px;">
+            style="padding:8px 12px; border-radius:8px; border:2px solid var(--warning); background:rgba(245,158,11,0.12); color:var(--text); cursor:pointer; font-size:12px; font-weight:700;">
             ⚠️ ${bSafe} (${st} caj)
           </button>
         `;
@@ -437,24 +437,24 @@ function renderLoteSelector(lotes) {
     // Modos de Salida (Rellenar anaquel / Piezas): Elegir lote con stock para descontar
     const validLotes = (lotes || []).filter(l => (parseFloat(l.stock) || 0) > 0);
     if (validLotes.length > 0) {
-      html += `<p style="font-size:11px; opacity:0.7;">Selecciona de qué bodega/lote tomar:</p>
+      html += `<p style="font-size:13px; font-weight:800; color:var(--text); margin-bottom:8px;">Selecciona de qué bodega/lote tomar:</p>
                <div style="display:grid; gap:8px;">`;
       validLotes.forEach(l => {
         const loteIdSafe = safeEscape(l.loteId);
         const bodegaSafe = safeEscape(l.bodega);
         const fechaSafe = l.fechaCaducidad ? ` (Vence: ${safeEscape(l.fechaCaducidad)})` : ' (Sin fecha)';
         html += `<div data-lote-id="${loteIdSafe}" data-bodega="${bodegaSafe}" class="aguila-lote-btn"
-                  style="padding:12px; border-radius:10px; border:2px solid var(--border); cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
+                  style="padding:12px; border-radius:10px; border:2px solid var(--border); background:var(--card-bg); cursor:pointer; display:flex; justify-content:space-between; align-items:center;">
                   <div style="display:flex; flex-direction:column;">
-                    <strong>📍 ${bodegaSafe}</strong>
-                    <small style="font-size:10px; opacity:0.6;">${fechaSafe}</small>
+                    <strong style="color:var(--text); font-size:13px; font-weight:800;">📍 ${bodegaSafe}</strong>
+                    <small style="font-size:11px; color:var(--muted); font-weight:700; margin-top:2px;">${fechaSafe}</small>
                   </div>
-                  <span style="font-weight:700;">${safeEscape(l.stock)} <small>caj</small></span>
+                  <span style="font-weight:800; font-size:14px; color:var(--primary);">${safeEscape(l.stock)} <small style="color:var(--muted); font-size:11px;">caj</small></span>
                  </div>`;
       });
       html += `</div>`;
     } else {
-      html += `<p style="font-size:12px; color:var(--muted); font-weight:700;">Sin stock en bodega. Las salidas se registrarán como entrada directa a anaquel.</p>`;
+      html += `<p style="font-size:13px; color:var(--muted); font-weight:800; padding:8px 0;">Sin stock en bodega. Las salidas se registrarán como entrada directa a anaquel.</p>`;
     }
   }
 

@@ -3,7 +3,7 @@
 // Estrategia: network-first para app shell y fallback offline
 // ============================================================
 
-const CACHE_NAME = "aguila-pro-v10.7";
+const CACHE_NAME = "aguila-pro-v10.8";
 
 const APP_SHELL_ASSETS = [
   "/",
