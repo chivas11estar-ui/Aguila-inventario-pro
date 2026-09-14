@@ -57,12 +57,12 @@
       "$codigoBarras": {
         ".read": true,
         ".write": "auth != null",
-        ".validate": "newData.hasChildren(['nombre', 'marca'])",
+        ".validate": "!newData.exists() || newData.hasChildren(['nombre', 'marca'])",
         "nombre": {
-          ".validate": "newData.isString() && newData.val().length > 0"
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length > 0)"
         },
         "marca": {
-          ".validate": "newData.isString() && newData.val().length > 0"
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length > 0)"
         },
         "piezasPorCaja": {
           ".validate": "!newData.exists() || (newData.isNumber() && newData.val() > 0)"

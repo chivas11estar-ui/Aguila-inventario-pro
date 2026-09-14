@@ -703,6 +703,34 @@ await runAsyncTest('Prueba 15: Búsqueda Multi-Tienda (Tienda A registra product
 });
 
 // -----------------------------------------------------------------
+// PRUEBA 16: PERSISTENCIA DE BORRADO (NO RESURRECCIÓN TRAS RECARGAR)
+// -----------------------------------------------------------------
+await runTest('Prueba 16: Al borrar producto de Firebase, recargar la app NO debe re-crearlo ni reaparecer', async () => {
+  // 1. Borrar el producto de catalogoProductos
+  await firebase.database().ref('catalogoProductos/7509999999991').remove();
+  const snapDespuesBorrado = await firebase.database().ref('catalogoProductos/7509999999991').once('value');
+  assert.ok(!snapDespuesBorrado.exists(), 'El producto debe estar borrado de catalogoProductos');
+
+  // 2. Simular recarga de la app llamando a sincronizarCatalogoBaseEnFirebase y cargarInventario
+  await window.sincronizarCatalogoBaseEnFirebase();
+  if (typeof window.cargarInventario === 'function') {
+    await window.cargarInventario();
+  }
+
+  // Esperar tiempo suficiente por si hubiera algún temporizador de re-sincronización
+  await new Promise(r => setTimeout(r, 200));
+
+  // 3. Confirmar que el producto NO fue re-creado ni resucitado automáticamente
+  const snapTrasRecarga = await firebase.database().ref('catalogoProductos/7509999999991').once('value');
+  assert.ok(!snapTrasRecarga.exists(), 'El producto NO debe reaparecer tras recargar la app');
+
+  // 4. Confirmar que buscarCatalogoPorNombre ya no lo encuentra en el catálogo global
+  const busqueda = await window.buscarCatalogoPorNombre('Chokis Nieve');
+  const enCatalogoGlobal = busqueda.find(p => p.codigo === '7509999999991' && !p._exists);
+  assert.ok(!enCatalogoGlobal, 'El producto eliminado no debe aparecer en búsquedas globales');
+});
+
+// -----------------------------------------------------------------
 // REPORTE FINAL DEL AGENTE ROMPEDOR DE CÓDIGO
 // -----------------------------------------------------------------
 console.log('\n======================================================');
