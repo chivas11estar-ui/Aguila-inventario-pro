@@ -507,9 +507,10 @@ window.seleccionarLote = function(id, bodega) {
     el.style.background = el.dataset.loteId === id ? 'rgba(59,130,246,0.05)' : 'transparent';
   });
   const whInput = document.getElementById('refill-warehouse');
-  if (whInput) whInput.value = bodega;
+  if (whInput && bodega) whInput.value = bodega;
   actualizarVisibilidadManualEntry();
 };
+window.selectLoteForRefillSafe = window.seleccionarLote;
 
 function actualizarVisibilidadManualEntry() {
   const expiryGroup = document.getElementById('refill-expiry-date-group');
@@ -691,100 +692,102 @@ async function executeRefillOperation(operation) {
   }
 }
 
-window.handleRefillSubmitSafe = async function(event) {
+window.handleRefillSubmitSafe = function(event) {
   if (event) event.preventDefault();
   if (refillSubmitPromise) return refillSubmitPromise;
 
-  // Auto-resolución inteligente por nombre o código sin forzar escaneo
-  if (!refillCurrentProduct) {
-    const nameSearchVal = document.getElementById('refill-name-search')?.value?.trim() || '';
-    const nameInputVal = document.getElementById('refill-nombre')?.value?.trim() || '';
-    const barcodeVal = document.getElementById('refill-barcode')?.value?.trim() || '';
-    const query = nameSearchVal || nameInputVal;
+  const activePromise = (async () => {
+    // Auto-resolución inteligente por nombre o código sin forzar escaneo
+    if (!refillCurrentProduct) {
+      const nameSearchVal = document.getElementById('refill-name-search')?.value?.trim() || '';
+      const nameInputVal = document.getElementById('refill-nombre')?.value?.trim() || '';
+      const barcodeVal = document.getElementById('refill-barcode')?.value?.trim() || '';
+      const query = nameSearchVal || nameInputVal;
 
-    if (query) {
-      const results = typeof window.buscarCatalogoPorNombre === 'function' 
-        ? await window.buscarCatalogoPorNombre(query) 
-        : [];
+      if (query) {
+        const results = typeof window.buscarCatalogoPorNombre === 'function' 
+          ? await window.buscarCatalogoPorNombre(query) 
+          : [];
 
-      if (results && results.length > 0) {
-        const cleanQuery = query.toLowerCase();
-        const best = results.find(r => r.nombre.toLowerCase().includes(cleanQuery)) || results[0];
-        const barcodeInput = document.getElementById('refill-barcode');
-        if (barcodeInput) barcodeInput.value = best.codigo;
-        await window.searchProductForRefillSafe(best.codigo);
-      } else {
-        // Producto no catalogado recibido en caja sellada:
-        // No obligamos al promotor a romper la caja para escanear
-        const autoBarcode = barcodeVal || ('AUTO-' + Date.now());
-        const barcodeInput = document.getElementById('refill-barcode');
-        if (barcodeInput) barcodeInput.value = autoBarcode;
-        const currentMarca = document.getElementById('refill-marca')?.value?.trim() || 'Gamesa';
-        const ppcVal = parseInt(document.getElementById('refill-piezas')?.value) || 24;
+        if (results && results.length > 0) {
+          const cleanQuery = query.toLowerCase();
+          const best = results.find(r => r.nombre.toLowerCase().includes(cleanQuery)) || results[0];
+          const barcodeInput = document.getElementById('refill-barcode');
+          if (barcodeInput) barcodeInput.value = best.codigo;
+          await window.searchProductForRefillSafe(best.codigo);
+        } else {
+          // Producto no catalogado recibido en caja sellada:
+          // No obligamos al promotor a romper la caja para escanear
+          const autoBarcode = barcodeVal || ('AUTO-' + Date.now());
+          const barcodeInput = document.getElementById('refill-barcode');
+          if (barcodeInput) barcodeInput.value = autoBarcode;
+          const currentMarca = document.getElementById('refill-marca')?.value?.trim() || 'Gamesa';
+          const ppcVal = parseInt(document.getElementById('refill-piezas')?.value) || 24;
 
-        refillCurrentProduct = {
-          codigoBarras: autoBarcode,
-          nombre: query,
-          marca: currentMarca,
-          piezasPorCaja: ppcVal,
-          stockTotal: 0,
-          lotes: [],
-          _isNew: true,
-          _catalogExists: false
-        };
+          refillCurrentProduct = {
+            codigoBarras: autoBarcode,
+            nombre: query,
+            marca: currentMarca,
+            piezasPorCaja: ppcVal,
+            stockTotal: 0,
+            lotes: [],
+            _isNew: true,
+            _catalogExists: false
+          };
+        }
+      } else if (barcodeVal) {
+        await window.searchProductForRefillSafe(barcodeVal);
       }
-    } else if (barcodeVal) {
-      await window.searchProductForRefillSafe(barcodeVal);
     }
-  }
 
-  if (!refillCurrentProduct) {
-    const msg = (refillMode === 'reception')
-      ? '⚠️ Escribe el nombre del producto para recibirlo'
-      : '⚠️ Escribe o escanea el producto primero';
-    showToast(msg, 'warning');
-    return Promise.resolve({ success: false, reason: 'NO_PRODUCT' });
-  }
+    if (!refillCurrentProduct) {
+      const msg = (refillMode === 'reception')
+        ? '⚠️ Escribe el nombre del producto para recibirlo'
+        : '⚠️ Escribe o escanea el producto primero';
+      showToast(msg, 'warning');
+      return { success: false, reason: 'NO_PRODUCT' };
+    }
 
-  let boxes;
-  let ppc;
-  try {
-    const rawBoxes = document.getElementById('refill-boxes')?.value;
-    boxes = parseFloat(rawBoxes) || 0;
-    if (boxes < 0) throw new Error('Cajas no puede ser negativo');
+    let boxes;
+    let ppc;
+    try {
+      const rawBoxes = document.getElementById('refill-boxes')?.value;
+      boxes = parseFloat(rawBoxes) || 0;
+      if (boxes < 0) throw new Error('Cajas no puede ser negativo');
 
-    const ppcVal = refillCurrentProduct.piezasPorCaja || document.getElementById('refill-piezas')?.value;
-    ppc = window.parseRequiredInteger(ppcVal, 'Piezas por caja', 1);
-  } catch (error) {
-    showToast('⚠️ ' + error.message, 'warning');
-    return Promise.resolve({ success: false, reason: 'INVALID_QUANTITY', error });
-  }
-  const pieces = parseInt(document.getElementById('refill-pieces').value) || 0;
-  const totalCajas = parseFloat((boxes + (pieces / ppc)).toFixed(2));
+      const ppcVal = refillCurrentProduct.piezasPorCaja || document.getElementById('refill-piezas')?.value;
+      ppc = window.parseRequiredInteger(ppcVal, 'Piezas por caja', 1);
+    } catch (error) {
+      showToast('⚠️ ' + error.message, 'warning');
+      return { success: false, reason: 'INVALID_QUANTITY', error };
+    }
+    const pieces = parseInt(document.getElementById('refill-pieces').value) || 0;
+    const totalCajas = parseFloat((boxes + (pieces / ppc)).toFixed(2));
 
-  if (totalCajas <= 0) {
-    showToast('⚠️ Cantidad inválida', 'warning');
-    return Promise.resolve({ success: false, reason: 'INVALID_QUANTITY' });
-  }
+    if (totalCajas <= 0) {
+      showToast('⚠️ Cantidad inválida', 'warning');
+      return { success: false, reason: 'INVALID_QUANTITY' };
+    }
 
-  const operationId = refillActiveOperationId || createRefillOperationId();
-  refillActiveOperationId = operationId;
-  const product = refillCurrentProduct;
-  const operation = {
-    operationId,
-    product,
-    mode: refillMode,
-    selectedLoteId: refillCurrentLoteId,
-    warehouse: document.getElementById('refill-warehouse').value || 'General',
-    expiryDate: document.getElementById('refill-expiry-date')?.value || '',
-    totalCajas,
-    ppc
-  };
+    const operationId = refillActiveOperationId || createRefillOperationId();
+    refillActiveOperationId = operationId;
+    const product = refillCurrentProduct;
+    const operation = {
+      operationId,
+      product,
+      mode: refillMode,
+      selectedLoteId: refillCurrentLoteId,
+      warehouse: document.getElementById('refill-warehouse').value || 'General',
+      expiryDate: document.getElementById('refill-expiry-date')?.value || '',
+      totalCajas,
+      ppc
+    };
 
-  const activePromise = executeRefillOperation(operation)
+    return await executeRefillOperation(operation);
+  })()
     .catch((error) => {
       showToast('❌ ' + error.message, 'error');
-      return { success: false, operationId, error };
+      return { success: false, error };
     })
     .finally(() => {
       if (refillSubmitPromise === activePromise) {

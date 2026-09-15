@@ -130,8 +130,12 @@ function removeFirebaseListeners() {
     window.LISTENERS_MANAGER.destroy();
   }
 
-  if (typeof firebase !== 'undefined' && firebase.database) {
-    firebase.database().ref().off();
+  try {
+    if (typeof firebase !== 'undefined' && firebase.database) {
+      firebase.database().ref().off();
+    }
+  } catch (err) {
+    console.warn('⚠️ No se pudieron apagar todos los listeners globales de RTDB:', err);
   }
 }
 
@@ -143,7 +147,15 @@ function removeFirebaseListeners() {
  * @param {string} determinante - Clave de tienda de 4 a 8 caracteres alfanumericos.
  * @returns {Promise<{success: boolean, user?: object, error?: string}>} Resultado seguro para UI.
  */
+let activeLoginPromise = null;
+
 async function loginWithDeterminante(email, password, determinante) {
+  if (activeLoginPromise) {
+    console.warn('⚠️ loginWithDeterminante concurrente detectado, reutilizando promesa en curso.');
+    return activeLoginPromise;
+  }
+
+  activeLoginPromise = (async () => {
   const normalizedEmail = normalizeEmail(email);
   const normalizedDeterminante = normalizeDeterminante(determinante);
 
@@ -212,6 +224,13 @@ async function loginWithDeterminante(email, password, determinante) {
       success: false,
       error: getFriendlyAuthError(error)
     };
+  }
+  })();
+
+  try {
+    return await activeLoginPromise;
+  } finally {
+    activeLoginPromise = null;
   }
 }
 

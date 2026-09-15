@@ -38,9 +38,18 @@ function renderInventoryUI(productos, targetId = 'inventory-list') {
     // 2. Agrupar por marca
     const productosPorMarca = window.groupProductsByBrand(productosAgrupados);
 
-    // 3. Ordenar marcas (prioridad predefinida)
-    const marcasOrdenadas = ['Sabritas', 'Gamesa', 'Quaker', "Sonric's", 'Cacahuates', 'Otra']
-      .filter(marca => productosPorMarca[marca]);
+    // 3. Ordenar marcas (prioridad predefinida + marcas dinámicas)
+    const priorityBrands = ['Sabritas', 'Gamesa', 'Quaker', "Sonric's", 'Cacahuates'];
+    const foundBrands = Object.keys(productosPorMarca);
+    const knownBrands = priorityBrands.filter(m => productosPorMarca[m]);
+    const extraBrands = foundBrands
+      .filter(m => !priorityBrands.includes(m) && m !== 'Otra')
+      .sort((a, b) => a.localeCompare(b, 'es-MX'));
+    const marcasOrdenadas = [
+      ...knownBrands,
+      ...extraBrands,
+      ...(productosPorMarca['Otra'] ? ['Otra'] : [])
+    ];
 
     // 4. Renderizar HTML
     let html = '';

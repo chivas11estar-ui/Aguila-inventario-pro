@@ -127,14 +127,37 @@ async function ensureAuthenticatedAppModules() {
   }
 }
 
-async function handleLogin() {
+let isLoggingIn = false;
+
+async function handleLogin(e) {
+  if (e && typeof e.preventDefault === 'function') {
+    e.preventDefault();
+  }
+
+  if (isLoggingIn) {
+    console.warn('⚠️ Login ya en curso, ignorando solicitud concurrente.');
+    return;
+  }
+  isLoggingIn = true;
+
   const email = document.getElementById('login-email')?.value.trim();
   const password = document.getElementById('login-password')?.value;
   const determinante = document.getElementById('login-determinante')?.value.trim();
   const loginButton = document.getElementById('btn-login');
 
+  if (loginButton) {
+    loginButton.disabled = true;
+    loginButton.dataset.originalText = loginButton.textContent;
+    loginButton.textContent = 'Validando...';
+  }
+
   if (!email || !password || !determinante) {
     showToast('❌ Completa todos los campos', 'error');
+    if (loginButton) {
+      loginButton.disabled = false;
+      loginButton.textContent = loginButton.dataset.originalText || 'Acceder al Sistema';
+    }
+    isLoggingIn = false;
     return;
   }
 
@@ -142,11 +165,6 @@ async function handleLogin() {
     console.log('🔐 Intentando login...');
     await requireQaRuntimeReady();
     window.QA_RUNTIME?.assertQaIdentity?.(email, determinante);
-    if (loginButton) {
-      loginButton.disabled = true;
-      loginButton.dataset.originalText = loginButton.textContent;
-      loginButton.textContent = 'Validando...';
-    }
 
     // Activar bandera para que startAuthStateObserver no cargue la app prematuramente
     window.__AGUILA_MANUAL_LOGIN = true;
@@ -175,6 +193,7 @@ async function handleLogin() {
     });
     showToast('❌ No se pudo iniciar sesión. Intenta de nuevo.', 'error');
   } finally {
+    isLoggingIn = false;
     if (loginButton) {
       loginButton.disabled = false;
       loginButton.textContent = loginButton.dataset.originalText || 'Acceder al Sistema';
@@ -406,6 +425,7 @@ async function logout() {
 
     if (result.success) {
       showToast('Sesión cerrada', 'success');
+      showLoginScreen();
       return;
     }
 
@@ -483,7 +503,12 @@ startAuthStateObserver();
 document.addEventListener('DOMContentLoaded', () => {
   console.log('📋 Registrando eventos de autenticación');
 
-  document.getElementById('btn-login')?.addEventListener('click', handleLogin);
+  const loginForm = document.getElementById('login-form');
+  if (loginForm) {
+    loginForm.addEventListener('submit', handleLogin);
+  } else {
+    document.getElementById('btn-login')?.addEventListener('click', handleLogin);
+  }
 
   document.getElementById('register-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();

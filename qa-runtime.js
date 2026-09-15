@@ -95,7 +95,7 @@
         apiKey: QA_API_KEY,
         appId: QA_APP_ID,
         authDomain: `${QA_PROJECT_ID}.localhost`,
-        databaseURL: `${DATABASE_TARGET}?ns=${QA_PROJECT_ID}`,
+        databaseURL: `${DATABASE_TARGET}?ns=${QA_PROJECT_ID}-default-rtdb`,
         projectId: QA_PROJECT_ID,
         messagingSenderId: '99922',
         storageBucket: `${QA_PROJECT_ID}.appspot.com`
@@ -188,7 +188,7 @@
     function installDatabaseGuard(database) {
       if (!enabled || database.__aguilaQaWriteGuard) return;
       const originalRef = database.ref.bind(database);
-      database.ref = (path = '') => guardReference(originalRef(path), normalizePath(path));
+      database.ref = (path) => guardReference(path === undefined ? originalRef() : originalRef(path), normalizePath(path));
       Object.defineProperty(database, '__aguilaQaWriteGuard', { value: true, configurable: false });
     }
 

@@ -216,7 +216,7 @@ async function initFirebase() {
     if (qaRuntime?.enabled) {
       qaRuntime.configureFirebase({ auth: window.firebaseAuth, database: window.firebaseDB });
       window.markAguilaBoot?.('T5_EMULATOR_ROUTED');
-      await window.firebaseAuth.setPersistence(firebase.auth.Auth.Persistence.NONE);
+      await window.firebaseAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
       window.QA_RUNTIME_READY = qaRuntime.ensureEmulators();
       await window.QA_RUNTIME_READY;
     } else {

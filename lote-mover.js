@@ -170,10 +170,14 @@
     const safeCode = safeBarcode(producto.codigoBarras);
     if (!safeCode) throw new Error('Código de barras inválido');
 
-    const loteDestinoId = generarLoteId(bodegaDestino, loteOrigen.fechaCaducidad || '');
-    if (loteDestinoId === loteOrigen.loteId) {
+    const normFn = window.normalizarNombreBodega || (b => String(b || '').trim());
+    const origenNorm = normFn(loteOrigen.bodega);
+    const destinoNorm = normFn(bodegaDestino);
+    if (origenNorm.toLowerCase() === destinoNorm.toLowerCase()) {
       throw new Error('La bodega destino es igual al lote origen');
     }
+
+    const loteDestinoId = generarLoteId(bodegaDestino, loteOrigen.fechaCaducidad || '');
     const productRef = firebase.database().ref('productos/' + det + '/' + safeCode);
 
     console.log(`🚀 [lote-mover] Iniciando transacción atómica para mover ${cantidad} cajas...`);
@@ -205,21 +209,38 @@
           lotes[loteOrigen.loteId].actualizado = firebase.database.ServerValue.TIMESTAMP;
         }
 
-        // 2. Sumar al destino
-        const loteDestActual = lotes[loteDestinoId];
+        // 2. Sumar al destino (buscar por clave o por bodega + fecha coincidentes para fusión atómica)
+        const orgCad = (loteOrigen.fechaCaducidad || '').trim();
+        const matchingDestKey = Object.keys(lotes).find(k => {
+          if (k === loteOrigen.loteId) return false;
+          const l = lotes[k];
+          if (!l || typeof l !== 'object') return false;
+          const lBodega = normFn(l.bodega);
+          const lCad = (l.fechaCaducidad || '').trim();
+          return lBodega.toLowerCase() === destinoNorm.toLowerCase() && lCad === orgCad;
+        });
+
+        const targetDestKey = matchingDestKey || loteDestinoId;
+        const loteDestActual = lotes[targetDestKey];
         const nuevoStockDest = (loteDestActual ? (parseFloat(loteDestActual.stock) || 0) : 0) + cantidad;
 
         if (loteDestActual) {
-          lotes[loteDestinoId].stock = parseFloat(nuevoStockDest.toFixed(2));
-          lotes[loteDestinoId].actualizado = firebase.database.ServerValue.TIMESTAMP;
+          lotes[targetDestKey].stock = parseFloat(nuevoStockDest.toFixed(2));
+          lotes[targetDestKey].actualizado = firebase.database.ServerValue.TIMESTAMP;
         } else {
-          lotes[loteDestinoId] = {
+          lotes[targetDestKey] = {
             bodega: bodegaDestino,
             fechaCaducidad: loteOrigen.fechaCaducidad || '',
             stock: parseFloat(nuevoStockDest.toFixed(2)),
             actualizado: firebase.database.ServerValue.TIMESTAMP
           };
         }
+
+        Object.keys(lotes).forEach(k => {
+          if (lotes[k] && typeof lotes[k] === 'object') {
+            lotes[k].actualizado = firebase.database.ServerValue.TIMESTAMP;
+          }
+        });
 
         currentData.lotes = lotes;
         currentData.fechaActualizacion = firebase.database.ServerValue.TIMESTAMP;

@@ -56,6 +56,15 @@ function applyTheme(forceMode = null) {
         const htmlElement = document.documentElement;
         let isDark;
 
+        window.PROFILE_STATE = window.PROFILE_STATE || {};
+        window.PROFILE_STATE.preferences = window.PROFILE_STATE.preferences || {
+                fraseMotivacional: '¡Hoy será un gran día! 🦅',
+                avatar: '👤',
+                mostrarClima: true,
+                mostrarEstadisticas: true,
+                darkMode: null
+        };
+
     if (forceMode !== null) {
                 isDark = forceMode;
     } else {
