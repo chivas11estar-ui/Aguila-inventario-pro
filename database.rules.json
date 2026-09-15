@@ -44,7 +44,7 @@
                 ".validate": "newData.isNumber() && newData.val() >= 0"
               },
               "actualizado": {
-                ".validate": "newData.val() == now"
+                ".validate": "newData.val() == now || (data.exists() && newData.val() == data.val())"
               }
             }
           }
