@@ -628,7 +628,7 @@ async function guardarProducto(formData) {
         lotes: (() => {
           const synced = {};
           Object.entries(currentLotes).forEach(([k, v]) => {
-            if (v && typeof v === 'object') synced[k] = { ...v, actualizado: ahora };
+            if (v && typeof v === 'object') synced[k] = { ...v };
           });
           synced[targetLoteKey] = {
             ...currentLote,
@@ -789,11 +789,6 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
       if (pendiente > 0.01) return undefined;
       detalleConfirmado = detalle;
 
-      Object.keys(lotesActualizados).forEach(k => {
-        if (lotesActualizados[k] && typeof lotesActualizados[k] === 'object') {
-          lotesActualizados[k].actualizado = ahora;
-        }
-      });
 
       return {
         ...currentProduct,
@@ -904,11 +899,6 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
       lotes[loteDestinoId].stock = parseFloat((stockDestinoActual + solicitado).toFixed(2));
       lotes[loteDestinoId].actualizado = ahora;
 
-      Object.keys(lotes).forEach(k => {
-        if (lotes[k] && typeof lotes[k] === 'object') {
-          lotes[k].actualizado = ahora;
-        }
-      });
 
       // Actualizar metadata raíz
       currentProduct.lotes = lotes;
@@ -1084,7 +1074,7 @@ async function handleAddProductV2(event) {
 
           const updatedLotes = {};
           Object.entries(currentLotes).forEach(([k, v]) => {
-            if (v && typeof v === 'object') updatedLotes[k] = { ...v, actualizado: ahora };
+            if (v && typeof v === 'object') updatedLotes[k] = { ...v };
           });
           updatedLotes[editingLoteId] = {
             ...currentLotes[editingLoteId],

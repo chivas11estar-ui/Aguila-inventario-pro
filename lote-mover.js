@@ -236,12 +236,6 @@
           };
         }
 
-        Object.keys(lotes).forEach(k => {
-          if (lotes[k] && typeof lotes[k] === 'object') {
-            lotes[k].actualizado = firebase.database.ServerValue.TIMESTAMP;
-          }
-        });
-
         currentData.lotes = lotes;
         currentData.fechaActualizacion = firebase.database.ServerValue.TIMESTAMP;
         currentData.actualizadoPor = (firebase.auth().currentUser && firebase.auth().currentUser.email) || 'sistema';
