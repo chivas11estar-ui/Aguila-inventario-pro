@@ -30,7 +30,7 @@
             ".validate": "newData.isNumber() && newData.val() >= 0"
           },
           "fechaActualizacion": {
-            ".validate": "newData.val() == now"
+            ".validate": "newData.val() == now || (data.exists() && newData.val() == data.val())"
           },
           "lotes": {
             "$loteId": {
