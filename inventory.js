@@ -43,11 +43,13 @@ async function getUserDeterminante() {
       .ref('usuarios/' + user.uid)
       .once('value');
 
-    const userData = snapshot.val();
-    if (userData && userData.determinante) {
-      window.INVENTORY_STATE.determinante = userData.determinante;
-      console.log('🔑 Determinante obtenido:', userData.determinante);
-      return userData.determinante;
+    const userData = snapshot.val() || {};
+    const rawDet = userData.determinante ?? userData.determinanteTienda;
+    if (rawDet) {
+      const det = String(rawDet).trim().toUpperCase().replace(/[\s-]+/g, '');
+      window.INVENTORY_STATE.determinante = det;
+      console.log('🔑 Determinante obtenido:', det);
+      return det;
     }
 
     console.error('No se encontró determinante para el usuario');

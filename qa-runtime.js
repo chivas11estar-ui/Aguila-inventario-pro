@@ -16,7 +16,7 @@
   const QA_APP_ID = '1:99922:web:aguila-qa';
   const AUTH_TARGET = 'http://127.0.0.1:9099';
   const DATABASE_TARGET = 'http://127.0.0.1:9000';
-  const WRITABLE_ROOTS = new Set(['productos', 'movimientos', 'auditorias', 'auditorias_completadas']);
+  const WRITABLE_ROOTS = new Set(['productos', 'movimientos', 'auditorias', 'auditorias_completadas', 'usuarios']);
 
   function normalizePath(value) {
     return String(value || '').replace(/^\/+|\/+$/g, '');
@@ -55,6 +55,7 @@
     };
 
     let readyPromise = null;
+    let authInstance = null;
 
     if (requested && !localhost) {
       logger.warn('QA_MODE_BLOCKED_NONLOCAL', { host: hostname || 'unknown' });
@@ -118,7 +119,18 @@
 
       const normalized = normalizePath(path);
       const parts = normalized ? normalized.split('/') : [];
-      const directPathAllowed = parts.length >= 2 && WRITABLE_ROOTS.has(parts[0]) && parts[1] === QA_DETERMINANTE;
+      let directPathAllowed = false;
+
+      if (parts.length >= 2 && WRITABLE_ROOTS.has(parts[0])) {
+        if (parts[0] === 'usuarios') {
+          const currentUid = (authInstance && authInstance.currentUser && authInstance.currentUser.uid) ||
+            (typeof firebase !== 'undefined' && firebase.auth && firebase.auth().currentUser && firebase.auth().currentUser.uid);
+          // Restringir escrituras en usuarios estrictamente al propio perfil del usuario autenticado
+          directPathAllowed = Boolean(currentUid && parts[1] === currentUid);
+        } else {
+          directPathAllowed = parts[1] === QA_DETERMINANTE;
+        }
+      }
 
       if (normalized && !directPathAllowed) {
         throw toError('QA_WRITE_BLOCKED');
@@ -203,6 +215,7 @@
       }
 
       try {
+        authInstance = auth;
         auth.useEmulator(AUTH_TARGET, { disableWarnings: true });
         database.useEmulator('127.0.0.1', 9000);
         installDatabaseGuard(database);

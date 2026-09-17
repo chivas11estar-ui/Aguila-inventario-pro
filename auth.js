@@ -343,11 +343,22 @@ async function loadUserData(userId) {
 
     // 1. ESPERAR AL PERFIL (Fuente de la llave de desencriptación)
     const snapshot = await firebase.database().ref('usuarios/' + userId).once('value');
-    const userData = snapshot.val();
+    const userData = snapshot.val() || {};
+    const rawDet = userData.determinante ?? userData.determinanteTienda ?? userData.tienda ?? userData.storeId;
 
-    if (userData && userData.determinante) {
+    if (rawDet) {
       // Forzar que el determinante sea STRING para evitar errores de permisos en Firebase
-      const currentDet = String(userData.determinante).trim().toUpperCase();
+      const currentDet = String(rawDet).trim().toUpperCase().replace(/[\s-]+/g, '');
+
+      // AUTO-CURACIÓN: Si en RTDB estaba como número o bajo clave alterna, normalizarlo en el servidor
+      if (typeof userData.determinante !== 'string' || userData.determinante !== currentDet) {
+        try {
+          await firebase.database().ref('usuarios/' + userId + '/determinante').set(currentDet);
+          console.log('🛡️ [AUTH] Determinante auto-curado en base de datos:', currentDet);
+        } catch (healErr) {
+          console.warn('⚠️ [AUTH] No se pudo auto-curar determinante en RTDB:', healErr.message);
+        }
+      }
 
       if (window.QA_RUNTIME?.enabled && !window.QA_RUNTIME.isQaDeterminanteAllowed(currentDet)) {
         console.error('QA_WRITE_BLOCKED');

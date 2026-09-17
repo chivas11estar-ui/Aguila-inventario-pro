@@ -44,7 +44,8 @@ async function getCachedDeterminante() {
   try {
     const snapshot = await firebase.database()
       .ref('usuarios/' + user.uid).once('value');
-    const det = snapshot.val()?.determinante || null;
+    const rawDet = snapshot.val()?.determinante ?? snapshot.val()?.determinanteTienda;
+    const det = rawDet ? String(rawDet).trim().toUpperCase().replace(/[\s-]+/g, '') : null;
     if (det) window.INVENTORY_CORE.determinante = det;
     return det;
   } catch (error) {
@@ -683,13 +684,21 @@ async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) 
 
   const stockRef = firebase.database().ref(stockPath);
 
+  let baseStock = null;
+  const initialSnap = await stockRef.once('value');
+  if (initialSnap.exists()) {
+    baseStock = parseFloat(initialSnap.val()) || 0;
+  }
+
   console.log(`🧪 [CORE] Intentando modificar stock en: ${stockPath}`);
 
   return new Promise((resolve, reject) => {
     stockRef.transaction((currentStock) => {
       console.log(`🔍 [TRANSACTION] Stock actual en DB (${stockPath}):`, currentStock);
-      
-      const stock = (currentStock === null) ? 0 : (parseFloat(currentStock) || 0);
+
+      const stock = (currentStock === null && baseStock !== null)
+        ? baseStock
+        : ((currentStock === null) ? 0 : (parseFloat(currentStock) || 0));
       const qty = parseFloat(cantidad) || 0;
 
       if (operacion === 'restar') {
@@ -713,7 +722,7 @@ async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) 
       } else {
         const nuevoValor = snapshot.val();
         console.log('✅ [TRANSACTION] Éxito. Nuevo stock:', nuevoValor);
-        
+
         firebase.database()
           .ref(timestampPath)
           .set(firebase.database.ServerValue.TIMESTAMP);
@@ -742,14 +751,21 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
   let detalleConfirmado = [];
   let stockDisponible = 0;
 
+  let baseProduct = null;
+  const initialSnap = await productRef.once('value');
+  if (initialSnap.exists()) {
+    baseProduct = initialSnap.val();
+  }
+
   const committedSnapshot = await new Promise((resolve, reject) => {
     productRef.transaction((currentProduct) => {
-      if (!currentProduct || !currentProduct.lotes || typeof currentProduct.lotes !== 'object') {
+      const current = currentProduct || baseProduct;
+      if (!current || !current.lotes || typeof current.lotes !== 'object') {
         stockDisponible = 0;
         return undefined;
       }
 
-      const lotesOrdenados = Object.entries(currentProduct.lotes)
+      const lotesOrdenados = Object.entries(current.lotes)
         .map(([loteId, lote]) => ({ loteId, ...(lote || {}) }))
         .sort((a, b) => {
           if (!a.fechaCaducidad) return 1;
@@ -761,7 +777,7 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
       if (stockDisponible + 0.01 < cantidadSolicitada) return undefined;
 
       let pendiente = cantidadSolicitada;
-      const lotesActualizados = { ...currentProduct.lotes };
+      const lotesActualizados = { ...current.lotes };
       const detalle = [];
 
       for (const lote of lotesOrdenados) {
@@ -772,7 +788,7 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
         const aTomar = Math.min(stockEnLote, pendiente);
         const nuevoStock = parseFloat((stockEnLote - aTomar).toFixed(2));
         lotesActualizados[lote.loteId] = {
-          ...currentProduct.lotes[lote.loteId],
+          ...current.lotes[lote.loteId],
           stock: nuevoStock,
           actualizado: ahora
         };
@@ -789,9 +805,8 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
       if (pendiente > 0.01) return undefined;
       detalleConfirmado = detalle;
 
-
       return {
-        ...currentProduct,
+        ...current,
         lotes: lotesActualizados,
         fechaActualizacion: ahora,
         actualizadoPor: usuario
@@ -833,15 +848,22 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
 
   console.log(`🚀 [CORE] Iniciando balanceo STRICT desde recepción para ${safeCode} -> ${bodegaDestino}`);
 
+  let baseProduct = null;
+  const initialSnap = await productRef.once('value');
+  if (initialSnap.exists()) {
+    baseProduct = initialSnap.val();
+  }
+
   return new Promise((resolve, reject) => {
     let moved = 0;
     productRef.transaction((currentProduct) => {
-      if (!currentProduct || !currentProduct.lotes || typeof currentProduct.lotes !== 'object') {
+      const current = currentProduct || baseProduct;
+      if (!current || !current.lotes || typeof current.lotes !== 'object') {
         console.error('[CORE] Producto sin estructura de lotes');
         return undefined;
       }
 
-      const lotes = { ...currentProduct.lotes };
+      const lotes = { ...current.lotes };
       const loteDest = lotes[loteDestinoId];
       if (!loteDest) {
         console.error('[CORE] Lote destino no encontrado en transacción');
@@ -899,13 +921,12 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
       lotes[loteDestinoId].stock = parseFloat((stockDestinoActual + solicitado).toFixed(2));
       lotes[loteDestinoId].actualizado = ahora;
 
-
-      // Actualizar metadata raíz
-      currentProduct.lotes = lotes;
-      currentProduct.fechaActualizacion = ahora;
-      currentProduct.actualizadoPor = usuario;
-
-      return currentProduct;
+      return {
+        ...current,
+        lotes,
+        fechaActualizacion: ahora,
+        actualizadoPor: usuario
+      };
     }, (error, committed, snapshot) => {
       if (error) {
         console.error('❌ [TRANSACTION ERROR] Asignación fallida:', error);
@@ -957,7 +978,7 @@ async function cargarInventario() {
 
   inventoryRef.on('value', (snapshot) => {
     clearTimeout(timeoutId);
-    
+
     const productsObject = snapshot.val();
 
     if (!productsObject) {
@@ -1062,9 +1083,16 @@ async function handleAddProductV2(event) {
       const ahora = firebase.database.ServerValue.TIMESTAMP;
       const productRef = firebase.database().ref('productos/' + det + '/' + safeCode);
 
+      let baseProduct = null;
+      const initialSnap = await productRef.once('value');
+      if (initialSnap.exists()) {
+        baseProduct = initialSnap.val();
+      }
+
       await new Promise((resolve, reject) => {
         productRef.transaction((currentProduct) => {
-          const current = currentProduct && typeof currentProduct === 'object' ? currentProduct : {};
+          const currentData = currentProduct || baseProduct;
+          const current = currentData && typeof currentData === 'object' ? currentData : {};
           const currentLotes = current.lotes && typeof current.lotes === 'object' ? current.lotes : {};
 
           if (!currentLotes[editingLoteId]) {

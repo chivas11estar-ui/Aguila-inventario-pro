@@ -180,13 +180,20 @@
     const loteDestinoId = generarLoteId(bodegaDestino, loteOrigen.fechaCaducidad || '');
     const productRef = firebase.database().ref('productos/' + det + '/' + safeCode);
 
+    let baseProduct = null;
+    const initialSnap = await productRef.once('value');
+    if (initialSnap.exists()) {
+      baseProduct = initialSnap.val();
+    }
+
     console.log(`🚀 [lote-mover] Iniciando transacción atómica para mover ${cantidad} cajas...`);
 
     return new Promise((resolve, reject) => {
       productRef.transaction((currentData) => {
-        if (!currentData) return undefined; // Abortar si no existe el producto
+        const current = currentData || baseProduct;
+        if (!current) return undefined; // Abortar si no existe el producto
 
-        const lotes = currentData.lotes || {};
+        const lotes = current.lotes ? { ...current.lotes } : {};
         const loteOrg = lotes[loteOrigen.loteId];
 
         if (!loteOrg) {
@@ -236,11 +243,12 @@
           };
         }
 
-        currentData.lotes = lotes;
-        currentData.fechaActualizacion = firebase.database.ServerValue.TIMESTAMP;
-        currentData.actualizadoPor = (firebase.auth().currentUser && firebase.auth().currentUser.email) || 'sistema';
-
-        return currentData;
+        return {
+          ...current,
+          lotes,
+          fechaActualizacion: firebase.database.ServerValue.TIMESTAMP,
+          actualizadoPor: (firebase.auth().currentUser && firebase.auth().currentUser.email) || 'sistema'
+        };
       }, async (error, committed, snapshot) => {
         if (error) {
           console.error('[TRANSACTION ERROR]', error);
