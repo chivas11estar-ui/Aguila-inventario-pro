@@ -952,6 +952,186 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
 }
 
 // ============================================================
+// 7.3 REUBICACIÓN ATÓMICA MULTI-BODEGA PARA AUDITORÍA (Transaccional)
+// ============================================================
+async function reubicarStockAuditoria({
+  codigoBarras,
+  bodegaDestino,
+  cajasContadas,
+  fechaCaducidad = '',
+  loteDestinoId = null
+}) {
+  const det = await getCachedDeterminante();
+  if (!det) throw new Error('Sin determinante de tienda');
+
+  const safeCode = sanitizeBarcode(codigoBarras);
+  if (!safeCode) throw new Error('Código de barras inválido');
+
+  const conteoFinal = Math.max(0, parseFloat(cajasContadas) || 0);
+  const normFn = window.normalizarNombreBodega || (b => String(b || '').trim());
+  const bDestNorm = normFn(bodegaDestino);
+  const RECEPTION = window.INVENTORY_CORE?.RECEPTION_WAREHOUSE || "📥 Recepción";
+  const ahora = firebase.database.ServerValue.TIMESTAMP;
+  const usuario = firebase.auth().currentUser?.email || 'sistema';
+
+  const productRef = firebase.database().ref(`productos/${det}/${safeCode}`);
+
+  let baseProduct = null;
+  const initialSnap = await productRef.once('value');
+  if (initialSnap.exists()) {
+    baseProduct = initialSnap.val();
+  } else {
+    throw new Error('PRODUCTO_NO_REGISTRADO');
+  }
+
+  let auditoriaMetadata = {
+    destLoteId: null,
+    cajasContadas: conteoFinal,
+    stockDestinoPrevio: 0,
+    cajasReubicadas: 0,
+    excedenteNuevo: 0,
+    bodegasAfectadas: []
+  };
+
+  return new Promise((resolve, reject) => {
+    productRef.transaction((currentProduct) => {
+      const current = currentProduct || baseProduct;
+      if (!current) return undefined;
+
+      const lotes = current.lotes && typeof current.lotes === 'object' ? { ...current.lotes } : {};
+      const targetFecha = (fechaCaducidad || '').trim();
+
+      // 1. Identificar o generar la clave del lote destino
+      let destKey = loteDestinoId;
+      if (!destKey || !lotes[destKey]) {
+        const matched = Object.keys(lotes).find(k => {
+          const l = lotes[k];
+          if (!l) return false;
+          return normFn(l.bodega).toLowerCase() === bDestNorm.toLowerCase() &&
+                 (l.fechaCaducidad || '').trim() === targetFecha;
+        });
+        destKey = matched || generarLoteId(bodegaDestino, targetFecha);
+      }
+
+      // Si el lote destino no existe en el mapa, crearlo
+      if (!lotes[destKey]) {
+        lotes[destKey] = {
+          bodega: bodegaDestino,
+          fechaCaducidad: targetFecha,
+          stock: 0,
+          actualizado: ahora
+        };
+      }
+
+      const stockDestActual = parseFloat(lotes[destKey].stock) || 0;
+      const delta = conteoFinal - stockDestActual;
+      let pendienteReubicar = delta;
+      let totalTomado = 0;
+      const movimientosDetalle = [];
+
+      if (delta > 0.0001) {
+        // Buscar candidatos origen en otras bodegas para reubicar hacia destKey
+        const lotesOrigen = Object.entries(lotes)
+          .filter(([k, l]) => {
+            if (k === destKey) return false;
+            if (!l) return false;
+            const mismaBodega = normFn(l.bodega).toLowerCase() === bDestNorm.toLowerCase();
+            const stockDisp = parseFloat(l.stock) || 0;
+            return !mismaBodega && stockDisp > 0.0001;
+          })
+          .map(([k, l]) => ({
+            loteId: k,
+            bodega: l.bodega,
+            fechaCaducidad: l.fechaCaducidad || '',
+            stock: parseFloat(l.stock) || 0,
+            esRecepcion: normFn(l.bodega).toLowerCase() === RECEPTION.toLowerCase(),
+            mismaCaducidad: (l.fechaCaducidad || '').trim() === targetFecha
+          }))
+          // Prioridad: 1° Recepción, 2° Misma caducidad, 3° Demás bodegas
+          .sort((a, b) => {
+            if (a.esRecepcion && !b.esRecepcion) return -1;
+            if (!a.esRecepcion && b.esRecepcion) return 1;
+            if (a.mismaCaducidad && !b.mismaCaducidad) return -1;
+            if (!a.mismaCaducidad && b.mismaCaducidad) return 1;
+            return 0;
+          });
+
+        for (const orig of lotesOrigen) {
+          if (pendienteReubicar <= 0.0001) break;
+          const disponible = orig.stock;
+          const aTomar = Math.min(disponible, pendienteReubicar);
+          const nuevoStockOrig = parseFloat((disponible - aTomar).toFixed(2));
+
+          if (nuevoStockOrig <= 0.001) {
+            delete lotes[orig.loteId];
+          } else {
+            lotes[orig.loteId] = {
+              ...lotes[orig.loteId],
+              stock: nuevoStockOrig,
+              actualizado: ahora
+            };
+          }
+
+          movimientosDetalle.push({
+            desdeBodega: orig.bodega,
+            loteId: orig.loteId,
+            cantidad: aTomar
+          });
+
+          pendienteReubicar = parseFloat((pendienteReubicar - aTomar).toFixed(2));
+          totalTomado = parseFloat((totalTomado + aTomar).toFixed(2));
+        }
+      }
+
+      // Asignar el conteo exacto físico auditado en el destino
+      lotes[destKey] = {
+        ...lotes[destKey],
+        stock: conteoFinal,
+        actualizado: ahora
+      };
+
+      auditoriaMetadata = {
+        destLoteId: destKey,
+        cajasContadas: conteoFinal,
+        stockDestinoPrevio: stockDestActual,
+        cajasReubicadas: totalTomado,
+        excedenteNuevo: Math.max(0, parseFloat(pendienteReubicar.toFixed(2))),
+        bodegasAfectadas: movimientosDetalle
+      };
+
+      const finalProductObj = {
+        ...current,
+        lotes,
+        fechaActualizacion: ahora,
+        actualizadoPor: usuario
+      };
+
+      if (current.stockTotal !== undefined) {
+        finalProductObj.stockTotal = parseFloat(
+          Object.values(lotes).reduce((sum, l) => sum + (parseFloat(l?.stock) || 0), 0).toFixed(2)
+        );
+      }
+
+      return finalProductObj;
+    }, (error, committed, snapshot) => {
+      if (error) {
+        console.error('❌ [CORE] Error en reubicarStockAuditoria:', error);
+        reject(error);
+      } else if (!committed) {
+        reject(new Error('TRANSACCION_AUDITORIA_RECHAZADA'));
+      } else {
+        resolve({
+          committed: true,
+          metadata: auditoriaMetadata,
+          snapshot: snapshot.val()
+        });
+      }
+    });
+  });
+}
+
+
+// ============================================================
 // 8. CARGAR INVENTARIO — expande lotes como filas individuales
 // ============================================================
 async function cargarInventario() {
@@ -1196,6 +1376,7 @@ window.guardarProducto = guardarProducto;
 window.modificarStock = modificarStock;
 window.modificarStockMultiLote = modificarStockMultiLote;
 window.asignarStockDesdeRecepcion = asignarStockDesdeRecepcion;
+window.reubicarStockAuditoria = reubicarStockAuditoria;
 window.cargarInventario = cargarInventario;
 window.getProductRef = getProductRef;
 window.getCatalogProductRef = getCatalogProductRef;

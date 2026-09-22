@@ -13,6 +13,7 @@ let currentAuditLoteId    = null;
 let isQuickAuditMode      = false;
 let quickAuditItems       = [];
 let availableAuditWarehouses = [];
+let auditSessionDifferences = {}; // Llave: codigoBarras -> { nombre, marca, contado, sistema, diferencia, origenes }
 
 // ============================================================
 // FUENTE DE VERDAD DEL ESCAPE HTML (evita XSS en datos del usuario)
@@ -240,18 +241,31 @@ async function buscarProductoAudit() {
 
     document.getElementById('audit-nombre').value = producto.nombre;
 
+    // Calcular stock en otras bodegas
+    const lotesOtrasBodegas = lotes.filter(l =>
+      l.bodega.toLowerCase().trim() !== currentAuditWarehouse.toLowerCase().trim() && (parseFloat(l.stock) || 0) > 0
+    );
+    const stockOtrasBodegas = lotesOtrasBodegas.reduce((acc, l) => acc + (parseFloat(l.stock) || 0), 0);
+    const resumenOtras = lotesOtrasBodegas.map(l => `${escapeAuditHtml(l.bodega)}: ${escapeAuditHtml(l.stock)}`).join(', ');
+
     if (lotesEnBodega.length === 0) {
-      // Producto existe pero no tiene stock en esta bodega
       currentAuditLoteId = null;
       const info = document.getElementById('audit-stock-info');
       info.style.display = 'block';
+      let extraHtml = '';
+      if (stockOtrasBodegas > 0) {
+        extraHtml = `<div style="margin-top:6px;font-size:12px;color:#0369a1;background:#e0f2fe;padding:6px 8px;border-radius:6px;">
+          📍 Registrado en otras bodegas (${stockOtrasBodegas} cjs total): ${resumenOtras}.<br>
+          <em>Si las moviste aquí, solo cuenta y el sistema las reubicará sin duplicar.</em>
+        </div>`;
+      }
       info.innerHTML = `
         <div style="padding:12px;background:#fef3c7;border-left:4px solid #f59e0b;border-radius:8px;">
-          <strong style="color:#92400e;">⚠️ ${producto.nombre}</strong><br>
+          <strong style="color:#92400e;">📦 ${escapeAuditHtml(producto.nombre)}</strong><br>
           <span style="font-size:13px;color:#b45309;">
-            No hay stock registrado en "${currentAuditWarehouse}".<br>
-            Si hay físicamente, ingresa la cantidad contada para crear el lote.
+            Sin stock previo registrado en "${escapeAuditHtml(currentAuditWarehouse)}".
           </span>
+          ${extraHtml}
         </div>`;
 
       document.getElementById('audit-boxes').focus();
@@ -353,126 +367,86 @@ window.seleccionarLoteAudit = function(loteId, stock, bodega, fecha) {
 };
 
 // ============================================================
-// REGISTRAR CONTEO — Con Asignación Inteligente Atómica
+// REGISTRAR CONTEO — Con Reubicación Atómica y Cero Fricción
 // ============================================================
 async function registrarConteo() {
   const cajasContadas = parseFloat(document.getElementById('audit-boxes').value);
 
   if (isNaN(cajasContadas) || !currentAuditProduct) {
-    showToast('⚠️ Datos incompletos', 'warning');
+    showToast('⚠️ Ingresa una cantidad válida', 'warning');
     return;
   }
 
   const det = getStoreId();
   const usuario = firebase.auth().currentUser?.email || 'sistema';
   const codigo = sanitizeBarcode(currentAuditProduct.codigoBarras);
-  const RECEPTION = window.INVENTORY_CORE?.RECEPTION_WAREHOUSE || "📥 Recepción";
 
   try {
-    // 1. Obtener estado actual del producto para validaciones previas
-    const producto = await buscarProductoPorCodigo(currentAuditProduct.codigoBarras);
-    const lotes = producto.lotes || [];
+    const submitBtn = document.querySelector('#audit-form button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
 
-    // Identificar lote de recepción para este producto/caducidad
-    const loteActual = lotes.find(l => l.loteId === currentAuditLoteId);
-    const stockActualSistema = loteActual ? parseFloat(loteActual.stock) || 0 : 0;
-    const fechaCad = loteActual ? loteActual.fechaCaducidad : (document.getElementById('audit-expiry-date')?.value || '');
+    const loteDest = currentAuditProduct.lotes?.find(l => l.loteId === currentAuditLoteId);
+    const fechaCad = loteDest?.fechaCaducidad || document.getElementById('audit-expiry-date')?.value || '';
 
-    let loteRecepcion = lotes.find(l => l.bodega === RECEPTION && l.fechaCaducidad === fechaCad && (parseFloat(l.stock) || 0) > 0);
-    if (!loteRecepcion) {
-      loteRecepcion = lotes.find(l => l.bodega === RECEPTION && (parseFloat(l.stock) || 0) > 0);
+    // Reubicación Atómica Multibodega (1 sola transacción Firebase)
+    const resultado = await window.reubicarStockAuditoria({
+      codigoBarras: codigo,
+      bodegaDestino: currentAuditWarehouse,
+      cajasContadas,
+      fechaCaducidad: fechaCad,
+      loteDestinoId: currentAuditLoteId
+    });
+
+    const meta = resultado.metadata;
+
+    // Registrar en historial de auditorías
+    await firebase.database().ref(`auditorias/${det}`).push({
+      producto: currentAuditProduct.nombre,
+      codigo,
+      bodega: currentAuditWarehouse,
+      loteId: meta.destLoteId,
+      esperado: meta.stockDestinoPrevio,
+      contado: cajasContadas,
+      reubicado: meta.cajasReubicadas,
+      excedenteNeto: meta.excedenteNuevo,
+      origenesReubicados: meta.bodegasAfectadas,
+      fecha: getLocalISOString(),
+      usuario,
+      modo: 'reubicacion_atomica_v3'
+    });
+
+    // Registrar en la sesión de auditoría para el panel de diferencias
+    recordAuditSessionItem({
+      codigo,
+      nombre: currentAuditProduct.nombre,
+      marca: currentAuditProduct.marca,
+      bodega: currentAuditWarehouse,
+      stockPrevio: meta.stockDestinoPrevio,
+      contado: cajasContadas,
+      reubicado: meta.cajasReubicadas,
+      excedenteNeto: meta.excedenteNuevo
+    });
+
+    // Mensaje inmediato al promotor
+    let toastMsg = `✅ ${escapeAuditHtml(currentAuditProduct.nombre)}: ${cajasContadas} cjs en ${escapeAuditHtml(currentAuditWarehouse)}`;
+    if (meta.cajasReubicadas > 0) {
+      toastMsg += ` (${meta.cajasReubicadas} reubicadas de otras bodegas)`;
     }
-    const stockRecepcion = loteRecepcion ? parseFloat(loteRecepcion.stock) || 0 : 0;
-
-    const diferencia = cajasContadas - stockActualSistema;
-
-    // 2. Manejo de Excedentes (Validación antes de la transacción)
-    if (diferencia > stockRecepcion + 0.001) {
-      const excedenteReal = diferencia - stockRecepcion;
-      const msg = `⚠️ Sistema: ${stockActualSistema} en bodega + ${stockRecepcion} en recepción = ${stockActualSistema + stockRecepcion} total.\n\n` +
-                  `Has contado ${cajasContadas} (${excedenteReal.toFixed(2)} cajas extra).\n\n` +
-                  `¿Deseas agregar este excedente como stock nuevo o prefieres recontar?`;
-      if (!confirm(msg)) return;
+    if (meta.excedenteNuevo > 0) {
+      toastMsg += ` · Diferencia: +${meta.excedenteNuevo} cjs`;
     }
+    showToast(toastMsg, 'success');
 
-    // 3. EJECUCIÓN TRANSACCIONAL
-    let exito = false;
-    let targetLoteId = currentAuditLoteId;
-
-    if (diferencia > 0 && stockRecepcion > 0) {
-      // CASO A: Hay stock en recepción para cubrir el hallazgo en bodega
-      const cantidadAMover = Math.min(diferencia, stockRecepcion);
-
-      // Si el lote destino no existe, lo creamos primero (atómico)
-      if (!targetLoteId) {
-          const arrival = await guardarProducto({
-              codigoBarras: producto.codigoBarras,
-              nombre: producto.nombre,
-              marca: producto.marca,
-              piezasPorCaja: producto.piezasPorCaja,
-              ubicacion: currentAuditWarehouse,
-              fechaCaducidad: fechaCad,
-              cajas: 0 // Empezamos en 0 para que asignarStock lo llene
-          });
-          targetLoteId = arrival.loteId;
-      }
-
-      const res = await window.asignarStockDesdeRecepcion(codigo, currentAuditWarehouse, targetLoteId, cantidadAMover);
-
-      if (!res || res.committed !== true || res.moved !== cantidadAMover) {
-        showToast('⚠️ No se pudo completar el movimiento desde Recepción. El inventario cambió mientras realizabas la auditoría. Vuelve a intentar.', 'error');
-        return;
-      }
-
-      // Si después de mover de recepción aún hay diferencia (excedente confirmado), ajustamos el remanente usando res.moved confirmado
-      const diferenciaRestante = cajasContadas - (stockActualSistema + res.moved);
-      if (Math.abs(diferenciaRestante) > 0.001) {
-          await modificarStock(codigo, cajasContadas, 'establecer', targetLoteId);
-      }
-      exito = true;
-    } else {
-      // CASO B: Ajuste directo (No hay stock en recepción o es una resta)
-      if (!targetLoteId) {
-          // Crear lote nuevo si no existía
-          const arrival = await guardarProducto({
-              codigoBarras: producto.codigoBarras,
-              nombre: producto.nombre,
-              marca: producto.marca,
-              piezasPorCaja: producto.piezasPorCaja,
-              ubicacion: currentAuditWarehouse,
-              fechaCaducidad: fechaCad,
-              cajas: cajasContadas
-          });
-          targetLoteId = arrival.loteId;
-      } else {
-          await modificarStock(codigo, cajasContadas, 'establecer', targetLoteId);
-      }
-      exito = true;
-    }
-
-    if (exito) {
-      // 4. Registrar en historial de auditoría
-      await firebase.database().ref(`auditorias/${det}`).push({
-        producto: producto.nombre,
-        codigo,
-        bodega: currentAuditWarehouse,
-        loteId: targetLoteId,
-        esperado: stockActualSistema,
-        contado: cajasContadas,
-        diferencia: cajasContadas - stockActualSistema,
-        fecha: getLocalISOString(),
-        usuario,
-        modo: 'audit_v3_transaccional'
-      });
-
-      showToast('✅ Conteo registrado correctamente', 'success');
-      limpiarCamposAudit();
-      if (typeof window.cargarInventario === 'function') window.cargarInventario();
-    }
+    limpiarCamposAudit();
+    if (typeof window.cargarInventario === 'function') window.cargarInventario();
+    renderAuditDifferencesPanel();
 
   } catch (e) {
-    console.error('❌ Error en auditoría:', e);
-    showToast('❌ Error: ' + e.message, 'error');
+    console.error('❌ Error en auditoría atómica:', e);
+    showToast('❌ Error: ' + (e.message || 'Fallo de registro'), 'error');
+  } finally {
+    const submitBtn = document.querySelector('#audit-form button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = false;
   }
 }
 
@@ -643,83 +617,41 @@ async function saveQuickAudit() {
       const safeCode = sanitizeBarcode(item.codigoBarras);
       if (!safeCode) continue;
 
-      // 1. Obtener estado fresco del producto
-      const producto = await buscarProductoPorCodigo(item.codigoBarras);
-      const lotes = producto?.lotes || [];
+      const resultado = await window.reubicarStockAuditoria({
+        codigoBarras: safeCode,
+        bodegaDestino: currentAuditWarehouse,
+        cajasContadas: item.quantity,
+        fechaCaducidad: item.fechaCaducidad || '',
+        loteDestinoId: item.loteId
+      });
 
-      // Identificar stock en bodega y en recepción
-      const stockActualBodega = item.loteId
-          ? (lotes.find(l => l.loteId === item.loteId)?.stock || 0)
-          : 0;
+      const meta = resultado.metadata;
 
-      const fechaCad = item.fechaCaducidad || (lotes.length > 0 ? lotes[0].fechaCaducidad : '');
-      let loteRecepcion = lotes.find(l => l.bodega === RECEPTION && l.fechaCaducidad === fechaCad && (parseFloat(l.stock) || 0) > 0);
-      if (!loteRecepcion) {
-        loteRecepcion = lotes.find(l => l.bodega === RECEPTION && (parseFloat(l.stock) || 0) > 0);
-      }
-      const stockRecepcion = loteRecepcion ? parseFloat(loteRecepcion.stock) || 0 : 0;
-
-      const diferencia = item.quantity - stockActualBodega;
-      let targetLoteId = item.loteId;
-
-      // 2. Ejecución Transaccional por Item
-      if (diferencia > 0 && stockRecepcion > 0) {
-        // Mover de recepción lo que se encontró en bodega
-        const cantidadAMover = Math.min(diferencia, stockRecepcion);
-
-        if (!targetLoteId) {
-          const arrival = await guardarProducto({
-            codigoBarras: item.codigoBarras,
-            nombre: item.nombre,
-            marca: item.marca,
-            piezasPorCaja: producto?.piezasPorCaja || 24,
-            ubicacion: currentAuditWarehouse,
-            fechaCaducidad: fechaCad,
-            cajas: 0
-          });
-          targetLoteId = arrival.loteId;
-        }
-
-        const res = await window.asignarStockDesdeRecepcion(safeCode, currentAuditWarehouse, targetLoteId, cantidadAMover);
-
-        if (!res || res.committed !== true || res.moved !== cantidadAMover) {
-          throw new Error('No se pudo completar el movimiento desde Recepción. El inventario cambió mientras realizabas la auditoría. Vuelve a intentar.');
-        }
-
-        const finalExpected = stockActualBodega + res.moved;
-        if (Math.abs(item.quantity - finalExpected) > 0.001) {
-          await modificarStock(safeCode, item.quantity, 'establecer', targetLoteId);
-        }
-      } else {
-        // Ajuste directo (sin recepción)
-        if (!targetLoteId) {
-          const arrival = await guardarProducto({
-            codigoBarras: item.codigoBarras,
-            nombre: item.nombre,
-            marca: item.marca,
-            piezasPorCaja: producto?.piezasPorCaja || 24,
-            ubicacion: currentAuditWarehouse,
-            fechaCaducidad: fechaCad,
-            cajas: item.quantity
-          });
-          targetLoteId = arrival.loteId;
-        } else {
-          await modificarStock(safeCode, item.quantity, 'establecer', targetLoteId);
-        }
-      }
-
-      // 3. Registrar Historial (No crítico)
+      // Registrar Historial
       await firebase.database().ref(`auditorias/${det}`).push({
         producto: item.nombre,
         codigo: item.codigoBarras,
         bodega: currentAuditWarehouse,
-        loteId: targetLoteId,
-        esperado: stockActualBodega,
+        loteId: meta.destLoteId,
+        esperado: meta.stockDestinoPrevio,
         contado: item.quantity,
-        diferencia: item.quantity - stockActualBodega,
+        reubicado: meta.cajasReubicadas,
+        excedenteNeto: meta.excedenteNuevo,
+        origenesReubicados: meta.bodegasAfectadas,
         fecha: getLocalISOString(),
         usuario,
-        modo: 'rapido_transaccional'
+        modo: 'rapido_reubicacion_v3'
+      });
+
+      recordAuditSessionItem({
+        codigo: safeCode,
+        nombre: item.nombre,
+        marca: item.marca,
+        bodega: currentAuditWarehouse,
+        stockPrevio: meta.stockDestinoPrevio,
+        contado: item.quantity,
+        reubicado: meta.cajasReubicadas,
+        excedenteNeto: meta.excedenteNuevo
       });
 
       successCount++;
@@ -730,15 +662,17 @@ async function saveQuickAudit() {
   }
 
   if (failCount === 0 && successCount > 0) {
-    showToast(`✅ Auditoría Rápida completada: ${successCount} PASS / 0 FAIL`, 'success');
+    showToast(`✅ Auditoría Rápida completada: ${successCount} productos actualizados`, 'success');
     endQuickAudit();
     if (typeof window.cargarInventario === 'function') window.cargarInventario();
+    renderAuditDifferencesPanel();
   } else if (successCount > 0 && failCount > 0) {
-    showToast(`⚠️ Auditoría parcial: ${successCount} PASS / ${failCount} FAIL. No se pudo completar el movimiento desde Recepción para algunos productos.`, 'warning');
+    showToast(`⚠️ Auditoría parcial: ${successCount} guardados / ${failCount} con error`, 'warning');
     endQuickAudit();
     if (typeof window.cargarInventario === 'function') window.cargarInventario();
+    renderAuditDifferencesPanel();
   } else {
-    showToast(`❌ Auditoría fallida: 0 PASS / ${failCount} FAIL. No se pudo completar el movimiento desde Recepción. El inventario cambió mientras realizabas la auditoría. Vuelve a intentar.`, 'error');
+    showToast(`❌ Auditoría fallida: 0 guardados / ${failCount} con error`, 'error');
   }
 }
 
@@ -799,9 +733,144 @@ function limpiarCamposAudit() {
 }
 
 // ============================================================
+// GESTIÓN DE DIFERENCIAS DE SESIÓN DE AUDITORÍA
+// ============================================================
+function recordAuditSessionItem({ codigo, nombre, marca, bodega, stockPrevio, contado, reubicado, excedenteNeto }) {
+  if (!codigo) return;
+  if (!auditSessionDifferences[codigo]) {
+    auditSessionDifferences[codigo] = {
+      codigo,
+      nombre,
+      marca,
+      conteosPorBodega: {},
+      stockSistemaInicial: stockPrevio,
+      totalReubicado: 0,
+      totalExcedenteNeto: 0
+    };
+  }
+
+  const item = auditSessionDifferences[codigo];
+  item.conteosPorBodega[bodega] = contado;
+  item.totalReubicado += (reubicado || 0);
+  item.totalExcedenteNeto += (excedenteNeto || 0);
+
+  // Actualizar contadores visuales en la tarjeta superior
+  const totalAuditadas = Object.values(auditSessionDifferences)
+    .reduce((acc, it) => acc + Object.values(it.conteosPorBodega).reduce((sum, c) => sum + c, 0), 0);
+  const totalProds = Object.keys(auditSessionDifferences).length;
+
+  const totalCountEl = document.getElementById('audit-total-count');
+  if (totalCountEl) totalCountEl.textContent = totalAuditadas;
+  const prodsCountEl = document.getElementById('audit-products-count');
+  if (prodsCountEl) prodsCountEl.textContent = totalProds;
+}
+
+function renderAuditDifferencesPanel() {
+  let panel = document.getElementById('audit-differences-panel');
+  if (!panel) {
+    const auditContainer = document.getElementById('tab-audit')?.querySelector('.card');
+    if (!auditContainer) return;
+    panel = document.createElement('div');
+    panel.id = 'audit-differences-panel';
+    panel.style.marginTop = '24px';
+    const auditHistory = document.getElementById('audit-history');
+    if (auditHistory) {
+      auditContainer.insertBefore(panel, auditHistory);
+    } else {
+      auditContainer.appendChild(panel);
+    }
+  }
+
+  const items = Object.values(auditSessionDifferences);
+  if (items.length === 0) {
+    panel.innerHTML = '';
+    return;
+  }
+
+  // Filtrar ítems con alguna diferencia o reubicación relevante
+  let rowsHtml = '';
+  let discrepanciesCount = 0;
+
+  for (const it of items) {
+    const totalContado = Object.values(it.conteosPorBodega).reduce((a, b) => a + b, 0);
+    const reubicado = it.totalReubicado;
+    const excedente = it.totalExcedenteNeto;
+
+    let badgeClass = 'background:#d1fae5;color:#065f46;';
+    let badgeText = '✅ Cuadra Exacto';
+    let causaSugerida = 'Stock en orden sin faltantes ni excedentes.';
+
+    if (reubicado > 0 && excedente === 0) {
+      badgeClass = 'background:#e0f2fe;color:#0369a1;';
+      badgeText = `🔄 Reubicadas: ${reubicado} cjs`;
+      causaSugerida = 'Cajas concentradas desde otras bodegas físicas (sin duplicar).';
+    } else if (excedente > 0) {
+      discrepanciesCount++;
+      badgeClass = 'background:#fef3c7;color:#92400e;';
+      badgeText = `📈 Sobrante: +${excedente} cjs`;
+      causaSugerida = '📥 ¿Posible llegada de mercancía no registrada en sistema?';
+    }
+
+    const bodegasStr = Object.entries(it.conteosPorBodega)
+      .map(([b, c]) => `${escapeAuditHtml(b)}: <strong>${c}</strong>`)
+      .join(', ');
+
+    rowsHtml += `
+      <div style="padding:12px;border-bottom:1px solid #e5e7eb;display:flex;flex-direction:column;gap:4px;background:var(--card-bg);">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+          <div>
+            <strong style="color:var(--text);font-size:14px;">${escapeAuditHtml(it.nombre)}</strong>
+            <small style="color:var(--muted);display:block;">${escapeAuditHtml(it.codigo)} · ${escapeAuditHtml(it.marca || 'Gamesa')}</small>
+          </div>
+          <span style="font-size:12px;font-weight:700;padding:4px 8px;border-radius:6px;${badgeClass}">
+            ${badgeText}
+          </span>
+        </div>
+        <div style="font-size:12px;color:var(--text);margin-top:2px;">
+          📍 Bodegas auditadas: ${bodegasStr} (Total contado: <strong>${totalContado}</strong> cjs)
+        </div>
+        <div style="font-size:12px;color:var(--muted);font-style:italic;">
+          💡 Diagnóstico: ${causaSugerida}
+        </div>
+      </div>
+    `;
+  }
+
+  panel.innerHTML = `
+    <div style="border:2px solid var(--border);border-radius:10px;overflow:hidden;background:var(--card-bg);">
+      <div style="padding:14px;background:var(--bg);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <strong style="font-size:15px;color:var(--text);display:block;">📋 Resumen de Diferencias de Auditoría</strong>
+          <small style="color:var(--muted);">Auditoría continua: el sistema reubica entre bodegas para no duplicar inventario.</small>
+        </div>
+        <button id="btn-clear-audit-session" style="padding:6px 12px;font-size:12px;background:var(--card-bg);border:1px solid var(--border);border-radius:6px;cursor:pointer;">
+          🧹 Nueva Sesión
+        </button>
+      </div>
+      <div style="max-height:350px;overflow-y:auto;">
+        ${rowsHtml}
+      </div>
+    </div>
+  `;
+
+  document.getElementById('btn-clear-audit-session')?.addEventListener('click', () => {
+    auditSessionDifferences = {};
+    const totalCountEl = document.getElementById('audit-total-count');
+    if (totalCountEl) totalCountEl.textContent = '0';
+    const prodsCountEl = document.getElementById('audit-products-count');
+    if (prodsCountEl) prodsCountEl.textContent = '0';
+    renderAuditDifferencesPanel();
+    showToast('🧹 Sesión de auditoría reiniciada', 'info');
+  });
+}
+
+// ============================================================
 // EXPONER
 // ============================================================
 window.updateQuickAuditItemQuantity = updateQuickAuditItemQuantity;
 window.seleccionarLoteAudit         = window.seleccionarLoteAudit;
+window.renderAuditDifferencesPanel  = renderAuditDifferencesPanel;
+window.recordAuditSessionItem       = recordAuditSessionItem;
 
-console.log('✅ audit.js V3 (Por Bodega) cargado correctamente');
+console.log('✅ audit.js V3 (Por Bodega + Reubicación Inteligente) cargado correctamente');
+
