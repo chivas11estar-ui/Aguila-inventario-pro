@@ -1426,7 +1426,7 @@ html {
 :root.dark .search-scan-btn,
 :root.dark .primary .material-icons-round,
 :root.dark .search-scan-btn .material-icons-round {
-    color: #11121a !important;
+    color: #ffffff !important;
 }
 
 :root.dark .aguila-status-badge.ok {
@@ -1711,7 +1711,7 @@ html {
 :root.dark .search-scan-btn,
 :root.dark .nav-btn.active {
     background: linear-gradient(135deg, #22d3ee 0%, #3b82f6 52%, #8b5cf6 100%) !important;
-    color: #020617 !important;
+    color: #ffffff !important;
     box-shadow: 0 12px 26px rgba(56, 189, 248, 0.35) !important;
 }
 
@@ -1748,16 +1748,14 @@ html {
    DARK BUTTONS MATCH LIGHT MODE - Aguila Pro
    ============================================================ */
 :root.dark {
-    --primary: #0021e4;
-    --primary-dark: #0019b3;
-    --primary-container: #2e44ff;
+    --btn-primary-bg: #0021e4;
+    --btn-primary-dark: #0019b3;
     --on-primary: #ffffff;
 }
 
 :root.dark .primary,
 :root.dark button.primary,
 :root.dark .search-scan-btn,
-:root.dark .nav-btn.active,
 :root.dark #refill-form button[type="submit"],
 :root.dark #audit-form button[type="submit"],
 :root.dark #finish-audit-btn,
@@ -1772,7 +1770,6 @@ html {
 :root.dark .primary:hover,
 :root.dark button.primary:hover,
 :root.dark .search-scan-btn:hover,
-:root.dark .nav-btn.active:hover,
 :root.dark #refill-form button[type="submit"]:hover,
 :root.dark #audit-form button[type="submit"]:hover,
 :root.dark #finish-audit-btn:hover,
@@ -1783,9 +1780,7 @@ html {
 }
 
 :root.dark .primary .material-icons-round,
-:root.dark .search-scan-btn .material-icons-round,
-:root.dark .nav-btn.active .material-icons-round,
-:root.dark .nav-btn.active span {
+:root.dark .search-scan-btn .material-icons-round {
     color: #ffffff !important;
 }
 
@@ -2221,7 +2216,7 @@ html {
 }
 
 /* ============================================================
-   ULTRA-HIGH CONTRAST DARK MODE (FIX VISIBILITY)
+   ULTRA-HIGH CONTRAST DARK MODE (FIX VISIBILITY & WCAG AAA)
    ============================================================ */
 :root.dark .form-group label,
 :root.dark label,
@@ -2263,6 +2258,23 @@ html {
     border-color: var(--border) !important;
 }
 
+:root.dark .bodega-details summary {
+    color: #38bdf8 !important;
+}
+
+:root.dark .bodega-details summary:hover {
+    background: rgba(56, 189, 248, 0.15) !important;
+    color: #7dd3fc !important;
+}
+
+:root.dark .bodega-list li {
+    border-left-color: #38bdf8 !important;
+}
+
+:root.dark .bodega-list li:hover {
+    border-left-color: #7dd3fc !important;
+}
+
 /* Fix visibility in inline-styled elements from inventory-ui.js */
 :root.dark [style*="background:#f8fafc"],
 :root.dark [style*="background: #f8fafc"],
@@ -2275,7 +2287,381 @@ html {
 :root.dark [style*="color: #1e293b"],
 :root.dark [style*="color:#475569"],
 :root.dark [style*="color: #475569"],
+:root.dark [style*="color:#1f2937"],
+:root.dark [style*="color: #1f2937"],
+:root.dark [style*="color:#374151"],
+:root.dark [style*="color: #374151"],
+:root.dark [style*="color:#0f172a"],
+:root.dark [style*="color: #0f172a"],
+:root.dark [style*="color:#1a1b25"],
+:root.dark [style*="color: #1a1b25"],
+:root.dark [style*="color:#334155"],
+:root.dark [style*="color: #334155"],
+:root.dark [style*="color:#111827"],
+:root.dark [style*="color: #111827"],
 :root.dark [style*="color:#111"],
-:root.dark [style*="color: #111"] {
+:root.dark [style*="color: #111"],
+:root.dark [style*="color:#000"],
+:root.dark [style*="color: #000"],
+:root.dark [style*="color:#000000"],
+:root.dark [style*="color: #000000"],
+:root.dark [style*="color:black"],
+:root.dark [style*="color: black"] {
     color: var(--text) !important;
 }
+
+/* ============================================================
+   WCAG AAA FIX: CONTRASTE PARA TEXTOS AZULES EN MODO OSCURO
+   Convierte textos azules oscuros (#0021e4, #1d4ed8, #2563eb,
+   #0369a1, etc.) a azul cielo brillante legible (#38bdf8 / #7dd3fc)
+   ============================================================ */
+:root.dark [style*="color:var(--primary)"],
+:root.dark [style*="color: var(--primary)"],
+:root.dark [style*="color:#0021e4" i],
+:root.dark [style*="color: #0021e4" i],
+:root.dark [style*="color:#0019b3" i],
+:root.dark [style*="color: #0019b3" i],
+:root.dark [style*="color:#1d4ed8" i],
+:root.dark [style*="color: #1d4ed8" i],
+:root.dark [style*="color:#1e40af" i],
+:root.dark [style*="color: #1e40af" i],
+:root.dark [style*="color:#1e3a8a" i],
+:root.dark [style*="color: #1e3a8a" i],
+:root.dark [style*="color:#2563eb" i],
+:root.dark [style*="color: #2563eb" i],
+:root.dark [style*="color:#0369a1" i],
+:root.dark [style*="color: #0369a1" i],
+:root.dark [style*="color:#0c4a6e" i],
+:root.dark [style*="color: #0c4a6e" i],
+:root.dark [style*="color:#0284c7" i],
+:root.dark [style*="color: #0284c7" i],
+:root.dark [style*="color:#004aad" i],
+:root.dark [style*="color: #004aad" i],
+:root.dark [style*="color:#075985" i],
+:root.dark [style*="color: #075985" i],
+:root.dark [style*="color:#0056b3" i],
+:root.dark [style*="color: #0056b3" i],
+:root.dark [style*="color:#2e44ff" i],
+:root.dark [style*="color: #2e44ff" i],
+:root.dark [style*="color:#2a40fc" i],
+:root.dark [style*="color: #2a40fc" i],
+:root.dark [style*="color:#172554" i],
+:root.dark [style*="color: #172554" i],
+:root.dark [style*="color:#1e1b4b" i],
+:root.dark [style*="color: #1e1b4b" i],
+:root.dark [style*="color:#082f49" i],
+:root.dark [style*="color: #082f49" i],
+:root.dark [style*="color:blue" i],
+:root.dark [style*="color: blue" i],
+:root.dark [style*="color:navy" i],
+:root.dark [style*="color: navy" i],
+:root.dark [style*="color:darkblue" i],
+:root.dark [style*="color: darkblue" i],
+:root.dark [style*="color:rgb(0, 33, 228)"],
+:root.dark [style*="color:rgb(0,33,228)"],
+:root.dark [style*="color:rgb(0, 74, 173)"],
+:root.dark [style*="color:rgb(0,74,173)"],
+:root.dark [style*="color:rgb(29, 78, 216)"],
+:root.dark [style*="color:rgb(29,78,216)"],
+:root.dark [style*="color:rgb(30, 64, 175)"],
+:root.dark [style*="color:rgb(30,64,175)"],
+:root.dark [style*="color:rgb(30, 58, 138)"],
+:root.dark [style*="color:rgb(30,58,138)"],
+:root.dark [style*="color:rgb(37, 99, 235)"],
+:root.dark [style*="color:rgb(37,99,235)"],
+:root.dark [style*="color:rgb(3, 105, 161)"],
+:root.dark [style*="color:rgb(3,105,161)"] {
+    color: #38bdf8 !important;
+}
+
+/* Enlaces con color primario o secundario en modo oscuro */
+:root.dark a[style*="color: var(--primary)"],
+:root.dark a[style*="color:var(--primary)"],
+:root.dark a[style*="color: #0021e4" i],
+:root.dark a[style*="color:#0021e4" i],
+:root.dark a[style*="color: #1d4ed8" i],
+:root.dark a[style*="color:#1d4ed8" i],
+:root.dark a[style*="color: #2563eb" i],
+:root.dark a[style*="color:#2563eb" i] {
+    color: #38bdf8 !important;
+}
+:root.dark a[style*="color: var(--primary)"]:hover,
+:root.dark a[style*="color:var(--primary)"]:hover,
+:root.dark a[style*="color: #0021e4" i]:hover,
+:root.dark a[style*="color:#0021e4" i]:hover {
+    color: #7dd3fc !important;
+}
+:root.dark a[style*="color: var(--secondary)"],
+:root.dark a[style*="color:var(--secondary)"] {
+    color: #c084fc !important;
+}
+:root.dark a[style*="color: var(--secondary)"]:hover,
+:root.dark a[style*="color:var(--secondary)"]:hover {
+    color: #ddd6fe !important;
+}
+
+/* Badges / contenedores con fondo azul claro en modo oscuro */
+:root.dark .audit-warehouse-display,
+:root.dark .audit-warehouse-other-notice,
+:root.dark .audit-multi-dates-box,
+:root.dark [style*="background:#e0f2fe" i],
+:root.dark [style*="background: #e0f2fe" i],
+:root.dark [style*="background:#f0f9ff" i],
+:root.dark [style*="background: #f0f9ff" i],
+:root.dark [style*="background:#eef2ff" i],
+:root.dark [style*="background: #eef2ff" i],
+:root.dark [style*="background:#eff6ff" i],
+:root.dark [style*="background: #eff6ff" i] {
+    background: rgba(56, 189, 248, 0.16) !important;
+    border-color: rgba(56, 189, 248, 0.35) !important;
+}
+
+:root.dark .audit-warehouse-display strong,
+:root.dark .audit-multi-dates-box strong {
+    color: #ffffff !important;
+}
+
+/* Badges que usan background: var(--primary) con texto blanco */
+:root.dark [style*="background:var(--primary)"]:not(button):not(.primary):not(#scanner-modal *),
+:root.dark [style*="background: var(--primary)"]:not(button):not(.primary):not(#scanner-modal *) {
+    background: rgba(56, 189, 248, 0.20) !important;
+    color: #38bdf8 !important;
+    border: 1px solid rgba(56, 189, 248, 0.40) !important;
+}
+
+/* Botones de acción y modales */
+:root.dark #lote-mover-ok,
+:root.dark .scanner-close-btn,
+:root.dark #scanner-modal div[style*="background:var(--primary)"],
+:root.dark #scanner-modal div[style*="background: var(--primary)"] {
+    background: #0021e4 !important;
+    color: #ffffff !important;
+}
+
+:root.dark #lote-mover-cancel,
+:root.dark #close-product-modal-btn {
+    background: var(--surface-container) !important;
+    color: var(--text) !important;
+    border: 1px solid var(--border) !important;
+}
+
+/* Botones de íconos en header */
+:root.dark .btn-icon {
+    background: rgba(56, 189, 248, 0.15) !important;
+    color: #38bdf8 !important;
+}
+:root.dark .btn-icon:hover {
+    background: rgba(56, 189, 248, 0.28) !important;
+    color: #7dd3fc !important;
+}
+
+/* Quick Audit y Frases listas en modo oscuro */
+:root.dark #quick-audit-list > div {
+    background: var(--surface-dim) !important;
+    border-bottom-color: var(--border) !important;
+    color: var(--text) !important;
+}
+:root.dark #quick-audit-list strong {
+    color: var(--text) !important;
+}
+:root.dark #quick-audit-list small {
+    color: var(--muted) !important;
+}
+:root.dark #phrases-list span,
+:root.dark #custom-phrases-list span {
+    color: var(--text) !important;
+}
+
+/* Clases de utilidad primarias y Tailwind en modo oscuro */
+.text-primary {
+    color: var(--primary);
+}
+:root.dark .text-primary {
+    color: #38bdf8 !important;
+}
+
+/* Utilidades Tailwind de texto azul en modo oscuro (WCAG AAA) */
+:root.dark .text-blue-950,
+:root.dark .text-blue-900,
+:root.dark .text-blue-800,
+:root.dark .text-blue-700,
+:root.dark .text-blue-600,
+:root.dark .dark\:text-blue-300,
+:root.dark .dark\:text-blue-400 {
+    color: #93c5fd !important;
+}
+
+:root.dark .text-sky-950,
+:root.dark .text-sky-900,
+:root.dark .text-sky-800,
+:root.dark .text-sky-700,
+:root.dark .text-sky-600,
+:root.dark .dark\:text-sky-300,
+:root.dark .dark\:text-sky-400 {
+    color: #7dd3fc !important;
+}
+
+:root.dark .text-indigo-950,
+:root.dark .text-indigo-900,
+:root.dark .text-indigo-800,
+:root.dark .text-indigo-700,
+:root.dark .text-indigo-600,
+:root.dark .dark\:text-indigo-300,
+:root.dark .dark\:text-indigo-400 {
+    color: #c7d2fe !important;
+}
+
+:root.dark .text-cyan-950,
+:root.dark .text-cyan-900,
+:root.dark .text-cyan-800,
+:root.dark .text-cyan-700,
+:root.dark .text-cyan-600,
+:root.dark .dark\:text-cyan-300,
+:root.dark .dark\:text-cyan-400 {
+    color: #67e8f9 !important;
+}
+
+:root.dark .text-slate-900,
+:root.dark .text-slate-800,
+:root.dark .text-slate-700,
+:root.dark .text-gray-900,
+:root.dark .text-gray-800,
+:root.dark .text-gray-700 {
+    color: var(--text) !important;
+}
+
+.bg-primary\/10 {
+    background-color: rgba(0, 33, 228, 0.10);
+}
+:root.dark .bg-primary\/10,
+:root.dark .dark\:bg-primary\/20 {
+    background-color: rgba(56, 189, 248, 0.20) !important;
+    color: #38bdf8 !important;
+}
+
+/* Stepper numérico en modo oscuro */
+:root.dark .aguila-stepper {
+    background: var(--surface-dim) !important;
+    border-color: var(--border) !important;
+}
+:root.dark .aguila-stepper-btn {
+    background: rgba(56, 189, 248, 0.15) !important;
+    color: #38bdf8 !important;
+    border: 1px solid rgba(56, 189, 248, 0.3) !important;
+}
+:root.dark .aguila-stepper-btn:active {
+    background: #0284c7 !important;
+    color: #ffffff !important;
+}
+
+/* Métricas en Analytics */
+:root.dark .daily-metric {
+    background-color: rgba(56, 189, 248, 0.15) !important;
+    color: #38bdf8 !important;
+}
+
+/* Clima y hora chips */
+:root.dark .weather-time-chip {
+    color: #38bdf8 !important;
+    background: rgba(15, 23, 42, 0.85) !important;
+    border-color: rgba(56, 189, 248, 0.35) !important;
+}
+
+:root.dark .weather-card .text-5xl {
+    color: #38bdf8 !important;
+}
+
+/* Badge Frase Motivacional */
+.motivational-phrase-badge {
+    transition: all 0.3s ease;
+}
+:root.dark .motivational-phrase-badge {
+    background: rgba(15, 23, 42, 0.90) !important;
+    border-color: rgba(56, 189, 248, 0.45) !important;
+    color: #f8fafc !important;
+    box-shadow: 0 4px 16px rgba(2, 132, 199, 0.25) !important;
+}
+:root:not(.dark) .motivational-phrase-badge {
+    background: #ffffff !important;
+    border-color: #cbd5e1 !important;
+    color: #0f172a !important;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06) !important;
+}
+
+/* Métricas DÍA / SEM / MES en Tarjeta de Producto */
+:root.dark .aguila-product-card [style*="color:var(--primary)"],
+:root.dark .aguila-product-card [style*="color: var(--primary)"] {
+    color: #38bdf8 !important;
+}
+:root.dark .aguila-product-card [style*="color:var(--secondary)"],
+:root.dark .aguila-product-card [style*="color: var(--secondary)"] {
+    color: #c084fc !important;
+}
+:root.dark .aguila-product-card [style*="color:var(--muted)"],
+:root.dark .aguila-product-card [style*="color: var(--muted)"] {
+    color: #cbd5e1 !important;
+}
+
+/* Lote Card & Bodega */
+:root.dark .aguila-lote-card {
+    background: #111a2e !important;
+    border-color: #2d3e5e !important;
+}
+:root.dark .aguila-lote-card strong,
+:root.dark .aguila-lote-card span {
+    color: #ffffff !important;
+}
+:root.dark .aguila-lote-card [style*="color: var(--primary)"],
+:root.dark .aguila-lote-card [style*="color:var(--primary)"] {
+    color: #38bdf8 !important;
+}
+:root.dark .aguila-lote-card [style*="color: var(--muted)"],
+:root.dark .aguila-lote-card [style*="color:var(--muted)"] {
+    color: #cbd5e1 !important;
+}
+
+/* Auditoría: Botones de Lote y Notificaciones */
+:root.dark .audit-lote-btn {
+    background: rgba(15, 23, 42, 0.70) !important;
+    border-color: rgba(56, 189, 248, 0.40) !important;
+}
+:root.dark .audit-lote-btn div:first-child {
+    color: #38bdf8 !important;
+}
+:root.dark .audit-lote-btn div:last-child {
+    color: #93c5fd !important;
+}
+
+/* Bottom Nav en Modo Oscuro y Claro */
+:root.dark .bottom-nav {
+    background: #090d16 !important;
+    border-top: 1.5px solid #1e293b !important;
+}
+:root.dark .nav-btn {
+    color: #94a3b8 !important;
+}
+:root.dark .nav-btn:hover {
+    color: #38bdf8 !important;
+}
+:root.dark .nav-btn.active {
+    background: #0284c7 !important;
+    color: #ffffff !important;
+    box-shadow: 0 4px 14px rgba(2, 132, 199, 0.40) !important;
+}
+:root.dark .nav-btn.active span,
+:root.dark .nav-btn.active .material-icons-round {
+    color: #ffffff !important;
+}
+:root:not(.dark) .nav-btn {
+    color: #334155 !important;
+    font-weight: 700 !important;
+}
+:root:not(.dark) .nav-btn.active {
+    background: #1d4ed8 !important;
+    color: #ffffff !important;
+}
+:root:not(.dark) .nav-btn.active span,
+:root:not(.dark) .nav-btn.active .material-icons-round {
+    color: #ffffff !important;
+}
+

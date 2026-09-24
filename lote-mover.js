@@ -88,10 +88,10 @@
     }
     const destinosActivos = [...bodegasEstandar, ...destinosOcasionales];
 
-    modal.innerHTML =
+      modal.innerHTML =
       '<div style="background:#fff;border-radius:12px;max-width:420px;width:100%;' +
       'padding:24px;box-shadow:0 10px 40px rgba(0,0,0,0.3);color:#111;">' +
-      '<h3 style="margin:0 0 8px 0;color:#004aad;font-size:18px;">🔀 Mover lote</h3>' +
+      '<h3 style="margin:0 0 8px 0;color:var(--primary);font-size:18px;">🔀 Mover lote</h3>' +
       '<div style="font-size:13px;color:#374151;margin-bottom:16px;">' +
       '<b>' + window.escapeHtml(producto.nombre || producto.codigoBarras) + '</b><br>' +
       'Origen: <b>' + window.escapeHtml(loteOrigen.bodega) + '</b> · Stock: ' + window.escapeHtml(loteOrigen.stock) + ' caja(s)' +
@@ -119,7 +119,7 @@
       '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
       '<button id="lote-mover-cancel" style="padding:10px 16px;background:#f3f4f6;color:#374151;' +
       'border:1px solid #d1d5db;border-radius:8px;cursor:pointer;font-weight:600;">Cancelar</button>' +
-      '<button id="lote-mover-ok" style="padding:10px 16px;background:#004aad;color:#fff;' +
+      '<button id="lote-mover-ok" style="padding:10px 16px;background:var(--primary);color:#fff;' +
       'border:none;border-radius:8px;cursor:pointer;font-weight:700;">Mover</button>' +
       '</div></div>';
 

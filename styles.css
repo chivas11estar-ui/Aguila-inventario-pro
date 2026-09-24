@@ -327,7 +327,7 @@ body::before {
 }
 
 :root.dark .nav-btn.active {
-  color: #11121a !important;
+  color: #ffffff !important;
 }
 
 .card,

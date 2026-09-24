@@ -126,6 +126,7 @@ function saveBodega() {
   }
 
   currentAuditWarehouse = val;
+  display.className = 'audit-warehouse-display';
   display.innerHTML = `📍 Auditando: <strong>${escapeAuditHtml(currentAuditWarehouse)}</strong>`;
   display.style.cssText = `
     background:#e0f2fe; color:#0369a1;
@@ -254,7 +255,7 @@ async function buscarProductoAudit() {
       info.style.display = 'block';
       let extraHtml = '';
       if (stockOtrasBodegas > 0) {
-        extraHtml = `<div style="margin-top:6px;font-size:12px;color:#0369a1;background:#e0f2fe;padding:6px 8px;border-radius:6px;">
+        extraHtml = `<div class="audit-warehouse-other-notice" style="margin-top:6px;font-size:12px;color:#0369a1;background:#e0f2fe;padding:6px 8px;border-radius:6px;">
           📍 Registrado en otras bodegas (${stockOtrasBodegas} cjs total): ${resumenOtras}.<br>
           <em>Si las moviste aquí, solo cuenta y el sistema las reubicará sin duplicar.</em>
         </div>`;
@@ -314,7 +315,7 @@ function renderAuditLoteSelector(lotes) {
   const info = document.getElementById('audit-stock-info');
   info.style.display = 'block';
   info.innerHTML = `
-    <div style="padding:12px;background:#e0f2fe;border-left:4px solid #0284c7;border-radius:8px;">
+    <div class="audit-multi-dates-box" style="padding:12px;background:#e0f2fe;border-left:4px solid #0284c7;border-radius:8px;">
       <strong style="color:#0c4a6e;">📦 Hay ${escapeAuditHtml(lotes.length)} fechas en "${escapeAuditHtml(currentAuditWarehouse)}":</strong>
       <div style="margin-top:10px;display:flex;flex-direction:column;gap:6px;">
         ${lotes.map(l => `

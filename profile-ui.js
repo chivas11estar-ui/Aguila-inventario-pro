@@ -224,7 +224,7 @@ function renderWeatherCard(weather) {
       </div>
       <div class="grid grid-cols-2 gap-4 mt-6">
         <div class="flex items-center gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/30">
-          <div class="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center text-blue-500">
+          <div class="w-10 h-10 rounded-xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center text-blue-500 dark:text-blue-400">
             <span class="material-icons-round text-xl">opacity</span>
           </div>
           <div>
