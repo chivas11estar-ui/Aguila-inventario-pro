@@ -66,14 +66,22 @@ function renderProfileUI() {
 // RENDERIZAR SECCIÓN SUPERIOR DEL PERFIL
 // ============================================================
 function renderProfileHeader(userData, preferences) {
-  const defaultAvatar = `<span class="material-icons-round text-6xl">person</span>`;
-  const userAvatar = preferences.avatar ? `<span class="text-6xl">${window.escapeHtml(preferences.avatar)}</span>` : defaultAvatar;
+  const avatarVal = preferences.avatar || 'avatar-aguila.png';
+  let userAvatar;
+
+  if (avatarVal.endsWith('.png') || avatarVal.endsWith('.jpg') || avatarVal.endsWith('.webp') || avatarVal.startsWith('data:image')) {
+    userAvatar = `<img src="${window.escapeHtml(avatarVal)}" alt="Avatar Águila" class="w-full h-full object-cover rounded-full shadow-inner" onerror="this.onerror=null; this.parentElement.innerHTML='<span class=\\'material-icons-round text-6xl\\'>person</span>';"/>`;
+  } else if (avatarVal) {
+    userAvatar = `<span class="text-6xl">${window.escapeHtml(avatarVal)}</span>`;
+  } else {
+    userAvatar = `<img src="avatar-aguila.png" alt="Avatar Águila" class="w-full h-full object-cover rounded-full shadow-inner"/>`;
+  }
 
   return `
     <section class="profile-gradient rounded-3xl p-8 text-center text-white ios-shadow relative overflow-hidden">
       <div class="absolute top-0 right-0 w-32 h-32 bg-white/5 rounded-full -mr-16 -mt-16"></div>
       <div class="relative z-10">
-        <div class="w-24 h-24 bg-white/20 backdrop-blur-sm rounded-full mx-auto mb-4 flex items-center justify-center border-2 border-white/30">
+        <div class="w-24 h-24 bg-white/20 backdrop-blur-sm rounded-full mx-auto mb-4 flex items-center justify-center border-2 border-white/30 overflow-hidden shadow-lg p-0.5">
           ${userAvatar}
         </div>
         <h2 class="text-2xl font-bold mb-1">${window.escapeHtml(userData.nombrePromotor || 'Promotor')}</h2>

@@ -12,7 +12,7 @@ window.PROFILE_STATE = {
         userData: null,
         preferences: {
                     fraseMotivacional: '¡Hoy será un gran día! 🦅',
-                    avatar: '👤',
+                    avatar: 'avatar-aguila.png',
                     mostrarClima: true,
                     mostrarEstadisticas: true,
                     darkMode: null // null = no cargado aún, se determina por localStorage
@@ -59,7 +59,7 @@ function applyTheme(forceMode = null) {
         window.PROFILE_STATE = window.PROFILE_STATE || {};
         window.PROFILE_STATE.preferences = window.PROFILE_STATE.preferences || {
                 fraseMotivacional: '¡Hoy será un gran día! 🦅',
-                avatar: '👤',
+                avatar: 'avatar-aguila.png',
                 mostrarClima: true,
                 mostrarEstadisticas: true,
                 darkMode: null
