@@ -61,6 +61,20 @@ beforeEach(async () => {
     });
     
     await set(ref(db, `catalogoProductos/${BARCODE}`), { nombre: "Pepsi 600ml", marca: "Pepsi" });
+
+    await set(ref(db, `movimientos/${STORE}/movPendiente`), {
+      tipo: "operacion_pendiente",
+      productoCodigo: BARCODE,
+      piezasMovidas: 24,
+      fecha: 1700000000000,
+    });
+    await set(ref(db, `movimientos/${STORE}/movCerrado`), {
+      tipo: "salida",
+      productoCodigo: BARCODE,
+      piezasMovidas: 24,
+      fecha: 1700000000000,
+    });
+    await set(ref(db, `auditorias/${STORE}/aud1`), { productoCodigo: BARCODE, fecha: 1700000000000 });
   });
 });
 
@@ -135,5 +149,87 @@ describe("Catálogo global", () => {
 
   it("usuario ADMIN (con UID específico) SÍ edita productos", async () => {
     await assertSucceeds(update(ref(admin(), `catalogoProductos/${BARCODE}`), { nombre: "Pepsi 600 ml Editado" }));
+  });
+});
+
+describe("Movimientos (append-only con cierre de pendientes)", () => {
+  it("crea un movimiento pendiente", async () => {
+    await assertSucceeds(
+      push(ref(multi(), `movimientos/${STORE}`), {
+        tipo: "operacion_pendiente",
+        productoCodigo: BARCODE,
+        piezasMovidas: 12,
+        fecha: serverTimestamp(),
+      })
+    );
+  });
+  it("cierra un pendiente a 'salida'", async () => {
+    await assertSucceeds(update(ref(multi(), `movimientos/${STORE}/movPendiente`), { tipo: "salida" }));
+  });
+  it("cancela un pendiente con update (tipo 'cancelado')", async () => {
+    await assertSucceeds(update(ref(multi(), `movimientos/${STORE}/movPendiente`), { tipo: "cancelado" }));
+  });
+  it("marca un pendiente como 'fallido'", async () => {
+    await assertSucceeds(update(ref(multi(), `movimientos/${STORE}/movPendiente`), { tipo: "fallido" }));
+  });
+  it("NO borra un pendiente con remove()", async () => {
+    await assertFails(remove(ref(multi(), `movimientos/${STORE}/movPendiente`)));
+  });
+  it("NO deja un pendiente como pendiente (sin cambiar tipo)", async () => {
+    await assertFails(update(ref(multi(), `movimientos/${STORE}/movPendiente`), { requiereReconciliacion: true }));
+  });
+  it("NO edita un movimiento ya cerrado", async () => {
+    await assertFails(update(ref(multi(), `movimientos/${STORE}/movCerrado`), { piezasMovidas: 1 }));
+    await assertFails(update(ref(multi(), `movimientos/${STORE}/movCerrado`), { tipo: "entrada" }));
+  });
+  it("NO borra un movimiento cerrado", async () => {
+    await assertFails(remove(ref(multi(), `movimientos/${STORE}/movCerrado`)));
+  });
+  it("NO borra todo el historial de la tienda", async () => {
+    await assertFails(remove(ref(multi(), `movimientos/${STORE}`)));
+  });
+});
+
+describe("Auditorías (solo agregar)", () => {
+  it("crea una auditoría", async () => {
+    await assertSucceeds(push(ref(multi(), `auditorias/${STORE}`), { productoCodigo: BARCODE, fecha: serverTimestamp() }));
+  });
+  it("NO edita ni borra una auditoría existente", async () => {
+    await assertFails(update(ref(multi(), `auditorias/${STORE}/aud1`), { productoCodigo: "x" }));
+    await assertFails(remove(ref(multi(), `auditorias/${STORE}/aud1`)));
+  });
+});
+
+describe("Lotes y fechas de caducidad", () => {
+  const lote = (fechaCaducidad) => ({
+    nombre: "Pepsi 600ml",
+    marca: "Pepsi",
+    codigoBarras: BARCODE,
+    piezasPorCaja: 12,
+    stockTotal: 5,
+    fechaActualizacion: serverTimestamp(),
+    lotes: {
+      l1: { bodega: "Principal", fechaCaducidad, stock: 5, actualizado: serverTimestamp() },
+    },
+  });
+  const guardar = (f) => set(ref(multi(), `productos/${STORE}/${BARCODE}`), lote(f));
+
+  it("acepta YYYY-MM-DD", async () => {
+    await assertSucceeds(guardar("2026-12-15"));
+  });
+  it("acepta fecha vacía", async () => {
+    await assertSucceeds(guardar(""));
+  });
+  it("rechaza DD/MM/YYYY", async () => {
+    await assertFails(guardar("15/12/2026"));
+  });
+  it("rechaza mes/día imposibles", async () => {
+    await assertFails(guardar("2026-99-99"));
+    await assertFails(guardar("2026-13-01"));
+  });
+  it("rechaza stock negativo", async () => {
+    const p = lote("2026-12-15");
+    p.lotes.l1.stock = -1;
+    await assertFails(set(ref(multi(), `productos/${STORE}/${BARCODE}`), p));
   });
 });

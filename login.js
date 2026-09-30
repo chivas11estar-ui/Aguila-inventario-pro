@@ -198,6 +198,16 @@ async function loginWithDeterminante(email, password, determinante) {
 
     const profileDeterminantes = getProfileDeterminantes(profile);
     if (!profileDeterminantes.includes(normalizedDeterminante)) {
+      if (!/^\d+$/.test(normalizedDeterminante)) {
+        await auth.signOut();
+        clearSession();
+        return { success: false, error: 'El código de una tienda nueva debe contener solo números.' };
+      }
+      if (!confirm(`¿Confirmas que deseas agregar e ingresar a la tienda ${normalizedDeterminante}?`)) {
+        await auth.signOut();
+        clearSession();
+        return { success: false, error: 'Ingreso cancelado.' };
+      }
       console.log(`ℹ️ Agregando nueva tienda ${normalizedDeterminante} al perfil...`);
       await database.ref(`usuarios/${authUser.uid}/determinantes/${normalizedDeterminante}`).set(true);
       profileDeterminantes.push(normalizedDeterminante);

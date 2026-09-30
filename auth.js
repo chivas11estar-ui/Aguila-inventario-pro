@@ -224,13 +224,15 @@ async function handleRegister() {
     return;
   }
 
+  let userCreated = null;
   try {
     await requireQaRuntimeReady();
     if (window.QA_RUNTIME?.enabled) throw new Error('QA_WRITE_BLOCKED');
     console.log('📝 Registrando usuario:', email);
     const userCredential = await firebase.auth().createUserWithEmailAndPassword(email, password);
+    userCreated = userCredential.user;
 
-    await firebase.database().ref('usuarios/' + userCredential.user.uid).set({
+    await firebase.database().ref('usuarios/' + userCreated.uid).set({
       email: email,
       nombrePromotor: promoterName,
       codigoInvitacion: inviteCode,
@@ -246,8 +248,13 @@ async function handleRegister() {
     }, 1500);
 
   } catch (error) {
-    console.error('❌ Error registro:', error.code);
-    showToast(getErrorMessage(error.code), 'error');
+    console.error('❌ Error registro:', error.message || error.code);
+    if (userCreated && error.message && error.message.includes('PERMISSION_DENIED')) {
+      await userCreated.delete().catch(() => {});
+      showToast('❌ Código de acceso inválido', 'error');
+    } else {
+      showToast(getErrorMessage(error.code) || 'Error al registrar usuario', 'error');
+    }
   }
 }
 
