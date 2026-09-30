@@ -574,7 +574,7 @@ async function guardarProducto(formData) {
       console.warn('⚠️ [CORE] No se pudo sincronizar en catálogo global:', catErr.message);
       if (catErr.message && /PERMISSION_DENIED/i.test(catErr.message)) {
         if (typeof showToast === 'function') {
-          showToast('ℹ️ Corrección de catálogo guardada solo en tu tienda. Un admin la aplicará globalmente.', 'info');
+          showToast('ℹ️ Corrección de catálogo guardada solo en tu tienda.', 'info');
         }
       }
     }

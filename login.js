@@ -185,10 +185,16 @@ async function loginWithDeterminante(email, password, determinante) {
       return { success: false, error: 'No se pudo validar la cuenta. Intenta de nuevo.' };
     }
 
+    const idTokenResult = await authUser.getIdTokenResult(true);
+    const tokenStore = idTokenResult?.claims?.store ? normalizeDeterminante(idTokenResult.claims.store) : null;
+
     const profileRef = database.ref(`usuarios/${authUser.uid}`);
     const snapshot = await profileRef.once('value');
     const profile = snapshot.val();
     const profileDeterminantes = getProfileDeterminantes(profile);
+    if (tokenStore && !profileDeterminantes.includes(tokenStore)) {
+      profileDeterminantes.push(tokenStore);
+    }
     const profileDeterminante = profileDeterminantes[0] || '';
 
     if (!profile) {
@@ -198,13 +204,18 @@ async function loginWithDeterminante(email, password, determinante) {
       return { success: false, error: 'Perfil de base de datos no encontrado. Registrate de nuevo.' };
     }
 
-    // Si el determinante no coincide, lo informamos pero permitimos un margen de error si es admin
-    if (!profileDeterminantes.includes(normalizedDeterminante)) {
-       console.warn('⚠️ Determinante ingresado no coincide con el perfil:', { ingresado: normalizedDeterminante, perfil: profileDeterminantes });
-       // Si quieres ser estricto, deja el error. Si quieres entrar para arreglar, comentamos el logout temporalmente.
+    if (!tokenStore && profileDeterminantes.length === 0) {
+      console.warn('⚠️ Usuario sin tienda asignada:', authUser.uid);
+      await auth.signOut();
+      clearSession();
+      return { success: false, error: 'Tu cuenta está en espera. Un administrador debe asignarte tu tienda.' };
+    }
+
+    if (!profileDeterminantes.includes(normalizedDeterminante) || (tokenStore && tokenStore !== normalizedDeterminante)) {
+       console.warn('⚠️ Determinante ingresado no coincide con el perfil o claim:', { ingresado: normalizedDeterminante, perfil: profileDeterminantes, tokenStore });
        await auth.signOut();
        clearSession();
-       return { success: false, error: 'El determinante no coincide con tu cuenta registrada.' };
+       return { success: false, error: 'El determinante no coincide con tu tienda asignada por el administrador.' };
     }
 
     const user = buildSafeUser(authUser, profile, normalizedDeterminante);
