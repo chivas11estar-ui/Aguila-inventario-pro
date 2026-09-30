@@ -1,6 +1,6 @@
 // ============================================================
 // Águila Inventario Pro - Módulo: inventory.js
-// Fase 2 - INICIALIZACIÓN CORREGIDA
+// Fase 2 - INICIALIZACIÓN CORREGIDA Y OPTIMIZADA (A4)
 // Copyright © 2025 José A. G. Betancourt
 // ============================================================
 
@@ -11,7 +11,7 @@ window.INVENTORY_STATE = {
   searchTerm: '',
   determinante: null,
   isLoading: false,
-        isRenderingInventory: false,
+  isRenderingInventory: false,
   ...(window.INVENTORY_STATE || {})
 };
 
@@ -63,25 +63,21 @@ async function getUserDeterminante() {
 // ============================================================
 // CARGAR INVENTARIO DESDE FIREBASE (V2 - DELEGA A inventory-core.js)
 // ============================================================
-// NOTA V2: Esta función ahora delega a cargarInventario() de
-// inventory-core.js, que lee de productos/{det}/{codigo} (nueva ruta).
-// Se mantiene el nombre loadInventory() porque app.js y otras partes
-// la llaman por ese nombre.
 async function loadInventory() {
   console.log('📦 [V2] loadInventory → delegando a cargarInventario()...');
 
   // REVISIÓN: Check para evitar doble render
-      if (window.INVENTORY_STATE.isRenderingInventory) {
-              console.warn('⚠️ Ya se está renderizando, abortando...');
-              return null;
-      }
-      if (typeof window.cargarInventario === 'function') {
-    window.INVENTORY_STATE.isRenderingInventory = true;
-            return window.cargarInventario();
+  if (window.INVENTORY_STATE.isRenderingInventory) {
+      console.warn('⚠️ Ya se está renderizando, abortando...');
+      return null;
+  }
+  if (typeof window.cargarInventario === 'function') {
+      window.INVENTORY_STATE.isRenderingInventory = true;
+      return window.cargarInventario();
   }
 
   // Fallback: si inventory-core.js aún no cargó, intentar la ruta antigua
-  console.warn('⚠️ cargarInventario() no disponible, usando ruta legacy...');
+  console.warn('⚠️ cargarInventario() no disponible, usando ruta legacy optimizada...');
   window.INVENTORY_STATE.isLoading = true;
 
   const determinante = await getUserDeterminante();
@@ -96,41 +92,42 @@ async function loadInventory() {
 
   const inventoryRef = firebase.database().ref('inventario/' + determinante);
 
-  inventoryRef.on('value', (snapshot) => {
-    try {
-      const productsObject = snapshot.val();
+  // CORRECCIÓN A4: Cambiado de .on('value') a .once('value') para cerrar la conexión 
+  // y evitar fugas de memoria RAM en los celulares de los promotores.
+  try {
+    const snapshot = await inventoryRef.once('value');
+    const productsObject = snapshot.val();
 
-      if (productsObject) {
-        window.INVENTORY_STATE.productos = Object.keys(productsObject).map(key => {
-          const product = productsObject[key];
-          try {
-            if (typeof window.decryptData === 'function') {
-              product.nombre = window.decryptData(product.nombre) || product.nombre;
-              product.marca = window.decryptData(product.marca) || product.marca;
-              product.ubicacion = window.decryptData(product.ubicacion) || product.ubicacion;
-            }
-          } catch (e) {
-            console.warn('⚠️ Producto con formato antiguo o error de llave:', key);
+    if (productsObject) {
+      window.INVENTORY_STATE.productos = Object.keys(productsObject).map(key => {
+        const product = productsObject[key];
+        try {
+          if (typeof window.decryptData === 'function') {
+            product.nombre = window.decryptData(product.nombre) || product.nombre;
+            product.marca = window.decryptData(product.marca) || product.marca;
+            product.ubicacion = window.decryptData(product.ubicacion) || product.ubicacion;
           }
-          return { id: key, ...product };
-        });
-
-        console.log(`✅ Inventario cargado y desencriptado: ${window.INVENTORY_STATE.productos.length} productos`);
-        loadBrandStates();
-        applyFiltersAndRender();
-      } else {
-        window.INVENTORY_STATE.productos = [];
-        console.log('⚠️ Inventario vacío');
-        if (typeof window.renderInventoryUI === 'function') {
-          window.renderInventoryUI([]);
+        } catch (e) {
+          console.warn('⚠️ Producto con formato antiguo o error de llave:', key);
         }
+        return { id: key, ...product };
+      });
+
+      console.log(`✅ Inventario cargado y desencriptado: ${window.INVENTORY_STATE.productos.length} productos`);
+      loadBrandStates();
+      applyFiltersAndRender();
+    } else {
+      window.INVENTORY_STATE.productos = [];
+      console.log('⚠️ Inventario vacío');
+      if (typeof window.renderInventoryUI === 'function') {
+        window.renderInventoryUI([]);
       }
-      window.INVENTORY_STATE.isLoading = false;
-    } catch (error) {
-      console.error('❌ Error procesando inventario:', error);
-      window.INVENTORY_STATE.isLoading = false;
     }
-  });
+  } catch (error) {
+    console.error('❌ Error procesando inventario:', error);
+  } finally {
+    window.INVENTORY_STATE.isLoading = false;
+  }
 }
 
 // ============================================================
@@ -319,7 +316,6 @@ function applyFiltersAndRender() {
         const brandMatch = p.marca && p.marca.toLowerCase().includes(searchTerm);
         const fullBarcodeMatch = p.codigoBarras && p.codigoBarras.toLowerCase().includes(searchTerm);
 
-        // NUEVO: Coincidencia por los últimos 4 dígitos (si el término tiene 4 o más caracteres y es numérico)
         let suffixMatch = false;
         if (searchTerm.length >= 4 && /^\d+$/.test(searchTerm)) {
             suffixMatch = p.codigoBarras && p.codigoBarras.endsWith(searchTerm);
@@ -331,16 +327,12 @@ function applyFiltersAndRender() {
       window.INVENTORY_STATE.productosFiltrados = [...window.INVENTORY_STATE.productos];
     }
 
-    // Una búsqueda debe enseñar el resultado inmediatamente, aunque la marca
-    // estuviera contraída antes de buscar.
     if (searchTerm) {
       window.INVENTORY_STATE.productosFiltrados.forEach(product => {
         window.INVENTORY_STATE.marcasExpandidas[product.marca || 'Otra'] = true;
       });
     }
-  // V2.2: Separar por stock real del producto completo, no por lote.
-  // Si una bodega/caducidad queda en cero pero otro lote del mismo codigo tiene stock,
-  // el producto NO debe mostrarse en Agotados.
+
   const stockTotalsByProduct = buildStockTotalsByProduct(window.INVENTORY_STATE.productos);
 
   const productsWithStock = window.INVENTORY_STATE.productosFiltrados.filter(p => {
@@ -355,9 +347,7 @@ function applyFiltersAndRender() {
     console.log(`📊 Stock: ${productsWithStock.length} | Agotados: ${productsOutOfStock.length}`);
 
     if (typeof window.renderInventoryUI === 'function') {
-      // Renderizar en el contenedor de Stock
       window.renderInventoryUI(productsWithStock, 'inventory-list');
-      // Renderizar en el contenedor de Agotados
       window.renderInventoryUI(productsOutOfStock, 'out-of-stock-list');
     } else {
       console.warn('⚠️ renderInventoryUI no está disponible');
@@ -379,8 +369,6 @@ function setSearchTerm(term) {
   window.INVENTORY_STATE = window.INVENTORY_STATE || {};
   window.INVENTORY_STATE.searchTerm = term;
   if (searchDebounceTimeout) clearTimeout(searchDebounceTimeout);
-  // SearchController ya aplica un debounce de 300 ms. Filtrar aquí de nuevo
-  // duplicaba la espera y hacía que la app pareciera lenta en piso de ventas.
   console.log('🔍 Filtrando por:', term);
   applyFiltersAndRender();
 }
@@ -389,7 +377,6 @@ function setSearchTerm(term) {
 // TOGGLE ESTADO DE MARCA
 // ============================================================
 function toggleBrandState(brandName) {
-  // Si no existe, inicializar como true (expandido) antes de toglear
   if (window.INVENTORY_STATE.marcasExpandidas[brandName] === undefined) {
     window.INVENTORY_STATE.marcasExpandidas[brandName] = true;
   }
@@ -466,7 +453,6 @@ async function editarProducto(productId) {
     document.getElementById('add-pieces-per-box').value = product.piezasPorCaja || '';
     document.getElementById('add-warehouse').value = product.ubicacion || '';
     document.getElementById('add-expiry-date').value = product.fechaCaducidad || '';
-    // V2: soportar stockTotal (nuevo) y cajas (legacy)
     document.getElementById('add-boxes').value = product.stockTotal || product.cajas || '';
 
     const formTitle = document.querySelector('#tab-add h2');
@@ -491,10 +477,6 @@ async function editarProducto(productId) {
 // ============================================================
 // AGREGAR O ACTUALIZAR PRODUCTO (LEGACY - DESACTIVADO EN V2)
 // ============================================================
-// NOTA V2: Esta función ya NO se usa directamente.
-// La lógica de escritura fue reemplazada por handleAddProductV2()
-// en inventory-core.js que usa productos/{det}/{codigoBarras}
-// en vez de push(). Se mantiene como fallback/referencia.
 async function handleAddProduct(event) {
   if (event) event.preventDefault();
   console.warn('⚠️ [LEGACY] handleAddProduct llamado. Redirigiendo a inventory-core V2...');
@@ -509,28 +491,7 @@ async function handleAddProduct(event) {
 // ============================================================
 document.addEventListener('DOMContentLoaded', () => {
   console.log('📦 Inicializando módulo de inventario (lógica)...');
-
-  // NOTA V2: El formulario de agregar/editar ahora es manejado
-  // por inventory-core.js (handleAddProductV2). No registrar listener aquí.
-  // Se mantiene handleAddProduct como fallback que redirige a V2.
   console.log('📋 Formulario será configurado por inventory-core.js');
-
-  // NOTA [ARCHITECT]: Desactivado para evitar condición de carrera. 
-  // La carga ahora es gestionada secuencialmente por auth.js
-  /*
-  firebase.auth().onAuthStateChanged((user) => {
-    if (user) {
-      console.log('✅ Usuario autenticado, cargando inventario...');
-
-      // Cargar inmediatamente
-      setTimeout(() => {
-        loadInventory();
-      }, 500);
-    } else {
-      console.log('⏳ Esperando autenticación...');
-    }
-  });
-  */
 });
 
 // ============================================================
@@ -551,4 +512,4 @@ window.getProductStockQuantity = getProductStockQuantity;
 window.buildStockTotalsByProduct = buildStockTotalsByProduct;
 window.BRAND_EXPIRY_CONFIG = BRAND_EXPIRY_CONFIG;
 
-console.log('✅ inventory.js (Inicialización corregida) cargado correctamente');
+console.log('✅ inventory.js (Inicialización corregida y Optimizada) cargado correctamente');
