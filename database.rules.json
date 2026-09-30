@@ -63,9 +63,9 @@
     },
     "catalogoProductos": {
       ".read": "auth != null",
-      ".write": "auth != null && auth.uid == 'PEGA_AQUI_MI_UID'",
+      ".write": "auth != null && auth.uid == 'ZFKw7ywkfpdNZSTvYL18ULVtNtl2'",
       "$codigoBarras": {
-        ".write": "auth != null && (auth.uid == 'PEGA_AQUI_MI_UID' || (!data.exists() && newData.exists()))",
+        ".write": "auth != null && (auth.uid == 'ZFKw7ywkfpdNZSTvYL18ULVtNtl2' || (!data.exists() && newData.exists()))",
         ".validate": "!newData.exists() || newData.hasChildren(['nombre', 'marca'])",
         "nombre": {
           ".validate": "!newData.exists() || (newData.isString() && newData.val().length > 0)"
