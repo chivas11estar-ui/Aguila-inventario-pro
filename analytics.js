@@ -1,7 +1,6 @@
 // ============================================================
-// Ãguila Inventario Pro - MÃ³dulo: analytics.js
-// LÃ³gica de Analytics (con Top 10)
-// Copyright Â© 2025 JosÃ© A. G. Betancourt
+// Águila Inventario Pro - Módulo: analytics.js
+// Lógica de Analytics (con Top 10) y Consultas Optimizadas (A4)
 // ============================================================
 
 window.ANALYTICS_STATE = {
@@ -16,7 +15,7 @@ window.ANALYTICS_STATE = {
         topProductos: [],
         topMarcas: [],
         historico7Dias: {},
-        dailyAveragePiecesPerProduct: [] // Nueva propiedad para el promedio por producto
+        dailyAveragePiecesPerProduct: [] 
     },
     ...(window.ANALYTICS_STATE || {})
 };
@@ -68,13 +67,13 @@ function movementProductKey(m) {
 }
 
 // ============================================================
-// INICIALIZACIÃ“N
+// INICIALIZACIÓN
 // ============================================================
 async function initAnalytics() {
-    console.log('ðŸ“Š Iniciando Analytics...');
+    console.log('📊 Iniciando Analytics...');
     const userId = firebase.auth().currentUser?.uid;
     if (!userId) {
-        console.warn('âš ï¸ Analytics: Usuario no autenticado');
+        console.warn('⚠️ Analytics: Usuario no autenticado');
         return;
     }
 
@@ -83,34 +82,32 @@ async function initAnalytics() {
         const userData = userSnap.val();
 
         if (!userData || !userData.determinante) {
-            console.error('âŒ Analytics: No se encontrÃ³ determinante');
-            showToast('Error: No se encontrÃ³ informaciÃ³n de la tienda', 'error');
+            console.error('❌ Analytics: No se encontró determinante');
+            showToast('Error: No se encontró información de la tienda', 'error');
             return;
         }
 
         window.ANALYTICS_STATE.determinante = userData.determinante;
-        console.log('âœ… Analytics: Determinante cargado:', window.ANALYTICS_STATE.determinante);
+        console.log('✅ Analytics: Determinante cargado:', window.ANALYTICS_STATE.determinante);
 
-        await window.loadStats(); // Ahora llama a la funciÃ³n loadStats expuesta globalmente
+        await window.loadStats(); 
 
     } catch (error) {
-        console.error('âŒ Error en initAnalytics:', error);
+        console.error('❌ Error en initAnalytics:', error);
         showToast('Error al inicializar Analytics', 'error');
     }
 }
 
 // ============================================================
-// CARGAR DATOS DE FIREBASE (7 DÃAS) - Renombrado y expuesto como window.loadStats
+// CARGAR DATOS DE FIREBASE (OPTIMIZADO LIMITTOLAST)
 // ============================================================
 window.loadStats = async function () { 
-    console.log("ðŸ“Š [ARCHITECT] Verificando requisitos para carga de estadÃ­sticas...");
+    console.log("📊 [ARCHITECT] Verificando requisitos para carga de estadísticas...");
 
-    // 1. ASIGNACIÃ“N EXPRESA Y SEGURA DEL DETERMINANTE (Fuente de Verdad: PROFILE_STATE)
     const det = window.PROFILE_STATE?.determinante || window.ANALYTICS_STATE?.determinante;
 
-    // 2. VALIDACIÃ“N ESTRICTA (Race Condition evitada)
     if (!det || det === "null" || det === "undefined") {
-        console.warn('ðŸ›‘ [ARCHITECT] loadStats cancelada: Determinante no disponible (Evitando Permission Denied).');
+        console.warn('🛑 [ARCHITECT] loadStats cancelada: Determinante no disponible (Evitando Permission Denied).');
         return; 
     }
 
@@ -122,11 +119,19 @@ window.loadStats = async function () {
     const hace30DiasStr = getLocalDateString(hace30Dias);
 
     try {
-        console.log(`ðŸ“¡ [ARCHITECT] Consultando Firebase para Tienda: ${det}`);
+        console.log(`📡 [ARCHITECT] Consultando Firebase para Tienda: ${det} (Modo Optimizado)`);
         
+        // CORRECCIÓN A4: Lecturas acotadas. Se utiliza orderByChild('fecha') y limitToLast 
+        // para no descargar todo el historial histórico y saturar la RAM del celular.
         const [movSnap, auditSnap] = await Promise.all([
-            firebase.database().ref(`movimientos/${det}`).once('value'),
-            firebase.database().ref(`auditorias/${det}`).once('value')
+            firebase.database().ref(`movimientos/${det}`)
+                .orderByChild('fecha')
+                .limitToLast(2000)
+                .once('value'),
+            firebase.database().ref(`auditorias/${det}`)
+                .orderByChild('fecha')
+                .limitToLast(300)
+                .once('value')
         ]);
 
         const movimientos = [];
@@ -134,7 +139,6 @@ window.loadStats = async function () {
         const auditorias = [];
         auditSnap.forEach(child => { auditorias.push(child.val()); });
 
-        // Filtrar solo los Ãºltimos 30 dÃ­as en zona horaria local
         const movimientosFiltrados = movimientos.filter(m => {
             const fechaMov = movementDateKey(m);
             return fechaMov && fechaMov >= hace30DiasStr && fechaMov <= hoyStr;
@@ -150,9 +154,8 @@ window.loadStats = async function () {
 
         procesarMetricas(hoyStr);
 
-        // ACTUALIZACIÃ“N DINÃMICA: Re-renderizar inventario para mostrar promedios
         if (typeof window.applyFiltersAndRender === 'function') {
-            console.log('ðŸ”„ [ANALYTICS] Actualizando promedios en lista de inventario...');
+            console.log('🔄 [ANALYTICS] Actualizando promedios en lista de inventario...');
             window.applyFiltersAndRender();
         }
 
@@ -163,13 +166,13 @@ window.loadStats = async function () {
         }
 
     } catch (error) {
-        console.error('âŒ Error cargando datos de analytics:', error);
-        showToast('Error al cargar estadÃ­sticas', 'error');
+        console.error('❌ Error cargando datos de analytics:', error);
+        showToast('Error al cargar estadísticas', 'error');
     }
 }
 
 // ============================================================
-// PROCESAR MÃ‰TRICAS (7 DÃAS)
+// PROCESAR MÉTRICAS (7 DÍAS)
 // ============================================================
 function procesarMetricas(fechaHoy) {
     const movs = window.ANALYTICS_STATE.movimientos;
@@ -177,7 +180,6 @@ function procesarMetricas(fechaHoy) {
     const res = window.ANALYTICS_STATE.resumen;
     const refillMovements = movs.filter(isRefillMovement);
 
-    // MÃ©tricas de Hoy (usando fecha local)
     const movsHoy = refillMovements.filter(m => movementDateKey(m) === fechaHoy);
     res.totalRellenosHoy = movsHoy.length;
     res.cajasMovidasHoy = movsHoy.reduce((acc, m) => acc + (parseFloat(m.cajasMovidas) || 0), 0);
@@ -185,7 +187,6 @@ function procesarMetricas(fechaHoy) {
     res.auditoriasHoy = audits.filter(a => a.fecha && analyticsDateKey(a.fecha) === fechaHoy).length;
     res.productosDistintos = new Set(movsHoy.map(m => m.productoNombre).filter(Boolean)).size;
 
-    // Top 5 Productos (basado en cajas en 7 dÃ­as)
     const conteoProd = {};
     refillMovements.forEach(m => {
         const nombre = m.productoNombre || 'Desconocido';
@@ -197,7 +198,6 @@ function procesarMetricas(fechaHoy) {
     });
     res.topProductos = Object.values(conteoProd).sort((a, b) => b.total - a.total).slice(0, 5);
 
-    // Top 5 Marcas (basado en cajas en 7 dÃ­as)
     const conteoMarcas = {};
     refillMovements.forEach(m => {
         const marca = m.marca || 'Otra';
@@ -206,7 +206,6 @@ function procesarMetricas(fechaHoy) {
     });
     res.topMarcas = Object.entries(conteoMarcas).map(([marca, total]) => ({ marca, total })).sort((a, b) => b.total - a.total).slice(0, 5);
 
-    // HistÃ³rico de Rellenos (7 dÃ­as) usando zona horaria local
     res.historico7Dias = {};
     for (let i = 6; i >= 0; i--) {
         const d = new Date();
@@ -216,16 +215,9 @@ function procesarMetricas(fechaHoy) {
         res.historico7Dias[fechaStr] = movimientosDia.length;
     }
 
-    // Promedios con ventana movil de 30 dias naturales: hoy + 29 dias anteriores.
-    // Dia = total 30d / 30, Sem = Dia * 7, Mes = total 30d.
-
-    // Funcion legacy para mantener cycleDaily disponible sin afectar la UI principal.
     const getStartOfCurrentCycle = () => {
         const ahora = new Date();
-        const diaSemana = ahora.getDay(); // 0=Dom, 1=Lun, ..., 5=Vie, 6=Sab
-        
-        // Calcular cuÃ¡ntos dÃ­as restar para llegar al Ãºltimo Viernes
-        // Si hoy es Viernes(5), restamos 0. Si es SÃ¡bado(6), restamos 1. Si es Jueves(4), restamos 6.
+        const diaSemana = ahora.getDay(); 
         const daysToSubtract = (diaSemana + 2) % 7; 
         
         const start = new Date(ahora);
@@ -240,8 +232,6 @@ function procesarMetricas(fechaHoy) {
     const daysInCurrentCycle = Math.max(1, Math.ceil(msPassedInCycle / (24 * 60 * 60 * 1000)));
     
     const statsPerProduct = {};
-
-    // 1. Calcular sumas por ventana movil de 30 dias
     const last30DateKeys = getRecentLocalDateKeys(30, new Date());
 
     refillMovements.forEach(m => {
@@ -261,26 +251,21 @@ function procesarMetricas(fechaHoy) {
             };
         }
 
-        // Ciclo actual (desde el Ãºltimo Viernes 00:00)
         if (movFecha >= startOfCycleMs) {
             statsPerProduct[productKey].currentCyclePieces += pieces;
         }
         
-        // Ultimos 30 dias naturales: hoy + 29 dias anteriores en fecha local
         if (last30DateKeys.has(movDateKey)) {
             statsPerProduct[productKey].last30DaysPieces += pieces;
         }
     });
 
-    // 2. Generar objeto de analÃ­tica avanzada
     const analyticsPerProduct = {};
     Object.keys(statsPerProduct).forEach(key => {
         const stats = statsPerProduct[key];
         
-        // Promedio Diario: total ultimos 30 dias / 30
         const monthlyTotal = stats.last30DaysPieces;
         const dailyAvg = Math.round(monthlyTotal / 30);
-        // Semanal: estimado con base en la ventana movil de 30 dias
         const weeklyTotal = Math.round((monthlyTotal / 30) * 7);
 
         const result = {
@@ -300,7 +285,6 @@ function procesarMetricas(fechaHoy) {
     });
 
     res.analyticsPerProduct = analyticsPerProduct;
-    // Compatibilidad con el formato anterior
     const uniqueProducts = {};
     Object.values(analyticsPerProduct).forEach(item => {
         const itemKey = item.codigo || item.nombre;
@@ -316,30 +300,28 @@ function procesarMetricas(fechaHoy) {
         monthly: item.monthly
     })).sort((a, b) => b.dailyAverage - a.dailyAverage);
 
-    console.log(`ðŸ“Š Motor de AnalÃ­tica Walmart-Style activo:`, res.analyticsPerProduct);
+    console.log(`📊 Motor de Analítica Walmart-Style activo:`, res.analyticsPerProduct);
 }
 
 // ============================================================
-// LÃ“GICA DE EXPORTACIÃ“N A EXCEL/CSV (REPORTE COMPLETO)
+// LÓGICA DE EXPORTACIÓN A EXCEL/CSV (REPORTE COMPLETO)
 // ============================================================
 async function generateAndRenderTop10() {
     try {
-        showToast('ðŸ”„ Generando reporte de inventario...', 'info');
+        showToast('🔄 Generando reporte de inventario...', 'info');
         
         const productos = window.INVENTORY_STATE?.productos || [];
         const analytics = window.ANALYTICS_STATE?.resumen?.analyticsPerProduct || {};
         const movs = window.ANALYTICS_STATE?.movimientos || [];
         
         if (productos.length === 0) {
-            showToast('âš ï¸ No hay productos en el inventario para exportar.', 'warning');
+            showToast('⚠️ No hay productos en el inventario para exportar.', 'warning');
             return;
         }
 
-        // 1. Agrupar productos por nombre para el reporte consolidado
         const reporteData = [];
         const hoyStr = getLocalDateString(new Date());
 
-        // Agrupar productos por cÃ³digo para consolidar stock de diferentes bodegas si es necesario
         const productosConsolidados = {};
         productos.forEach(p => {
             if (!productosConsolidados[p.nombre]) {
@@ -361,7 +343,6 @@ async function generateAndRenderTop10() {
             }
         });
 
-        // 2. Construir filas del CSV
         const encabezados = [
             "Producto", "Marca", "Codigo", "Ubicaciones", 
             "Stock (Cajas)", "Stock (Piezas)", 
@@ -369,14 +350,13 @@ async function generateAndRenderTop10() {
             "Dias de Inventario", "Relleno Hoy (Cajas)", "Relleno Hoy (Piezas)"
         ];
 
-        let csvContent = "\uFEFF"; // BOM para Excel
+        let csvContent = "\uFEFF"; 
         csvContent += encabezados.join(",") + "\n";
 
         Object.values(productosConsolidados).forEach(p => {
             const stats = analytics[p.nombre] || { daily: 0, weekly: 0 };
             const diasInv = stats.daily > 0 ? Math.ceil(p.piezas / stats.daily) : 0;
             
-            // Movimientos de hoy para este producto
             const movsHoy = movs.filter(m => 
                 m.productoNombre === p.nombre && 
                 movementDateKey(m) === hoyStr &&
@@ -389,7 +369,7 @@ async function generateAndRenderTop10() {
             const fila = [
                 `"${p.nombre}"`,
                 `"${p.marca}"`,
-                `"=""${p.codigo}"""`, // Formato de Excel para mantener el nÃºmero como texto completo
+                `"=""${p.codigo}"""`, 
                 `"${p.ubicaciones.join('; ')}"`,
                 p.cajas,
                 p.piezas,
@@ -403,7 +383,6 @@ async function generateAndRenderTop10() {
             csvContent += fila.join(",") + "\n";
         });
 
-        // 3. Descargar el archivo
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
@@ -416,42 +395,29 @@ async function generateAndRenderTop10() {
         link.click();
         document.body.removeChild(link);
         
-        showToast('âœ… Reporte descargado con Ã©xito', 'success');
-        console.log('ðŸ“Š Reporte generado y descargado.');
+        showToast('✅ Reporte descargado con éxito', 'success');
+        console.log('📊 Reporte generado y descargado.');
 
     } catch (error) {
-        console.error('âŒ Error generando reporte:', error);
+        console.error('❌ Error generando reporte:', error);
         showToast('Error al generar el archivo', 'error');
     }
 }
 
 // ============================================================
-// INICIALIZACIÃ“N AUTOMÃTICA Y EVENTOS
+// INICIALIZACIÓN AUTOMÁTICA Y EVENTOS
 // ============================================================
 document.addEventListener('DOMContentLoaded', () => {
-    // NOTA [ARCHITECT]: Desactivado para evitar condiciÃ³n de carrera.
-    // La carga ahora es gestionada secuencialmente por auth.js
-    /*
-    firebase.auth().onAuthStateChanged(user => {
-        if (user) {
-            window.loadStats();
-        }
-    });
-    */
-    // app.js centraliza la navegacion y decide cuando refrescar estadisticas.
+    // Gestionada secuencialmente por auth.js
 });
 
-// Exponer funciones globalmente (solo las necesarias)
 window.reloadAnalytics = async function () { await window.loadStats(); };
 window.initAnalytics = initAnalytics;
-// Ya no es necesario exponer fetchAnalyticsData directamente, ya que se ha renombrado a window.loadStats
-// window.fetchAnalyticsData = fetchAnalyticsData; 
 
-// Exportador CSV v2 para supervisor (resumen + detalle redondeado)
+// Exportador CSV v2 para supervisor
 window.generateAndRenderTop10 = async function exportSupervisorReportV2() {
     try {
         showToast('Generando reporte de inventario...', 'info');
-        // Carga bajo demanda del motor de Excel (xlsx) solo al exportar.
         if (window.ensureAguilaXLSX) {
             await window.ensureAguilaXLSX();
         }
@@ -546,7 +512,7 @@ window.generateAndRenderTop10 = async function exportSupervisorReportV2() {
         const range = XLSX.utils.decode_range(ws['!ref']);
         const styleCenter = { alignment: { horizontal: "center", vertical: "center", wrapText: true } };
         const styleLeft = { alignment: { horizontal: "left", vertical: "center", wrapText: true } };
-        const headerRow = summaryRows.length + 2; // +1 por blank y +1 porque base 1
+        const headerRow = summaryRows.length + 2; 
 
         for (let r = 0; r <= range.e.r; r++) {
             for (let c = 0; c <= range.e.c; c++) {
@@ -574,4 +540,4 @@ window.generateAndRenderTop10 = async function exportSupervisorReportV2() {
     }
 };
 
-console.log('âœ… analytics.js (con Top 10) cargado correctamente');
+console.log('✅ analytics.js (Optimizado con Límites Seguros) cargado correctamente');
