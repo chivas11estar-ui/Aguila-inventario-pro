@@ -193,7 +193,8 @@
         const current = currentData || baseProduct;
         if (!current) return undefined; // Abortar si no existe el producto
 
-        const lotes = current.lotes ? { ...current.lotes } : {};
+        // CORRECCIÓN 1: Copia profunda para evitar restas dobles si la transacción se reintenta
+        const lotes = current.lotes ? JSON.parse(JSON.stringify(current.lotes)) : {};
         const loteOrg = lotes[loteOrigen.loteId];
 
         if (!loteOrg) {
@@ -243,9 +244,16 @@
           };
         }
 
+        // CORRECCIÓN 2: Derivar siempre el stockTotal sumando los lotes
+        let nuevoStockTotal = 0;
+        Object.values(lotes).forEach(lote => {
+          nuevoStockTotal += (parseFloat(lote.stock) || 0);
+        });
+
         return {
           ...current,
-          lotes,
+          lotes: lotes,
+          stockTotal: parseFloat(nuevoStockTotal.toFixed(2)), // Stock global sincronizado
           fechaActualizacion: firebase.database.ServerValue.TIMESTAMP,
           actualizadoPor: (firebase.auth().currentUser && firebase.auth().currentUser.email) || 'sistema'
         };
@@ -346,3 +354,4 @@
 
   console.log('✅ lote-mover.js cargado correctamente (window.moverLote / window.moverProducto)');
 })();
+                                     
