@@ -399,19 +399,6 @@ async function sincronizarCatalogoBaseEnFirebase(forzar = false) {
   }
 }
 
-// Función utilitaria manual por si el usuario desea purgar desde consola
-window.purgarDatosInvestigacionFirebase = async function() {
-  if (typeof firebase !== 'undefined' && typeof firebase.database === 'function') {
-    await firebase.database().ref('catalogoProductos').remove();
-    if (window.INVENTORY_CORE) {
-      window.INVENTORY_CORE._catalogCache = { data: {}, timestamp: Date.now() };
-    }
-    console.log('✅ [CATÁLOGO] Catálogo de investigación purgado al 100% de Firebase.');
-    return true;
-  }
-  return false;
-};
-
 async function buscarProductoPorCodigo(codigoBarras) {
   const det = await getCachedDeterminante();
   if (!det) return null;
@@ -585,6 +572,11 @@ async function guardarProducto(formData) {
       };
     } catch (catErr) {
       console.warn('⚠️ [CORE] No se pudo sincronizar en catálogo global:', catErr.message);
+      if (catErr.message && /PERMISSION_DENIED/i.test(catErr.message)) {
+        if (typeof showToast === 'function') {
+          showToast('ℹ️ Corrección de catálogo guardada solo en tu tienda. Un admin la aplicará globalmente.', 'info');
+        }
+      }
     }
   }
 

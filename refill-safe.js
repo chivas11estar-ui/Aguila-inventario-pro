@@ -666,8 +666,16 @@ async function executeRefillOperation(operation) {
       usuario
     });
 
-    if (typeof window.loadStats === 'function') await window.loadStats();
-    if (typeof window.loadInventory === 'function') await window.loadInventory();
+    // --- Operación completada exitosamente ---
+    // Todo lo que sigue es actualización de UI / estadísticas.
+    // Un fallo aquí NO debe disparar reconciliación ni mostrar error,
+    // porque el stock ya se restó y el movimiento ya se cerró.
+    try {
+      if (typeof window.loadStats === 'function') await window.loadStats();
+      if (typeof window.loadInventory === 'function') await window.loadInventory();
+    } catch (uiErr) {
+      console.warn('⚠️ [refill] Operación exitosa pero falló la recarga de UI:', uiErr.message);
+    }
 
     showToast('✅ Éxito: Inventario y Estadísticas actualizadas', 'success');
     limpiarFormularioRefillSafe();

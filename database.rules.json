@@ -42,7 +42,7 @@
                 ".validate": "newData.isString() && newData.val().length > 0"
               },
               "fechaCaducidad": {
-                ".validate": "newData.isString() && (newData.val().length == 0 || newData.val().matches('^\\\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\\\d|3[01])$'))"
+                ".validate": "newData.isString() && (newData.val().length == 0 || newData.val().matches(/^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$/))"
               },
               "stock": {
                 ".validate": "newData.isNumber() && newData.val() >= 0"
