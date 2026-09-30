@@ -60,7 +60,11 @@ async function reserveRefillOperation(det, operationId, data) {
 }
 
 async function cancelPendingRefillOperation(det, operationId) {
-  await getRefillMovementRef(det, operationId).remove();
+  await getRefillMovementRef(det, operationId).update({
+    tipo: 'cancelado',
+    estadoOperacion: 'cancelled',
+    canceladoEn: firebase.database.ServerValue.TIMESTAMP
+  });
 }
 
 async function confirmRefillOperation(det, operationId, movement) {
@@ -75,12 +79,16 @@ async function confirmRefillOperation(det, operationId, movement) {
 async function markRefillReconciliationRequired(det, operationId, error) {
   try {
     await getRefillMovementRef(det, operationId).update({
+      tipo: 'fallido',
       estadoOperacion: 'stock_confirmado_movimiento_pendiente',
       errorMovimiento: String(error?.message || error || 'unknown'),
       requiereReconciliacion: true
     });
   } catch (markError) {
-    console.error('❌ No se pudo marcar reconciliación para ' + operationId, markError);
+    // Si el movimiento ya fue confirmado (tipo != operacion_pendiente),
+    // la regla lo rechazará. Eso es correcto: el movimiento ya quedó cerrado.
+    console.error('❌ No se pudo marcar reconciliación para ' + operationId +
+      ' (probablemente ya confirmado):', markError.message);
   }
 }
 

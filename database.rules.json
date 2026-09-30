@@ -5,14 +5,18 @@
     "usuarios": {
       "$uid": {
         ".read": "auth != null && auth.uid == $uid",
-        ".write": "auth != null && auth.uid == $uid"
+        ".write": "auth != null && auth.uid == $uid && newData.exists() && ((!data.child('determinante').exists() && !newData.child('determinante').exists()) || (data.child('determinante').exists() && newData.child('determinante').val() == data.child('determinante').val()))"
       }
     },
     "productos": {
       "$determinante": {
-        ".read": "auth != null && root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante",
-        ".write": "auth != null && root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante",
-        ".indexOn": ["codigoBarras", "marca", "fechaActualizacion"],
+        ".read": "auth != null && (auth.token.store == $determinante || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante)",
+        ".write": "auth != null && (auth.token.store == $determinante || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante)",
+        ".indexOn": [
+          "codigoBarras",
+          "marca",
+          "fechaActualizacion"
+        ],
         "$codigoBarras": {
           "nombre": {
             ".validate": "newData.isString() && newData.val().length > 0"
@@ -38,7 +42,7 @@
                 ".validate": "newData.isString() && newData.val().length > 0"
               },
               "fechaCaducidad": {
-                ".validate": "newData.isString()"
+                ".validate": "newData.isString() && (newData.val().length == 0 || newData.val().matches('^\\\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\\\d|3[01])$'))"
               },
               "stock": {
                 ".validate": "newData.isNumber() && newData.val() >= 0"
@@ -52,11 +56,10 @@
       }
     },
     "catalogoProductos": {
-      ".read": true,
-      ".write": "auth != null",
+      ".read": "auth != null",
+      ".write": "auth != null && auth.token.admin == true",
       "$codigoBarras": {
-        ".read": true,
-        ".write": "auth != null",
+        ".write": "auth != null && (auth.token.admin == true || (!data.exists() && newData.exists()))",
         ".validate": "!newData.exists() || newData.hasChildren(['nombre', 'marca'])",
         "nombre": {
           ".validate": "!newData.exists() || (newData.isString() && newData.val().length > 0)"
@@ -86,24 +89,42 @@
     },
     "movimientos": {
       "$determinante": {
-        ".read": "auth != null && root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante",
-        ".write": "auth != null && root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante",
-        ".indexOn": ["fecha", "tipo", "productoCodigo"],
+        ".read": "auth != null && (auth.token.store == $determinante || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante)",
+        ".indexOn": [
+          "fecha",
+          "tipo",
+          "productoCodigo"
+        ],
         "$pushId": {
+          ".write": "auth != null && (auth.token.store == $determinante || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante) && newData.exists() && (!data.exists() || (data.child('tipo').val() == 'operacion_pendiente' && newData.child('tipo').val() != 'operacion_pendiente'))",
+          "tipo": {
+            ".validate": "newData.isString()"
+          },
+          "productoCodigo": {
+            ".validate": "!newData.exists() || newData.isString()"
+          },
+          "piezasMovidas": {
+            ".validate": "!newData.exists() || newData.isNumber()"
+          },
           "fecha": {
-            ".validate": "!newData.exists() || newData.val() == now"
+            ".validate": "!newData.exists() || newData.val() == now || (data.exists() && newData.val() == data.val())"
           },
           "timestamp": {
-            ".validate": "!newData.exists() || newData.val() == now"
+            ".validate": "!newData.exists() || newData.val() == now || (data.exists() && newData.val() == data.val())"
           }
         }
       }
     },
     "auditorias": {
       "$determinante": {
-        ".read": "auth != null && root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante",
-        ".write": "auth != null && root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante",
-        ".indexOn": ["fecha", "productoCodigo"]
+        ".read": "auth != null && (auth.token.store == $determinante || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante)",
+        ".indexOn": [
+          "fecha",
+          "productoCodigo"
+        ],
+        "$pushId": {
+          ".write": "auth != null && (auth.token.store == $determinante || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante) && !data.exists() && newData.exists()"
+        }
       }
     }
   }
