@@ -2,16 +2,22 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "invitaciones": {
+      "$codigo": {
+        ".read": "auth != null",
+        ".write": false
+      }
+    },
     "usuarios": {
       "$uid": {
         ".read": "auth != null && auth.uid == $uid",
-        ".write": "auth != null && auth.uid == $uid && newData.exists() && ((!data.child('determinante').exists() && !newData.child('determinante').exists()) || (data.child('determinante').exists() && newData.child('determinante').val() == data.child('determinante').val()))"
+        ".write": "auth != null && auth.uid == $uid && newData.exists() && (data.exists() || root.child('invitaciones').child(newData.child('codigoInvitacion').val()).exists())"
       }
     },
     "productos": {
       "$determinante": {
-        ".read": "auth != null && (auth.token.store == $determinante || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante)",
-        ".write": "auth != null && (auth.token.store == $determinante || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante)",
+        ".read": "auth != null && (root.child('usuarios').child(auth.uid).child('determinantes').child($determinante).val() == true || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante)",
+        ".write": "auth != null && (root.child('usuarios').child(auth.uid).child('determinantes').child($determinante).val() == true || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante)",
         ".indexOn": [
           "codigoBarras",
           "marca",
@@ -57,9 +63,9 @@
     },
     "catalogoProductos": {
       ".read": "auth != null",
-      ".write": "auth != null && auth.token.admin == true",
+      ".write": "auth != null && auth.uid == 'PEGA_AQUI_MI_UID'",
       "$codigoBarras": {
-        ".write": "auth != null && (auth.token.admin == true || (!data.exists() && newData.exists()))",
+        ".write": "auth != null && (auth.uid == 'PEGA_AQUI_MI_UID' || (!data.exists() && newData.exists()))",
         ".validate": "!newData.exists() || newData.hasChildren(['nombre', 'marca'])",
         "nombre": {
           ".validate": "!newData.exists() || (newData.isString() && newData.val().length > 0)"
@@ -89,14 +95,14 @@
     },
     "movimientos": {
       "$determinante": {
-        ".read": "auth != null && (auth.token.store == $determinante || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante)",
+        ".read": "auth != null && (root.child('usuarios').child(auth.uid).child('determinantes').child($determinante).val() == true || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante)",
         ".indexOn": [
           "fecha",
           "tipo",
           "productoCodigo"
         ],
         "$pushId": {
-          ".write": "auth != null && (auth.token.store == $determinante || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante) && newData.exists() && (!data.exists() || (data.child('tipo').val() == 'operacion_pendiente' && newData.child('tipo').val() != 'operacion_pendiente'))",
+          ".write": "auth != null && (root.child('usuarios').child(auth.uid).child('determinantes').child($determinante).val() == true || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante) && newData.exists() && (!data.exists() || (data.child('tipo').val() == 'operacion_pendiente' && newData.child('tipo').val() != 'operacion_pendiente'))",
           "tipo": {
             ".validate": "newData.isString()"
           },
@@ -117,13 +123,13 @@
     },
     "auditorias": {
       "$determinante": {
-        ".read": "auth != null && (auth.token.store == $determinante || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante)",
+        ".read": "auth != null && (root.child('usuarios').child(auth.uid).child('determinantes').child($determinante).val() == true || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante)",
         ".indexOn": [
           "fecha",
           "productoCodigo"
         ],
         "$pushId": {
-          ".write": "auth != null && (auth.token.store == $determinante || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante) && !data.exists() && newData.exists()"
+          ".write": "auth != null && (root.child('usuarios').child(auth.uid).child('determinantes').child($determinante).val() == true || root.child('usuarios').child(auth.uid).child('determinante').val() == $determinante) && !data.exists() && newData.exists()"
         }
       }
     }

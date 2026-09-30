@@ -55,13 +55,20 @@ async function fallbackLoginWithDeterminante(email, password, determinante) {
 
   const credential = await firebase.auth().signInWithEmailAndPassword(normalizedEmail, password);
   const user = credential.user;
+  const idTokenResult = await user.getIdTokenResult(true);
+  const tokenStore = idTokenResult?.claims?.store ? normalizeLoginDeterminante(idTokenResult.claims.store) : null;
+
   const snapshot = await firebase.database().ref('usuarios/' + user.uid).once('value');
   const profile = snapshot.val();
   const validDeterminantes = getProfileLoginDeterminantes(profile);
+  if (tokenStore && !validDeterminantes.includes(tokenStore)) {
+    validDeterminantes.push(tokenStore);
+  }
 
-  if (!profile || !validDeterminantes.includes(normalizedDeterminante)) {
+  const effectiveStore = tokenStore || validDeterminantes[0];
+  if (!effectiveStore || !validDeterminantes.includes(normalizedDeterminante) || (tokenStore && tokenStore !== normalizedDeterminante)) {
     await firebase.auth().signOut();
-    return { success: false, error: 'El determinante no coincide con esta cuenta.' };
+    return { success: false, error: 'El determinante no coincide o tu cuenta aún no tiene tienda asignada por el administrador.' };
   }
 
   window.PROFILE_STATE = window.PROFILE_STATE || {};
@@ -204,22 +211,11 @@ async function handleLogin(e) {
 async function handleRegister() {
   const email = document.getElementById('register-email')?.value.trim();
   const password = document.getElementById('register-password')?.value;
+  const inviteCode = document.getElementById('register-invite-code')?.value.trim();
+  const promoterName = document.getElementById('register-promoter-name')?.value.trim();
 
-  // SEGURIDAD FASE 1.2: Validación de determinante con regex
-  const determinanteInput = document.getElementById('register-determinante')?.value;
-  const determinante = determinanteInput ? String(determinanteInput).trim().toUpperCase() : '';
-
-  const storeName = document.getElementById('register-store-name')?.value;
-  const promoterName = document.getElementById('register-promoter-name')?.value;
-
-  if (!email || !password || !determinante || !storeName || !promoterName) {
+  if (!email || !password || !inviteCode || !promoterName) {
     showToast('❌ Completa todos los campos', 'error');
-    return;
-  }
-
-  // Validar determinante: 4-8 caracteres, mayúsculas y números solo
-  if (!/^[A-Z0-9]{4,8}$/.test(determinante)) {
-    showToast('❌ Determinante: debe ser 4-8 caracteres (letras mayúsculas y números)', 'error');
     return;
   }
 
@@ -234,19 +230,15 @@ async function handleRegister() {
     console.log('📝 Registrando usuario:', email);
     const userCredential = await firebase.auth().createUserWithEmailAndPassword(email, password);
 
-    // Guardamos el determinante LIMPIO y como STRING (Fuerza consistencia)
-    const safeDeterminante = String(determinante).trim().toUpperCase();
-
     await firebase.database().ref('usuarios/' + userCredential.user.uid).set({
       email: email,
       nombrePromotor: promoterName,
-      nombreTienda: storeName,
-      determinante: safeDeterminante,
+      codigoInvitacion: inviteCode,
       fechaRegistro: getLocalISOString()
     });
 
     console.log('✅ Registro exitoso');
-    showToast('✅ Registro exitoso, bienvenido a Águila Pro', 'success');
+    showToast('✅ Cuenta creada con éxito. Ya puedes iniciar sesión y elegir tu tienda.', 'success');
 
     setTimeout(() => {
       document.getElementById('register-form').reset();
