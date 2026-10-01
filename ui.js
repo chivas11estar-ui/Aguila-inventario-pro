@@ -1,10 +1,10 @@
-﻿// ============================================================
-// Ãguila Inventario Pro - MÃ³dulo: ui.js (FINAL)
-// Copyright Â© 2025 JosÃ© A. G. Betancourt
+// ============================================================
+// Águila Inventario Pro - Módulo: ui.js
+// Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
 // ============================================================
-// DEFINICIÃ“N GLOBAL Y SEGURA DE showToast
+// DEFINICIÓN GLOBAL Y SEGURA DE showToast
 // ============================================================
 function normalizeToastText(value) {
   const repairedValue = typeof window.cleanAppText === 'function' ? window.cleanAppText(value) : value;
@@ -24,13 +24,6 @@ function normalizeToastText(value) {
     .replace(/\u00c3\u00b1/g, 'ñ')
     .replace(/\u00c2\u00a1/g, '¡')
     .replace(/\u00c2\u00bf/g, '¿')
-    .replace(/\u00e2\u0086\u0092/g, '->')
-    .replace(/\u00e2\u009c\u0085/g, '')
-    .replace(/\u00e2\u009d\u008c/g, '')
-    .replace(/\u00f0\u009f\u0093\u00a6/g, '')
-    .replace(/\u00f0\u009f\u0093\u00a1/g, '')
-    .replace(/\u00e2\u009c\u008f\u00ef\u00b8\u008f/g, '')
-    .replace(/\u00f0\u009f\u00a7\u00a9/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -53,29 +46,27 @@ window.showToast = function(message, type = 'info') {
   toast.className = 'toast toast-' + type;
   toast.textContent = cleanMessage;
   toast.style.cssText = `
-    background: var(--card-bg);
-    color: var(--text);
+    background: var(--card-bg, #1e293b);
+    color: var(--text, #ffffff);
     padding: 16px 20px;
     border-radius: 12px;
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--shadow-lg, 0 10px 15px -3px rgba(0,0,0,0.3));
     border-left: 4px solid ${getToastColor(type)};
     font-size: 14px;
     animation: slideIn 0.3s ease-out;
     cursor: pointer;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border, #334155);
   `;
   
   container.appendChild(toast);
   
-  setTimeout(() => {
+  const dismiss = () => {
     toast.style.cssText += 'opacity:0;transform:translateX(100%);transition:all 0.3s ease-out;';
     setTimeout(() => toast.remove(), 300);
-  }, 3500);
-  
-  toast.addEventListener('click', () => {
-    toast.style.cssText += 'opacity:0;transform:translateX(100%);transition:all 0.3s ease-out;';
-    setTimeout(() => toast.remove(), 300);
-  });
+  };
+
+  setTimeout(dismiss, 3500);
+  toast.addEventListener('click', dismiss);
 };
 
 function getToastColor(type) {
@@ -102,7 +93,6 @@ function setupTabs() {
       if (typeof window.switchTab === 'function') {
         window.switchTab(tabName);
         refreshCameraOnTabChange(tabName);
-        console.log('Tab activado:', tabName);
         return;
       }
       
@@ -128,41 +118,24 @@ function setupTabs() {
       if (sidebar) {
         sidebar.classList.remove('active');
       }
-      
-      console.log('Tab activado:', tabName);
     });
   });
 }
-/**
- * Asegura que el video se mantenga reproduciendo al cambiar de pestaÃ±a (Hot-Swap)
- */
+
 function refreshCameraOnTabChange(tabName) {
-    if (!window.ScannerService || !window.ScannerService.persistentStream) return;
+  if (!window.ScannerService || !window.ScannerService.persistentStream) return;
 
-    // Buscar si hay un video en la pestaÃ±a activa
-    const activeTab = document.getElementById('tab-' + tabName);
-    const video = activeTab?.querySelector('video');
+  const activeTab = document.getElementById('tab-' + tabName);
+  const video = activeTab?.querySelector('video');
 
-    if (video) {
-        console.log(`ðŸ”— [UI] Reconectando cÃ¡mara a la pestaÃ±a: ${tabName}`);
-        window.ScannerService.attachToElement(video);
-    }
+  if (video) {
+    window.ScannerService.attachToElement(video);
+  }
 }
 
 // ============================================================
-// INICIALIZACIÃ“N
+// STEPPERS DE CANTIDAD
 // ============================================================
-function initUI() {
-  console.log('ðŸŽ¨ Inicializando UI...');
-  
-  setupTabs();
-  installBarcodeEventRouter();
-  connectGlobalScanButtons();
-  enhanceQuantityInputs();
-  
-  console.log('âœ… UI inicializado correctamente');
-}
-
 function enhanceQuantityInputs() {
   ['refill-boxes', 'refill-pieces', 'audit-boxes'].forEach((id) => {
     const input = document.getElementById(id);
@@ -205,10 +178,9 @@ function enhanceQuantityInputs() {
 
 window.enhanceQuantityInputs = enhanceQuantityInputs;
 
-/**
- * Conector Global de Eventos de CÃ¡mara (Bridge V4.2)
- * Asegura que todos los botones de escaneo tengan un comportamiento consistente.
- */
+// ============================================================
+// ENRUTADOR DE CÓDIGO DE BARRAS
+// ============================================================
 function routeBarcodeScanned(event) {
   const code = String(event?.detail?.code || '').trim();
   if (!code) return;
@@ -216,6 +188,7 @@ function routeBarcodeScanned(event) {
   const activeTab = window.APP_STATE?.activeTab
     || document.querySelector('.tab-content.active:not(.hidden)')?.id?.replace(/^tab-/, '')
     || '';
+
   const inputEvents = (input) => {
     input.value = code;
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -268,70 +241,60 @@ function installBarcodeEventRouter() {
   window.addEventListener('barcodeScanned', routeBarcodeScanned);
   window.__aguilaBarcodeRouterInstalled = true;
 }
+
 function connectGlobalScanButtons() {
-    // Add, Refill y Audit comparten un único router barcodeScanned.
-    ['btn-scan-add', 'btn-scan-refill', 'btn-scan-audit'].forEach((buttonId) => {
-      document.getElementById(buttonId)?.addEventListener('click', (event) => {
-        event.preventDefault();
-        window.openScanner(() => {});
-      });
+  ['btn-scan-add', 'btn-scan-refill', 'btn-scan-audit'].forEach((buttonId) => {
+    document.getElementById(buttonId)?.addEventListener('click', (event) => {
+      event.preventDefault();
+      window.openScanner(() => {});
     });
+  });
 
-    // 4. Botón Búsqueda Global (Si existe el ID)
-    document.getElementById('btn-trigger-scan')?.addEventListener('click', (e) => {
-        e.preventDefault();
-        window.openScanner((code) => {
-            if (window.bridgeScanToSearch) {
-                window.bridgeScanToSearch(code);
-            } else {
-                const input = document.getElementById('global-search-input');
-                if (input) {
-                    input.value = code;
-                    input.dispatchEvent(new Event('input', { bubbles: true }));
-                }
-            }
-        });
-    });
-
-    // 5. BotÃ³n cerrar modal (APAGADO FÃSICO DE HARDWARE)
-    document.getElementById('close-scanner')?.addEventListener('click', (e) => {
-        e.preventDefault();
-        
-        // Ejecutar HARD STOP para liberar hardware y GPU
-        if (window.ScannerService && typeof window.ScannerService.hardStop === 'function') {
-            window.ScannerService.hardStop();
-        } else if (window.ScannerService) {
-            window.ScannerService.stop(); // Fallback
+  document.getElementById('btn-trigger-scan')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    window.openScanner((code) => {
+      if (window.bridgeScanToSearch) {
+        window.bridgeScanToSearch(code);
+      } else {
+        const input = document.getElementById('global-search-input');
+        if (input) {
+          input.value = code;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
         }
-
-        const modal = document.getElementById('scanner-modal');
-        if (modal) {
-            modal.classList.add('hidden');
-            modal.classList.remove('active');
-        }
-        
-        console.log("ðŸ“· [UI] CÃ¡mara apagada y recursos liberados.");
+      }
     });
+  });
+
+  document.getElementById('close-scanner')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (window.ScannerService && typeof window.ScannerService.hardStop === 'function') {
+      window.ScannerService.hardStop();
+    } else if (window.ScannerService) {
+      window.ScannerService.stop();
+    }
+
+    const modal = document.getElementById('scanner-modal');
+    if (modal) {
+      modal.classList.add('hidden');
+      modal.classList.remove('active');
+    }
+  });
 }
 
 // ============================================================
-// MONITOREAR CONEXIÃ“N
+// INICIALIZACIÓN
 // ============================================================
-window.addEventListener('online', () => {
-  showToast('Conexión restaurada', 'success');
-});
+function initUI() {
+  setupTabs();
+  installBarcodeEventRouter();
+  connectGlobalScanButtons();
+  enhanceQuantityInputs();
+}
 
-window.addEventListener('offline', () => {
-  showToast('Sin conexión a internet', 'warning');
-});
-
-// ============================================================
-// INICIAR CUANDO DOM ESTÃ‰ LISTO
-// ============================================================
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', initUI);
 } else {
   initUI();
 }
 
-console.log('âœ… ui.js cargado correctamente');
+console.log('✅ ui.js cargado correctamente');
