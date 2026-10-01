@@ -180,6 +180,9 @@ async function loginWithDeterminante(email, password, determinante) {
     window.QA_RUNTIME?.assertQaIdentity?.(normalizedEmail, normalizedDeterminante);
     const auth = getFirebaseAuth();
     const database = getFirebaseDatabase();
+    // Forzar reconexión por si el dispositivo acaba de salir del Modo Avión
+    database.goOnline();
+    
     const credential = await auth.signInWithEmailAndPassword(normalizedEmail, password);
     const authUser = credential.user;
 
@@ -190,7 +193,13 @@ async function loginWithDeterminante(email, password, determinante) {
     }
 
     const profileRef = database.ref(`usuarios/${authUser.uid}`);
-    const snapshot = await profileRef.once('value');
+    
+    // Evitar cuelgue infinito si WebSocket de Firebase está trabado
+    const snapshot = await Promise.race([
+      profileRef.once('value'),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('NETWORK_TIMEOUT')), 10000))
+    ]);
+    
     const profile = snapshot.val();
 
     if (!profile) {
@@ -229,6 +238,10 @@ async function loginWithDeterminante(email, password, determinante) {
   } catch (error) {
     clearSession();
     logAuthError('loginWithDeterminante', error);
+
+    if (error.message === 'NETWORK_TIMEOUT') {
+      return { success: false, error: 'Firebase no responde. Forzar cierre de la app y reabre.' };
+    }
 
     return {
       success: false,
