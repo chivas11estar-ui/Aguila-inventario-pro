@@ -5,7 +5,7 @@
  * - Resuelve el problema de cache.addAll() que cancelaba la instalación si faltaba un archivo.
  */
 
-const CACHE_NAME = 'aguila-inventario-v2';
+const CACHE_NAME = 'aguila-inventario-v3';
 const APP_SHELL = [
   '/',
   '/index.html',
