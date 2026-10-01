@@ -1,3 +1,8 @@
+# ==========================================
+# 🦅 Águila Inventario Pro
+# Desarrollado y diseñado por José A. G. Betancourt
+# ==========================================
+
 [build]
   publish = "."
 
@@ -38,11 +43,11 @@
   to = "/index.html"
   status = 200
 
-# Cabeceras de Seguridad (CSP Final: Permite Firebase Auth y Google Fonts)
+# Cabeceras de Seguridad (CSP Blindado contra Firewalls)
 [[headers]]
   for = "/*"
   [headers.values]
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.gstatic.com https://*.googleapis.com https://*.firebaseapp.com; connect-src 'self' https: wss:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' https://*.firebaseapp.com;"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.gstatic.com https://*.googleapis.com https://*.firebaseapp.com https://*.firebaseio.com; connect-src 'self' https: wss:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' https://*.firebaseapp.com https://*.firebaseio.com;"
     X-Frame-Options = "DENY"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
