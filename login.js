@@ -171,6 +171,10 @@ async function loginWithDeterminante(email, password, determinante) {
     return { success: false, error: 'Revisa el determinante. Usa solo letras o numeros.' };
   }
 
+  if (!navigator.onLine) {
+    return { success: false, error: 'No tienes conexión a internet. Conéctate para iniciar sesión.' };
+  }
+
   try {
     await requireQaRuntimeReady();
     window.QA_RUNTIME?.assertQaIdentity?.(normalizedEmail, normalizedDeterminante);
