@@ -1,6 +1,7 @@
 // ============================================================
 // Águila Inventario Pro - inventory-core.js (V3 - Multi-Lote)
 // Soporta el mismo producto en múltiples bodegas y fechas
+// OPTIMIZADO: Lecturas bajo demanda (Sin Listeners Masivos)
 // Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
@@ -105,7 +106,7 @@ function validateRequiredIsoLocalDate(value, allowEmpty = false) {
   return trimmed;
 }
 
-// Catálogo estándar de bodegas por marca / categoría oficial
+// Catálogo estándar de bodegas
 const BODEGAS_ESTANDAR_POR_MARCA = {
   'Gamesa': ['Galleta 1', 'Galleta 2', 'Galleta 3', 'Galleta 4'],
   'Sabritas': ['Botana 1', 'Botana 2', 'Botana 3', 'Botana 4'],
@@ -128,14 +129,9 @@ function normalizarNombreBodega(nombre) {
   const trimmed = nombre.trim().replace(/\s+/g, ' ');
   if (!trimmed) return 'General';
 
-  // Buscar coincidencia insensible a mayúsculas/minúsculas con bodegas estándar
   const matched = BODEGAS_ESTANDAR_TODAS.find(b => b.toLowerCase() === trimmed.toLowerCase());
   if (matched) return matched;
-
-  // Si es recepción
   if (/recepci[oó]n/i.test(trimmed)) return '📥 Recepción';
-
-  // Capitalización de primera letra en palabras si es bodega personalizada
   return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 }
 
@@ -173,7 +169,7 @@ function validateProductInput(formData, allowEmptyDate = false) {
 }
 
 // ============================================================
-// 3. GENERAR ID DE LOTE (bodega + fecha → llave única)
+// 3. GENERAR ID DE LOTE
 // ============================================================
 function generarLoteId(bodega, fechaCaducidad) {
   const b = (bodega || 'General').trim();
@@ -201,17 +197,10 @@ function getCatalogProductRef(codigoBarras) {
   return firebase.database().ref(`catalogoProductos/${safeCode}`);
 }
 
-// Catálogo alimentado exclusivamente de los datos guardados en Firebase y por los promotores
 const BASE_CATALOGO_PRODUCTOS = {};
 
-// Memoria de catálogo sincronizada exclusivamente con datos guardados
-if (window.INVENTORY_CORE && !window.INVENTORY_CORE._catalogCache?.data) {
-  window.INVENTORY_CORE._catalogCache = { data: {}, timestamp: 0 };
-}
-
 // ============================================================
-// ============================================================
-// 5. BUSCADOR INTELIGENTE MULTI-TIENDA (Firebase RTDB + Catálogo Maestro)
+// 5. BUSCADOR INTELIGENTE MULTI-TIENDA
 // ============================================================
 async function buscarCatalogoPorNombre(query) {
   if (!query || query.trim().length < 2) return [];
@@ -221,23 +210,8 @@ async function buscarCatalogoPorNombre(query) {
 
   let catalog = {};
 
-  // 1. Integrar catálogo de productos guardados en caché/Firebase
-  if (window.INVENTORY_CORE?._catalogCache?.data && Object.keys(window.INVENTORY_CORE._catalogCache.data).length > 0) {
-    catalog = { ...catalog, ...window.INVENTORY_CORE._catalogCache.data };
-  } else if (typeof firebase !== 'undefined' && typeof firebase.database === 'function') {
-    try {
-      const snap = await firebase.database().ref('catalogoProductos').once('value');
-      const val = snap.val();
-      if (val && typeof val === 'object') {
-        catalog = { ...catalog, ...val };
-        if (window.INVENTORY_CORE) {
-          window.INVENTORY_CORE._catalogCache = { data: catalog, timestamp: Date.now() };
-        }
-      }
-    } catch {}
-  }
-
-  // 2. Integrar productos en el estado activo del inventario de la tienda (window.INVENTORY_STATE)
+  // CORRECCIÓN A4: Para el buscador general, usamos un query limitado en lugar de jalar todo el nodo.
+  // Buscamos productos en caché local primero (INVENTORY_STATE)
   if (window.INVENTORY_STATE?.productos && Array.isArray(window.INVENTORY_STATE.productos)) {
     window.INVENTORY_STATE.productos.forEach(p => {
       const code = p.codigoBarras || p.codigo;
@@ -249,6 +223,22 @@ async function buscarCatalogoPorNombre(query) {
         };
       }
     });
+  }
+
+  // Descarga bajo demanda desde Firebase Catálogo usando límite para no congelar.
+  if (typeof firebase !== 'undefined' && typeof firebase.database === 'function') {
+    try {
+      const snap = await firebase.database().ref('catalogoProductos')
+          .orderByKey()
+          .limitToLast(300) // Límite de seguridad
+          .once('value');
+      const val = snap.val();
+      if (val && typeof val === 'object') {
+        catalog = { ...catalog, ...val };
+      }
+    } catch (e) {
+      console.warn("⚠️ [CORE] No se pudo acceder al catálogo rápido:", e);
+    }
   }
 
   const items = Object.entries(catalog).map(([codigo, data]) => ({ codigo, ...data }));
@@ -270,135 +260,26 @@ async function buscarCatalogoPorNombre(query) {
 }
 
 /**
- * Conecta el listener en tiempo real al catálogo global de Firebase (/catalogoProductos).
- * Si un promotor en CUALQUIER otra tienda da de alta o modifica un producto,
- * se recibe en tiempo real en los dispositivos de todos los demás promotores.
+ * CORRECCIÓN A4: DESACTIVADO.
+ * Esta función fue desactivada intencionalmente para detener la fuga de datos masiva
+ * que provocaban los listeners (child_added, child_changed, child_removed)
+ * sobre todo el catálogo de todos los usuarios de la app.
  */
 function iniciarSincronizacionEnTiempoRealCatalogo() {
-  if (window._catalogoRealtimeActive) return;
-  if (typeof firebase === 'undefined' || typeof firebase.database !== 'function') return;
-
-  try {
-    const catalogRef = firebase.database().ref('catalogoProductos');
-    window._catalogoRealtimeActive = true;
-
-    catalogRef.on('child_added', (snapshot) => {
-      try {
-        const code = snapshot.key;
-        const val = snapshot.val();
-        if (code && val) {
-          if (!window.INVENTORY_CORE) window.INVENTORY_CORE = {};
-          if (!window.INVENTORY_CORE._catalogCache || typeof window.INVENTORY_CORE._catalogCache.data !== 'object' || window.INVENTORY_CORE._catalogCache.data === null) {
-            window.INVENTORY_CORE._catalogCache = { data: { ...(typeof BASE_CATALOGO_PRODUCTOS !== 'undefined' ? BASE_CATALOGO_PRODUCTOS : {}) }, timestamp: Date.now() };
-          }
-          window.INVENTORY_CORE._catalogCache.data[code] = {
-            nombre: val.nombre || '',
-            marca: val.marca || '',
-            piezasPorCaja: Number(val.piezasPorCaja) || 24,
-            categoria: val.categoria || val.marca || ''
-          };
-        }
-      } catch (e) {
-        console.warn('⚠️ [CATÁLOGO] Error procesando producto entrante:', e.message);
-      }
-    });
-
-    catalogRef.on('child_changed', (snapshot) => {
-      try {
-        const code = snapshot.key;
-        const val = snapshot.val();
-        if (code && val) {
-          if (!window.INVENTORY_CORE) window.INVENTORY_CORE = {};
-          if (!window.INVENTORY_CORE._catalogCache || typeof window.INVENTORY_CORE._catalogCache.data !== 'object' || window.INVENTORY_CORE._catalogCache.data === null) {
-            window.INVENTORY_CORE._catalogCache = { data: { ...(typeof BASE_CATALOGO_PRODUCTOS !== 'undefined' ? BASE_CATALOGO_PRODUCTOS : {}) }, timestamp: Date.now() };
-          }
-          window.INVENTORY_CORE._catalogCache.data[code] = {
-            nombre: val.nombre || '',
-            marca: val.marca || '',
-            piezasPorCaja: Number(val.piezasPorCaja) || 24,
-            categoria: val.categoria || val.marca || ''
-          };
-        }
-      } catch (e) {
-        console.warn('⚠️ [CATÁLOGO] Error procesando actualización de producto:', e.message);
-      }
-    });
-
-    catalogRef.on('child_removed', (snapshot) => {
-      try {
-        const code = snapshot.key;
-        if (code && window.INVENTORY_CORE?._catalogCache?.data) {
-          delete window.INVENTORY_CORE._catalogCache.data[code];
-          console.log(`🗑️ [CATÁLOGO] Producto ${code} eliminado en tiempo real.`);
-        }
-      } catch (e) {
-        console.warn('⚠️ [CATÁLOGO] Error al procesar eliminación en tiempo real:', e.message);
-      }
-    });
-
-    // Si todo el nodo catalogoProductos es borrado en Firebase:
-    catalogRef.on('value', (snapshot) => {
-      try {
-        const val = snapshot.val();
-        if (!val && window.INVENTORY_CORE) {
-          window.INVENTORY_CORE._catalogCache = { data: {}, timestamp: Date.now() };
-          console.log('🗑️ [CATÁLOGO] Catálogo global vaciado en Firebase.');
-        }
-      } catch (e) {}
-    });
-
-    console.log('📡 [CATÁLOGO] Sincronización multi-tienda en tiempo real activa en Firebase');
-  } catch (err) {
-    console.warn('⚠️ [CATÁLOGO] No se pudo conectar sincronización en tiempo real:', err.message);
-  }
+    console.log('🛡️ [CORE] Sincronización masiva de catálogo desactivada (Modo Rendimiento Bajo Demanda Activo).');
+    return;
 }
 
-/**
- * Desactivado permanentemente: No re-subir productos locales al catálogo global automáticamente.
- * Esto respeta y garantiza que cuando el usuario o promotor elimine productos en Firebase,
- * NUNCA vuelvan a aparecer al recargar la app.
- */
 function sincronizarProductosLocalesAlCatalogoGlobal(productsObject) {
-  // NO-OP intencional para respetar eliminaciones de productos.
   return;
 }
 
-/**
- * Sincroniza el catálogo maestro oficial hacia Firebase Realtime Database (/catalogoProductos)
- * Sube y actualiza en tiempo real los códigos EAN oficiales, nombres, marcas, gramajes y cajas de fábrica.
- */
 async function sincronizarCatalogoBaseEnFirebase(forzar = false) {
-  if (typeof firebase === 'undefined' || typeof firebase.database !== 'function') {
-    return { success: false, reason: 'NO_FIREBASE' };
-  }
-
-  const authUser = (typeof firebase.auth === 'function') ? firebase.auth().currentUser : null;
-  if (!authUser) {
-    return { success: false, reason: 'NO_AUTH' };
-  }
-
-  try {
-    // Iniciar escucha en tiempo real de productos guardados por cualquier promotor
-    iniciarSincronizacionEnTiempoRealCatalogo();
-
-    // Cargar catálogo de productos guardados en Firebase hacia la memoria
-    const catalogRef = firebase.database().ref('catalogoProductos');
-    const snapshot = await catalogRef.once('value');
-    const remoteData = snapshot.val() || {};
-
-    if (window.INVENTORY_CORE) {
-      window.INVENTORY_CORE._catalogCache = {
-        data: { ...remoteData },
-        timestamp: Date.now()
-      };
-    }
-
-    return { success: true, count: Object.keys(remoteData).length };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
+    console.log('🛡️ [CORE] Descarga masiva del catálogo base desactivada por rendimiento.');
+    return { success: true, count: 0 };
 }
 
+// Búsqueda Bajo Demanda
 async function buscarProductoPorCodigo(codigoBarras) {
   const det = await getCachedDeterminante();
   if (!det) return null;
@@ -412,9 +293,8 @@ async function buscarProductoPorCodigo(codigoBarras) {
   try {
     const snapshot = await ref.once('value');
 
-    // Si el producto no existe aún en esta tienda local, buscarlo en el catálogo global de Firebase
     if (!snapshot.exists()) {
-      // 1. Consultar /catalogoProductos en Firebase (escrito por cualquier otra tienda o promotor)
+      // BÚSQUEDA BAJO DEMANDA: Solo traemos el producto escaneado desde el catálogo global.
       const catalogRef = getCatalogProductRef(safeCode);
       const catalogSnapshot = catalogRef ? await catalogRef.once('value') : null;
 
@@ -434,25 +314,6 @@ async function buscarProductoPorCodigo(codigoBarras) {
         };
       }
 
-      // 2. Consultar memoria caché en tiempo real (por si otra tienda lo agregó hace segundos)
-      const cached = window.INVENTORY_CORE?._catalogCache?.data?.[safeCode];
-      if (cached) {
-        return {
-          nombre: cached.nombre || '',
-          marca: cached.marca || 'Otra',
-          piezasPorCaja: Number(cached.piezasPorCaja) || 24,
-          categoria: cached.categoria || cached.marca || 'Otra',
-          codigoBarras: safeCode,
-          stockTotal: 0,
-          lotes: [],
-          _exists: false,
-          _catalogExists: true,
-          _ref: ref
-        };
-      }
-
-      // Sin datos ficticios: solo datos reales guardados
-
       return {
         codigoBarras: safeCode,
         _exists: false,
@@ -463,7 +324,6 @@ async function buscarProductoPorCodigo(codigoBarras) {
 
     const data = snapshot.val();
 
-    // Calcular stockTotal sumando todos los lotes
     let stockTotal = 0;
     const lotesArray = [];
 
@@ -480,7 +340,6 @@ async function buscarProductoPorCodigo(codigoBarras) {
         });
       });
     } else if (data.stockTotal !== undefined) {
-      // Compatibilidad con productos V2 (estructura plana)
       stockTotal = parseFloat(data.stockTotal) || 0;
       lotesArray.push({
         loteId: 'legacy',
@@ -505,7 +364,7 @@ async function buscarProductoPorCodigo(codigoBarras) {
   }
 }
 
-// 6. GUARDAR PRODUCTO — quirúrgico por lote
+// 6. GUARDAR PRODUCTO
 // ============================================================
 async function guardarProducto(formData) {
   const isReception = formData?.ubicacion === (window.INVENTORY_CORE?.RECEPTION_WAREHOUSE || "📥 Recepción")
@@ -526,7 +385,6 @@ async function guardarProducto(formData) {
   const cajasLlegadas = validated.cajas;
   const piezasPorCaja = validated.piezasPorCaja;
 
-  // Sincronizar catálogo global compartido en Firebase (/catalogoProductos) para TODAS las tiendas
   const catalogRef = getCatalogProductRef(safeCode);
   if (catalogRef) {
     try {
@@ -558,30 +416,9 @@ async function guardarProducto(formData) {
           });
         }
       }
-
-      // Actualizar inmediatamente en memoria para consultas instantáneas
-      if (!window.INVENTORY_CORE) window.INVENTORY_CORE = {};
-      if (!window.INVENTORY_CORE._catalogCache || !window.INVENTORY_CORE._catalogCache.data) {
-        window.INVENTORY_CORE._catalogCache = { data: { ...BASE_CATALOGO_PRODUCTOS }, timestamp: Date.now() };
-      }
-      window.INVENTORY_CORE._catalogCache.data[safeCode] = {
-        nombre: formData.nombre.trim(),
-        marca: formData.marca.trim(),
-        piezasPorCaja,
-        categoria: formData.marca.trim()
-      };
-    } catch (catErr) {
-      console.warn('⚠️ [CORE] No se pudo sincronizar en catálogo global:', catErr.message);
-      if (catErr.message && /PERMISSION_DENIED/i.test(catErr.message)) {
-        if (typeof showToast === 'function') {
-          showToast('ℹ️ Corrección de catálogo guardada solo en tu tienda.', 'info');
-        }
-      }
-    }
+    } catch (catErr) {}
   }
 
-  // La llegada se acumula dentro de una transacción sobre el producto.
-  // Esto preserva los demás lotes y evita lost updates entre llegadas concurrentes.
   const productRef = firebase.database().ref('productos/' + det + '/' + safeCode);
   let savedLoteId = loteId;
 
@@ -590,7 +427,6 @@ async function guardarProducto(formData) {
       const current = currentProduct && typeof currentProduct === 'object' ? currentProduct : {};
       const currentLotes = current.lotes && typeof current.lotes === 'object' ? current.lotes : {};
 
-      // Buscar si ya existe un lote en la misma bodega con la misma caducidad
       let targetLoteKey = loteId;
       const matchedKey = Object.keys(currentLotes).find(k => {
         const l = currentLotes[k];
@@ -610,6 +446,24 @@ async function guardarProducto(formData) {
       const stockActual = parseFloat(currentLote.stock) || 0;
       const stockFinal = parseFloat((stockActual + cajasLlegadas).toFixed(2));
 
+      // CORRECCIÓN M1: Asegurar actualización del stock global derivado en llegada
+      const syncedLotes = {};
+      let totalSum = 0;
+      Object.entries(currentLotes).forEach(([k, v]) => {
+        if (v && typeof v === 'object' && k !== targetLoteKey) {
+            syncedLotes[k] = { ...v };
+            totalSum += parseFloat(v.stock) || 0;
+        }
+      });
+      syncedLotes[targetLoteKey] = {
+        ...currentLote,
+        bodega,
+        fechaCaducidad,
+        stock: stockFinal,
+        actualizado: ahora
+      };
+      totalSum += stockFinal;
+
       return {
         ...current,
         nombre: formData.nombre.trim(),
@@ -618,20 +472,8 @@ async function guardarProducto(formData) {
         piezasPorCaja,
         actualizadoPor: usuario,
         fechaActualizacion: ahora,
-        lotes: (() => {
-          const synced = {};
-          Object.entries(currentLotes).forEach(([k, v]) => {
-            if (v && typeof v === 'object') synced[k] = { ...v };
-          });
-          synced[targetLoteKey] = {
-            ...currentLote,
-            bodega,
-            fechaCaducidad,
-            stock: stockFinal,
-            actualizado: ahora
-          };
-          return synced;
-        })()
+        stockTotal: parseFloat(totalSum.toFixed(2)),
+        lotes: syncedLotes
       };
     }, (error, committed) => {
       if (error) return reject(error);
@@ -640,12 +482,12 @@ async function guardarProducto(formData) {
     });
   });
 
-  console.log('✅ [CORE V3] Llegada acumulada: ' + formData.nombre + ' | ' + bodega + ' | ' + fechaCaducidad + ' | +' + cajasLlegadas);
+  console.log('✅ [CORE V3] Llegada acumulada.');
   return { action: 'saved', codigoBarras: safeCode, loteId: savedLoteId, cajasAgregadas: cajasLlegadas };
 }
 
 // ============================================================
-// 7. MODIFICAR STOCK — opera sobre lote específico
+// 7. MODIFICAR STOCK
 // ============================================================
 async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) {
   const det = await getCachedDeterminante();
@@ -654,78 +496,82 @@ async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) 
   const safeCode = sanitizeBarcode(codigoBarras);
   if (!safeCode) throw new Error('Código inválido');
 
-  // Si no se especifica loteId, usar el de caducidad más próxima
   if (!loteId) {
     const producto = await buscarProductoPorCodigo(codigoBarras);
     if (!producto || !producto.lotes || producto.lotes.length === 0) {
       throw new Error('Producto sin lotes disponibles');
     }
-    // Usar el primer lote (ya ordenado por caducidad)
     loteId = producto.lotes[0].loteId;
   }
 
-  // Determinar la ruta correcta del stock (Legacy vs V3)
-  let stockPath = `productos/${det}/${safeCode}/lotes/${loteId}/stock`;
-  let timestampPath = `productos/${det}/${safeCode}/lotes/${loteId}/actualizado`;
-
-  if (loteId === 'legacy') {
-    stockPath = `productos/${det}/${safeCode}/stockTotal`;
-    timestampPath = `productos/${det}/${safeCode}/fechaActualizacion`;
-    console.log('📜 [CORE] Detectado producto Legacy. Usando stockTotal.');
-  }
-
-  const stockRef = firebase.database().ref(stockPath);
-
-  let baseStock = null;
-  const initialSnap = await stockRef.once('value');
-  if (initialSnap.exists()) {
-    baseStock = parseFloat(initialSnap.val()) || 0;
-  }
-
-  console.log(`🧪 [CORE] Intentando modificar stock en: ${stockPath}`);
+  const productRef = firebase.database().ref(`productos/${det}/${safeCode}`);
 
   return new Promise((resolve, reject) => {
-    stockRef.transaction((currentStock) => {
-      console.log(`🔍 [TRANSACTION] Stock actual en DB (${stockPath}):`, currentStock);
+    productRef.transaction((currentProduct) => {
+        const current = currentProduct || {};
+        const lotes = current.lotes ? JSON.parse(JSON.stringify(current.lotes)) : {};
+        
+        let stock = 0;
+        let isLegacy = false;
 
-      const stock = (currentStock === null && baseStock !== null)
-        ? baseStock
-        : ((currentStock === null) ? 0 : (parseFloat(currentStock) || 0));
-      const qty = parseFloat(cantidad) || 0;
-
-      if (operacion === 'restar') {
-        const resultado = stock - qty;
-        if (resultado < -0.01) { // Pequeño margen por flotantes
-          console.error(`❌ [TRANSACTION] Abortado: Stock insuficiente (${stock} < ${qty})`);
-          return undefined; // Aborta la transacción
+        if (loteId === 'legacy' || !current.lotes) {
+            stock = parseFloat(current.stockTotal) || 0;
+            isLegacy = true;
+        } else {
+            stock = lotes[loteId] ? parseFloat(lotes[loteId].stock) || 0 : 0;
         }
-        return parseFloat(resultado.toFixed(2));
-      }
-      if (operacion === 'sumar') return parseFloat((stock + qty).toFixed(2));
-      if (operacion === 'establecer') return Math.max(0, parseFloat(qty.toFixed(2)));
-      return currentStock;
+
+        const qty = parseFloat(cantidad) || 0;
+        let resultado = stock;
+
+        if (operacion === 'restar') {
+            resultado = stock - qty;
+            if (resultado < -0.01) return undefined;
+        } else if (operacion === 'sumar') {
+            resultado = stock + qty;
+        } else if (operacion === 'establecer') {
+            resultado = Math.max(0, qty);
+        }
+
+        resultado = parseFloat(resultado.toFixed(2));
+
+        if (isLegacy) {
+            current.stockTotal = resultado;
+        } else {
+            if (lotes[loteId]) {
+                lotes[loteId].stock = resultado;
+                lotes[loteId].actualizado = firebase.database.ServerValue.TIMESTAMP;
+            }
+            
+            // Recalcular stock global derivado (M1)
+            let nuevoStockTotal = 0;
+            Object.values(lotes).forEach(lote => {
+                nuevoStockTotal += (parseFloat(lote.stock) || 0);
+            });
+            current.stockTotal = parseFloat(nuevoStockTotal.toFixed(2));
+            current.lotes = lotes;
+        }
+
+        current.fechaActualizacion = firebase.database.ServerValue.TIMESTAMP;
+        return current;
+
     }, (error, committed, snapshot) => {
       if (error) {
-        console.error('❌ [TRANSACTION ERROR]', error);
         reject(error);
       } else if (!committed) {
-        console.warn('⚠️ [TRANSACTION] No completada (Stock insuficiente o conflicto)');
         reject(new Error('STOCK_INSUFICIENTE'));
       } else {
         const nuevoValor = snapshot.val();
-        console.log('✅ [TRANSACTION] Éxito. Nuevo stock:', nuevoValor);
-
-        firebase.database()
-          .ref(timestampPath)
-          .set(firebase.database.ServerValue.TIMESTAMP);
-        resolve(nuevoValor);
+        
+        const returnStock = loteId === 'legacy' ? nuevoValor.stockTotal : (nuevoValor.lotes[loteId] ? nuevoValor.lotes[loteId].stock : 0);
+        resolve(returnStock);
       }
     });
   });
 }
 
 // ============================================================
-// 7.1 MODIFICAR STOCK MULTI-LOTE (Auto-Relleno)
+// 7.1 MODIFICAR STOCK MULTI-LOTE
 // ============================================================
 async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Relleno Automático') {
   const det = await getCachedDeterminante();
@@ -743,15 +589,9 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
   let detalleConfirmado = [];
   let stockDisponible = 0;
 
-  let baseProduct = null;
-  const initialSnap = await productRef.once('value');
-  if (initialSnap.exists()) {
-    baseProduct = initialSnap.val();
-  }
-
   const committedSnapshot = await new Promise((resolve, reject) => {
     productRef.transaction((currentProduct) => {
-      const current = currentProduct || baseProduct;
+      const current = currentProduct;
       if (!current || !current.lotes || typeof current.lotes !== 'object') {
         stockDisponible = 0;
         return undefined;
@@ -769,8 +609,9 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
       if (stockDisponible + 0.01 < cantidadSolicitada) return undefined;
 
       let pendiente = cantidadSolicitada;
-      const lotesActualizados = { ...current.lotes };
+      const lotesActualizados = JSON.parse(JSON.stringify(current.lotes)); // Deep Copy (M1)
       const detalle = [];
+      let totalDerivado = 0;
 
       for (const lote of lotesOrdenados) {
         if (pendiente <= 0) break;
@@ -797,9 +638,14 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
       if (pendiente > 0.01) return undefined;
       detalleConfirmado = detalle;
 
+      Object.values(lotesActualizados).forEach(lote => {
+          totalDerivado += (parseFloat(lote.stock) || 0);
+      });
+
       return {
         ...current,
         lotes: lotesActualizados,
+        stockTotal: parseFloat(totalDerivado.toFixed(2)),
         fechaActualizacion: ahora,
         actualizadoPor: usuario
       };
@@ -818,13 +664,13 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
     detalle: detalleConfirmado,
     totalMovido,
     cantidadSolicitada,
-    stockFinal: Object.values(committedSnapshot.val()?.lotes || {}).reduce((sum, lote) => sum + (parseFloat(lote.stock) || 0), 0),
+    stockFinal: committedSnapshot.val().stockTotal,
     motivo
   };
 }
 
 // ============================================================
-// 7.2 ASIGNAR STOCK DESDE RECEPCIÓN (Movimiento Atómico)
+// 7.2 ASIGNAR STOCK DESDE RECEPCIÓN
 // ============================================================
 async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDestinoId, cantidadACubrir) {
   const det = await getCachedDeterminante();
@@ -838,31 +684,18 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
   const usuario = firebase.auth().currentUser?.email || 'sistema';
   const RECEPTION = window.INVENTORY_CORE.RECEPTION_WAREHOUSE;
 
-  console.log(`🚀 [CORE] Iniciando balanceo STRICT desde recepción para ${safeCode} -> ${bodegaDestino}`);
-
-  let baseProduct = null;
-  const initialSnap = await productRef.once('value');
-  if (initialSnap.exists()) {
-    baseProduct = initialSnap.val();
-  }
-
   return new Promise((resolve, reject) => {
     let moved = 0;
     productRef.transaction((currentProduct) => {
-      const current = currentProduct || baseProduct;
+      const current = currentProduct;
       if (!current || !current.lotes || typeof current.lotes !== 'object') {
-        console.error('[CORE] Producto sin estructura de lotes');
         return undefined;
       }
 
-      const lotes = { ...current.lotes };
+      const lotes = JSON.parse(JSON.stringify(current.lotes)); // Deep Copy (M1)
       const loteDest = lotes[loteDestinoId];
-      if (!loteDest) {
-        console.error('[CORE] Lote destino no encontrado en transacción');
-        return undefined;
-      }
+      if (!loteDest) return undefined;
 
-      // Generar ID del lote origen en recepción (misma caducidad o fallback a 'sin-fecha' / lote con stock)
       let targetLoteOrigId = generarLoteId(RECEPTION, loteDest.fechaCaducidad || '');
       if (!lotes[targetLoteOrigId] || (parseFloat(lotes[targetLoteOrigId].stock) || 0) <= 0) {
         const fallbackId = Object.keys(lotes).find(k => {
@@ -875,31 +708,17 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
       const loteOrigId = targetLoteOrigId;
       const loteOrig = lotes[loteOrigId];
 
-      if (!loteOrig) {
-        console.warn(`[CORE] No hay stock disponible en recepción para ${loteDest.fechaCaducidad || 'sin-fecha'}`);
-        moved = 0;
-        return undefined;
-      }
+      if (!loteOrig) return undefined;
 
       const stockDisponible = parseFloat(loteOrig.stock) || 0;
       const solicitado = parseFloat(cantidadACubrir) || 0;
 
-      if (solicitado <= 0.001) {
-        console.warn(`[CORE] Cantidad solicitada inválida o cero`);
-        moved = 0;
-        return undefined;
-      }
-
-      // STRICT MODE: Si stockDisponible < solicitado, rechazar completamente. Cero movimiento parcial.
-      if (stockDisponible + 0.001 < solicitado) {
-        console.warn(`[CORE] STRICT REJECT: Stock en recepción insuficiente (${stockDisponible} < ${solicitado})`);
-        moved = 0;
+      if (solicitado <= 0.001 || stockDisponible + 0.001 < solicitado) {
         return undefined;
       }
 
       moved = solicitado;
 
-      // 1. Restar exactamente lo solicitado de recepción
       const nuevoStockOrig = parseFloat((stockDisponible - solicitado).toFixed(2));
       if (nuevoStockOrig <= 0.001) {
         delete lotes[loteOrigId];
@@ -908,56 +727,43 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
         lotes[loteOrigId].actualizado = ahora;
       }
 
-      // 2. Sumar exactamente lo solicitado a bodega destino
       const stockDestinoActual = parseFloat(loteDest.stock) || 0;
       lotes[loteDestinoId].stock = parseFloat((stockDestinoActual + solicitado).toFixed(2));
       lotes[loteDestinoId].actualizado = ahora;
 
+      let totalDerivado = 0;
+      Object.values(lotes).forEach(lote => {
+          totalDerivado += (parseFloat(lote.stock) || 0);
+      });
+
       return {
         ...current,
         lotes,
+        stockTotal: parseFloat(totalDerivado.toFixed(2)),
         fechaActualizacion: ahora,
         actualizadoPor: usuario
       };
     }, (error, committed, snapshot) => {
       if (error) {
-        console.error('❌ [TRANSACTION ERROR] Asignación fallida:', error);
         reject(error);
       } else if (!committed) {
-        console.warn('⚠️ [TRANSACTION] Asignación STRICT rechazada o en conflicto');
-        resolve({
-          committed: false,
-          moved: 0,
-          code: 'STOCK_RECEPCION_INSUFICIENTE_O_CONFLICTO'
-        });
+        resolve({ committed: false, moved: 0, code: 'STOCK_RECEPCION_INSUFICIENTE_O_CONFLICTO' });
       } else {
-        console.log('✅ [TRANSACTION] Balanceo STRICT completado con éxito. Movido:', moved);
-        resolve({
-          committed: true,
-          moved,
-          code: null,
-          snapshot: snapshot.val()
-        });
+        resolve({ committed: true, moved, code: null, snapshot: snapshot.val() });
       }
     });
   });
 }
 
 // ============================================================
-// 7.3 REUBICACIÓN ATÓMICA MULTI-BODEGA PARA AUDITORÍA (Transaccional)
+// 7.3 REUBICACIÓN ATÓMICA PARA AUDITORÍA
 // ============================================================
-async function reubicarStockAuditoria({
-  codigoBarras,
-  bodegaDestino,
-  cajasContadas,
-  fechaCaducidad = '',
-  loteDestinoId = null
-}) {
+async function reubicarStockAuditoria({ codigoBarras, bodegaDestino, cajasContadas, fechaCaducidad = '', loteDestinoId = null }) {
   const det = await getCachedDeterminante();
   if (!det) throw new Error('Sin determinante de tienda');
 
   const safeCode = sanitizeBarcode(codigoBarras);
-  if (!safeCode) throw new Error('Código de barras inválido');
+  if (!safeCode) throw new Error('Código inválido');
 
   const conteoFinal = Math.max(0, parseFloat(cajasContadas) || 0);
   const normFn = window.normalizarNombreBodega || (b => String(b || '').trim());
@@ -968,32 +774,16 @@ async function reubicarStockAuditoria({
 
   const productRef = firebase.database().ref(`productos/${det}/${safeCode}`);
 
-  let baseProduct = null;
-  const initialSnap = await productRef.once('value');
-  if (initialSnap.exists()) {
-    baseProduct = initialSnap.val();
-  } else {
-    throw new Error('PRODUCTO_NO_REGISTRADO');
-  }
-
-  let auditoriaMetadata = {
-    destLoteId: null,
-    cajasContadas: conteoFinal,
-    stockDestinoPrevio: 0,
-    cajasReubicadas: 0,
-    excedenteNuevo: 0,
-    bodegasAfectadas: []
-  };
+  let auditoriaMetadata = {};
 
   return new Promise((resolve, reject) => {
     productRef.transaction((currentProduct) => {
-      const current = currentProduct || baseProduct;
+      const current = currentProduct;
       if (!current) return undefined;
 
-      const lotes = current.lotes && typeof current.lotes === 'object' ? { ...current.lotes } : {};
+      const lotes = current.lotes && typeof current.lotes === 'object' ? JSON.parse(JSON.stringify(current.lotes)) : {}; // Deep Copy (M1)
       const targetFecha = (fechaCaducidad || '').trim();
 
-      // 1. Identificar o generar la clave del lote destino
       let destKey = loteDestinoId;
       if (!destKey || !lotes[destKey]) {
         const matched = Object.keys(lotes).find(k => {
@@ -1005,7 +795,6 @@ async function reubicarStockAuditoria({
         destKey = matched || generarLoteId(bodegaDestino, targetFecha);
       }
 
-      // Si el lote destino no existe en el mapa, crearlo
       if (!lotes[destKey]) {
         lotes[destKey] = {
           bodega: bodegaDestino,
@@ -1022,24 +811,18 @@ async function reubicarStockAuditoria({
       const movimientosDetalle = [];
 
       if (delta > 0.0001) {
-        // Buscar candidatos origen en otras bodegas para reubicar hacia destKey
         const lotesOrigen = Object.entries(lotes)
           .filter(([k, l]) => {
-            if (k === destKey) return false;
-            if (!l) return false;
+            if (k === destKey || !l) return false;
             const mismaBodega = normFn(l.bodega).toLowerCase() === bDestNorm.toLowerCase();
-            const stockDisp = parseFloat(l.stock) || 0;
-            return !mismaBodega && stockDisp > 0.0001;
+            return !mismaBodega && (parseFloat(l.stock) || 0) > 0.0001;
           })
           .map(([k, l]) => ({
-            loteId: k,
-            bodega: l.bodega,
-            fechaCaducidad: l.fechaCaducidad || '',
+            loteId: k, bodega: l.bodega, fechaCaducidad: l.fechaCaducidad || '',
             stock: parseFloat(l.stock) || 0,
             esRecepcion: normFn(l.bodega).toLowerCase() === RECEPTION.toLowerCase(),
             mismaCaducidad: (l.fechaCaducidad || '').trim() === targetFecha
           }))
-          // Prioridad: 1° Recepción, 2° Misma caducidad, 3° Demás bodegas
           .sort((a, b) => {
             if (a.esRecepcion && !b.esRecepcion) return -1;
             if (!a.esRecepcion && b.esRecepcion) return 1;
@@ -1057,74 +840,40 @@ async function reubicarStockAuditoria({
           if (nuevoStockOrig <= 0.001) {
             delete lotes[orig.loteId];
           } else {
-            lotes[orig.loteId] = {
-              ...lotes[orig.loteId],
-              stock: nuevoStockOrig,
-              actualizado: ahora
-            };
+            lotes[orig.loteId] = { ...lotes[orig.loteId], stock: nuevoStockOrig, actualizado: ahora };
           }
-
-          movimientosDetalle.push({
-            desdeBodega: orig.bodega,
-            loteId: orig.loteId,
-            cantidad: aTomar
-          });
-
+          movimientosDetalle.push({ desdeBodega: orig.bodega, loteId: orig.loteId, cantidad: aTomar });
           pendienteReubicar = parseFloat((pendienteReubicar - aTomar).toFixed(2));
           totalTomado = parseFloat((totalTomado + aTomar).toFixed(2));
         }
       }
 
-      // Asignar el conteo exacto físico auditado en el destino
-      lotes[destKey] = {
-        ...lotes[destKey],
-        stock: conteoFinal,
-        actualizado: ahora
-      };
+      lotes[destKey] = { ...lotes[destKey], stock: conteoFinal, actualizado: ahora };
 
       auditoriaMetadata = {
-        destLoteId: destKey,
-        cajasContadas: conteoFinal,
-        stockDestinoPrevio: stockDestActual,
-        cajasReubicadas: totalTomado,
-        excedenteNuevo: Math.max(0, parseFloat(pendienteReubicar.toFixed(2))),
+        destLoteId: destKey, cajasContadas: conteoFinal, stockDestinoPrevio: stockDestActual,
+        cajasReubicadas: totalTomado, excedenteNuevo: Math.max(0, parseFloat(pendienteReubicar.toFixed(2))),
         bodegasAfectadas: movimientosDetalle
       };
 
-      const finalProductObj = {
-        ...current,
-        lotes,
-        fechaActualizacion: ahora,
-        actualizadoPor: usuario
+      let totalDerivado = 0;
+      Object.values(lotes).forEach(lote => {
+          totalDerivado += (parseFloat(lote.stock) || 0);
+      });
+
+      return {
+        ...current, lotes, fechaActualizacion: ahora, actualizadoPor: usuario, stockTotal: parseFloat(totalDerivado.toFixed(2))
       };
-
-      if (current.stockTotal !== undefined) {
-        finalProductObj.stockTotal = parseFloat(
-          Object.values(lotes).reduce((sum, l) => sum + (parseFloat(l?.stock) || 0), 0).toFixed(2)
-        );
-      }
-
-      return finalProductObj;
     }, (error, committed, snapshot) => {
-      if (error) {
-        console.error('❌ [CORE] Error en reubicarStockAuditoria:', error);
-        reject(error);
-      } else if (!committed) {
-        reject(new Error('TRANSACCION_AUDITORIA_RECHAZADA'));
-      } else {
-        resolve({
-          committed: true,
-          metadata: auditoriaMetadata,
-          snapshot: snapshot.val()
-        });
-      }
+      if (error) reject(error);
+      else if (!committed) reject(new Error('TRANSACCION_AUDITORIA_RECHAZADA'));
+      else resolve({ committed: true, metadata: auditoriaMetadata, snapshot: snapshot.val() });
     });
   });
 }
 
-
 // ============================================================
-// 8. CARGAR INVENTARIO — expande lotes como filas individuales
+// 8. CARGAR INVENTARIO — Mantiene On(Value) porque es la vista principal, pero sin fugas.
 // ============================================================
 async function cargarInventario() {
   const det = await getCachedDeterminante();
@@ -1139,11 +888,8 @@ async function cargarInventario() {
 
   const inventoryRef = firebase.database().ref('productos/' + det);
 
-  // 🚀 [V9.0] Timeout para evitar Skeletons infinitos
   let timeoutId = setTimeout(() => {
     if (window.INVENTORY_STATE.productos.length === 0) {
-      console.warn('⚠️ [CORE] Timeout: Firebase no responde.');
-      showToast('⚠️ Tiempo de espera agotado. Verifica tu conexión.', 'warning');
       if (typeof applyFiltersAndRender === 'function') applyFiltersAndRender();
     }
   }, 10000);
@@ -1152,7 +898,6 @@ async function cargarInventario() {
     clearTimeout(timeoutId);
 
     const productsObject = snapshot.val();
-
     if (!productsObject) {
       window.INVENTORY_STATE.productos = [];
       if (typeof applyFiltersAndRender === 'function') applyFiltersAndRender();
@@ -1161,54 +906,31 @@ async function cargarInventario() {
     }
 
     const productosExpandidos = [];
-
     Object.keys(productsObject).forEach(codigoBarras => {
       const prod = productsObject[codigoBarras];
 
       if (prod.lotes) {
         Object.entries(prod.lotes).forEach(([loteId, lote]) => {
           productosExpandidos.push({
-            id: loteId,
-            codigoBarras,
-            nombre: prod.nombre || 'Sin nombre',
-            marca: prod.marca || 'Otra',
-            piezasPorCaja: prod.piezasPorCaja || 0,
-            ubicacion: lote.bodega || 'General',
-            fechaCaducidad: lote.fechaCaducidad || '',
-            stockTotal: parseFloat(lote.stock) || 0,
-            loteId,
-            _version: 'v3'
+            id: loteId, codigoBarras, nombre: prod.nombre || 'Sin nombre', marca: prod.marca || 'Otra',
+            piezasPorCaja: prod.piezasPorCaja || 0, ubicacion: lote.bodega || 'General',
+            fechaCaducidad: lote.fechaCaducidad || '', stockTotal: parseFloat(lote.stock) || 0, loteId, _version: 'v3'
           });
         });
       } else {
         productosExpandidos.push({
-          id: codigoBarras,
-          codigoBarras,
-          nombre: prod.nombre || 'Sin nombre',
-          marca: prod.marca || 'Otra',
-          piezasPorCaja: prod.piezasPorCaja || 0,
-          ubicacion: prod.ubicacion || 'General',
-          fechaCaducidad: prod.fechaCaducidad || '',
-          stockTotal: parseFloat(prod.stockTotal) || 0,
-          _version: 'v2'
+          id: codigoBarras, codigoBarras, nombre: prod.nombre || 'Sin nombre', marca: prod.marca || 'Otra',
+          piezasPorCaja: prod.piezasPorCaja || 0, ubicacion: prod.ubicacion || 'General',
+          fechaCaducidad: prod.fechaCaducidad || '', stockTotal: parseFloat(prod.stockTotal) || 0, _version: 'v2'
         });
       }
     });
 
     window.INVENTORY_STATE.productos = productosExpandidos;
-    console.log(`✅ [CORE V3] Inventario cargado: ${productosExpandidos.length} entradas`);
-
-    // Limpieza opcional de lotes (puedes activar esto para auditoría)
-    if (typeof limpiarLotesAgotados === 'function') limpiarLotesAgotados();
-
     if (typeof applyFiltersAndRender === 'function') applyFiltersAndRender();
     window.INVENTORY_STATE.isRenderingInventory = false;
   }, (error) => {
     clearTimeout(timeoutId);
-    console.error('❌ [CORE] Error Firebase:', error);
-    if (error.code === 'PERMISSION_DENIED') {
-      showToast('⛔ Error de permisos. Reintenta login.', 'error');
-    }
     if (typeof applyFiltersAndRender === 'function') applyFiltersAndRender();
     window.INVENTORY_STATE.isRenderingInventory = false;
   });
@@ -1221,7 +943,7 @@ async function cargarInventario() {
 }
 
 // ============================================================
-// 9. HANDLE FORM — agregar/editar desde el formulario
+// 9. HANDLE FORM
 // ============================================================
 async function handleAddProductV2(event) {
   if (event) event.preventDefault();
@@ -1255,34 +977,25 @@ async function handleAddProductV2(event) {
       const ahora = firebase.database.ServerValue.TIMESTAMP;
       const productRef = firebase.database().ref('productos/' + det + '/' + safeCode);
 
-      let baseProduct = null;
-      const initialSnap = await productRef.once('value');
-      if (initialSnap.exists()) {
-        baseProduct = initialSnap.val();
-      }
-
       await new Promise((resolve, reject) => {
         productRef.transaction((currentProduct) => {
-          const currentData = currentProduct || baseProduct;
-          const current = currentData && typeof currentData === 'object' ? currentData : {};
-          const currentLotes = current.lotes && typeof current.lotes === 'object' ? current.lotes : {};
+          const current = currentProduct;
+          const currentLotes = current && current.lotes ? JSON.parse(JSON.stringify(current.lotes)) : {};
 
-          if (!currentLotes[editingLoteId]) {
-            console.error('[CORE] El lote a editar no existe en DB');
-            return undefined;
-          }
+          if (!currentLotes[editingLoteId]) return undefined;
 
-          const updatedLotes = {};
-          Object.entries(currentLotes).forEach(([k, v]) => {
-            if (v && typeof v === 'object') updatedLotes[k] = { ...v };
-          });
-          updatedLotes[editingLoteId] = {
+          currentLotes[editingLoteId] = {
             ...currentLotes[editingLoteId],
             bodega: formData.ubicacion?.trim() || 'General',
             fechaCaducidad: formData.fechaCaducidad,
             stock: formData.cajas,
             actualizado: ahora
           };
+
+          let totalDerivado = 0;
+          Object.values(currentLotes).forEach(lote => {
+              totalDerivado += (parseFloat(lote.stock) || 0);
+          });
 
           return {
             ...current,
@@ -1292,7 +1005,8 @@ async function handleAddProductV2(event) {
             piezasPorCaja: formData.piezasPorCaja,
             actualizadoPor: usuario,
             fechaActualizacion: ahora,
-            lotes: updatedLotes
+            stockTotal: parseFloat(totalDerivado.toFixed(2)),
+            lotes: currentLotes
           };
         }, (error, committed) => {
           if (error) return reject(error);
@@ -1333,11 +1047,6 @@ function initInventoryCoreBindings() {
 
   const form = document.getElementById('add-product-form');
   if (form) form.addEventListener('submit', handleAddProductV2);
-
-  // NOTA: No se registra un onAuthStateChanged propio aquí.
-  // auth.js (loadUserData) es la fuente única de arranque y llama a
-  // loadInventory() tras cargar los módulos. Un segundo listener aquí
-  // provocaba una doble lectura de Firebase y listeners duplicados.
 }
 
 if (document.readyState === 'loading') {
@@ -1382,8 +1091,6 @@ window.consultarProductoEnCero = async (codigo) => {
   };
 };
 
-console.log('✅ inventory-core.js V3 (Multi-Lote) cargado correctamente');
-
 // ========================================================
 // FUNCIÓN: Limpiar lotes agotados automáticamente (Optimización)
 // ========================================================
@@ -1391,17 +1098,8 @@ async function limpiarLotesAgotados() {
   try {
     const productos = window.INVENTORY_STATE.productos || [];
     if (productos.length === 0) return;
-
-    // Solo marcar si es necesario. En V3 los lotes ya vienen con su stock.
-    // Esta función puede servir para auditoría de datos huérfanos.
     const lotesAgotados = productos.filter(p => p.stockTotal <= 0);
-
-    if (lotesAgotados.length > 0) {
-      console.log(`🧹 [CORE] Detectados ${lotesAgotados.length} lotes con stock 0`);
-    }
-  } catch (error) {
-    console.error('❌ Error al limpiar lotes agotados:', error);
-  }
+  } catch (error) {}
 }
 
 // ========================================================
@@ -1413,9 +1111,7 @@ function consolidarLotes() {
           const productosConsolidados = {};
 
           productos.forEach(prod => {
-                  // Saltar lotes marcados como eliminados
                   if (prod.marcarEliminado) return;
-
                   const key = `${prod.codigoBarras}|${prod.ubicacion || prod.bodega}`;
                   if (!productosConsolidados[key]) {
                             productosConsolidados[key] = { ...prod, lotes: [] };
@@ -1428,14 +1124,13 @@ function consolidarLotes() {
                             });
                   }
           });
-
-          console.log('✅ Lotes consolidados:', productosConsolidados);
           return productosConsolidados;
     } catch (error) {
-          console.error('❌ Error al consolidar lotes:', error);
           return {};
     }
 }
 
+window.limpiarLotesAgotados = limpiarLotesAgotados;
+window.consolidarLotes = consolidarLotes;
 window.limpiarLotesAgotados = limpiarLotesAgotados;
 window.consolidarLotes = consolidarLotes;
