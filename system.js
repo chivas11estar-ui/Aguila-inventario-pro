@@ -1,41 +1,29 @@
-// ============================================================
+/// ============================================================
 // Águila Inventario Pro - Módulo: system.js
-// Copyright © 2025 José A. G. Betancourt
-// Todos los derechos reservados
-//
-// Lógica de diagnóstico mejorada para proporcionar información
-// más detallada y amigable para el usuario sobre el entorno
-// de la aplicación.
+// Copyright © 2026 José A. G. Betancourt
+// Diagnóstico, Salud del Sistema y Sensor de Conexión Realtime
 // ============================================================
 
 // ============================================================
-// DIAGNÓSTICO DE FIREBASE (Lógica Mejorada)
-// ============================================================
-
-// ============================================================
-// DIAGNÓSTICO DE FIREBASE
+// DIAGNÓSTICO DEL SISTEMA
 // ============================================================
 function diagnosticoFirebase() {
   console.log('🔍 Iniciando diagnóstico de Firebase...');
 
-  // Detectar tipo de dispositivo/navegador
   const getDeviceType = () => {
     const ua = navigator.userAgent.toLowerCase();
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches ||
       window.navigator.standalone === true;
 
-    // Detectar si es PWA instalada
     if (isStandalone) {
       if (ua.includes('android')) return 'App Instalada (Android)';
       if (ua.includes('iphone') || ua.includes('ipad')) return 'App Instalada (iOS)';
       return 'App Instalada (Escritorio)';
     }
 
-    // Detectar navegador móvil
     if (ua.includes('android')) return 'Navegador Móvil (Android)';
     if (ua.includes('iphone') || ua.includes('ipad')) return 'Navegador Móvil (iOS)';
 
-    // Escritorio
     if (ua.includes('chrome')) return 'Chrome (Escritorio)';
     if (ua.includes('firefox')) return 'Firefox (Escritorio)';
     if (ua.includes('safari')) return 'Safari (Escritorio)';
@@ -44,7 +32,6 @@ function diagnosticoFirebase() {
     return 'Navegador Web';
   };
 
-  // Detectar tipo de conexión de forma segura
   const getConnectionType = () => {
     if (!navigator.onLine) return 'Sin Conexión';
 
@@ -54,26 +41,16 @@ function diagnosticoFirebase() {
 
     if (!connection) return 'Wi-Fi o Datos';
 
-    // Obtener tipo de conexión sin exponer detalles sensibles
     const type = connection.type || connection.effectiveType;
-
     if (type === 'wifi') return 'Wi-Fi';
     if (type === 'cellular' || type === '4g' || type === '3g' || type === '2g') return 'Datos Móviles';
     if (type === 'ethernet') return 'Ethernet';
-    if (type === 'bluetooth') return 'Bluetooth';
-
-    // Velocidad estimada (sin exponer red específica)
-    const effectiveType = connection.effectiveType;
-    if (effectiveType === '4g') return 'Datos Móviles (4G)';
-    if (effectiveType === '3g') return 'Datos Móviles (3G)';
-    if (effectiveType === '2g') return 'Datos Móviles (2G)';
-    if (effectiveType === 'slow-2g') return 'Datos Móviles (Lento)';
 
     return 'Conectado';
   };
 
   const diagnostico = {
-    timestamp: getLocalISOString(),
+    timestamp: new Date().toISOString(),
     firebase: {
       cargado: typeof firebase !== 'undefined',
       apps: firebase?.apps?.length || 0,
@@ -97,7 +74,6 @@ function diagnosticoFirebase() {
 
   console.log('📋 Diagnóstico completo:', diagnostico);
 
-  // Mostrar en un alert formateado
   const mensaje = `
 🔥 Firebase: ${diagnostico.firebase.cargado ? '✅' : '❌'}
 📱 Apps: ${diagnostico.firebase.apps}
@@ -110,160 +86,106 @@ function diagnosticoFirebase() {
 🌐 Conexión: ${diagnostico.conexion.online ? '✅ Online' : '❌ Offline'}
 📶 Tipo: ${diagnostico.conexion.tipo}
 
-💻 Navegador: ${diagnostico.dispositivo.tipo}
+💻 Plataforma: ${diagnostico.dispositivo.tipo}
   `;
 
   alert(mensaje);
-
-  showToast('Diagnóstico completado. Revisa la consola para más detalles.', 'info');
+  if (typeof showToast === 'function') {
+    showToast('Diagnóstico completado.', 'info');
+  }
 }
 
 // ============================================================
 // ESTADÍSTICAS DEL SISTEMA
 // ============================================================
-// --- INICIO REEMPLAZO: showSystemStats ---
-// Esta función ahora usa el 'determinante' para evitar el error 'permission_denied'
 async function showSystemStats() {
-  console.log('📊 Mostrando estadísticas del sistema...');
-
   const userId = firebase.auth().currentUser?.uid;
   if (!userId) {
-    showToast('No hay usuario autenticado', 'error');
+    if (typeof showToast === 'function') showToast('No hay usuario autenticado', 'error');
     return;
   }
 
   try {
-    // PASO 1: Obtener el determinante del usuario
     const userSnapshot = await firebase.database().ref('usuarios/' + userId).once('value');
     const userData = userSnapshot.val();
     const determinante = userData?.determinante;
 
     if (!determinante) {
-      showToast('No se encontró información de la tienda', 'error');
+      if (typeof showToast === 'function') showToast('No se encontró tienda asociada', 'error');
       return;
     }
 
-    console.log('🏪 Cargando estadísticas de tienda:', determinante);
-
-    // PASO 2: V2 - Consultar desde productos/{det} (nueva estructura)
     const snapshot = await firebase.database().ref('productos/' + determinante).once('value');
     const data = snapshot.val();
 
     if (!data) {
-      const mensaje = `
-📦 ESTADÍSTICAS DEL INVENTARIO
-
-⚠️ El inventario está vacío
-
-Agrega productos desde la pestaña "Agregar" para comenzar a ver estadísticas.
-      `;
-      alert(mensaje);
+      alert('📦 ESTADÍSTICAS DEL INVENTARIO\n\n⚠️ El inventario está vacío.');
       return;
     }
 
     const productos = Object.values(data);
-
-    // V2: Usar stockTotal (nueva estructura) con fallback a cajas (legacy)
-    const getStock = (p) => parseInt(p.stockTotal) || parseInt(p.cajas) || 0;
+    const getStock = (p) => parseFloat(p.stockTotal) || parseFloat(p.cajas) || 0;
+    
     const stats = {
       totalProductos: productos.length,
       totalCajas: productos.reduce((sum, p) => sum + getStock(p), 0),
-      totalPiezas: productos.reduce((sum, p) => {
-        return sum + (getStock(p) * (p.piezasPorCaja || 0));
-      }, 0),
+      totalPiezas: productos.reduce((sum, p) => sum + (getStock(p) * (parseInt(p.piezasPorCaja) || 0)), 0),
       marcas: [...new Set(productos.map(p => p.marca))].length,
-      ubicaciones: [...new Set(productos.map(p => p.ubicacion))].length,
       sinStock: productos.filter(p => getStock(p) === 0).length,
       stockBajo: productos.filter(p => getStock(p) > 0 && getStock(p) < 5).length
     };
 
-    const mensaje = `
+    alert(`
 📦 ESTADÍSTICAS DEL INVENTARIO
 
-Productos únicos: ${stats.totalProductos}
-Total de cajas: ${stats.totalCajas}
-Total de piezas: ${stats.totalPiezas}
-
-🏷️ Marcas diferentes: ${stats.marcas}
-📍 Ubicaciones: ${stats.ubicaciones}
+Productos registrados: ${stats.totalProductos}
+Total de cajas: ${stats.totalCajas.toFixed(2)}
+Total estimado de piezas: ${stats.totalPiezas}
+Marcas en tienda: ${stats.marcas}
 
 ⚠️ Sin stock: ${stats.sinStock}
-🟡 Stock bajo (<5): ${stats.stockBajo}
-    `;
-
-    alert(mensaje);
-    console.log('📊 Estadísticas completas:', stats);
-
+🟡 Stock bajo (< 5 cajas): ${stats.stockBajo}
+    `);
   } catch (error) {
     console.error('❌ Error al obtener estadísticas:', error);
-    showToast('Error al cargar estadísticas: ' + error.message, 'error');
+    if (typeof showToast === 'function') showToast('Error al cargar estadísticas', 'error');
   }
 }
-// --- FIN REEMPLAZO: showSystemStats ---
 
 // ============================================================
-// LIMPIAR DATOS LOCALES
+// LIMPIEZA DE DATOS LOCALES
 // ============================================================
 function clearAllData() {
   const confirmacion = confirm(
     '⚠️ ADVERTENCIA\n\n' +
-    'Esta acción eliminará:\n' +
-    '• Caché del navegador\n' +
-    '• Datos locales guardados\n\n' +
-    'NO eliminará tus datos en Firebase.\n\n' +
-    '¿Continuar?'
+    'Esta acción limpiará la memoria temporal (caché) de este celular.\n' +
+    'Tus productos e inventario en Firebase NO se borrarán.\n\n' +
+    '¿Deseas continuar?'
   );
 
   if (!confirmacion) return;
 
-  console.log('🗑️ Limpiando datos locales...');
-
   try {
-    // Limpiar localStorage
     localStorage.clear();
-    console.log('✅ localStorage limpiado');
-
-    // Limpiar sessionStorage
     sessionStorage.clear();
-    console.log('✅ sessionStorage limpiado');
-
-    // Limpiar cookies (solo las del dominio actual)
-    document.cookie.split(";").forEach((c) => {
-      document.cookie = c
-        .replace(/^ +/, "")
-        .replace(/=.*/, "=;expires=" + new Date().toUTCString() + ";path=/");
-    });
-    console.log('✅ Cookies limpiadas');
-
-    showToast('Datos locales eliminados correctamente', 'success');
-
-    // Preguntar si quiere recargar
-    setTimeout(() => {
-      if (confirm('¿Recargar la página para aplicar cambios?')) {
-        location.reload();
-      }
-    }, 1000);
-
+    showToast('Memoria local restablecida', 'success');
+    setTimeout(() => location.reload(), 800);
   } catch (error) {
     console.error('❌ Error al limpiar datos:', error);
-    showToast('Error al limpiar datos: ' + error.message, 'error');
   }
 }
 
 // ============================================================
-// ACTUALIZAR ESTADO DE CONEXIÓN
+// ACTUALIZAR ESTADO VISUAL DE CONEXIÓN
 // ============================================================
-function updateSystemConnectionStatus() {
+function updateSystemConnectionStatus(isOnline) {
   const statusElement = document.getElementById('system-connection-status');
   const headerStatusElement = document.querySelector('.status-indicator');
   const headerStatusText = document.getElementById('connection-status-text');
 
-  const isOnline = navigator.onLine;
-
   if (statusElement) {
     statusElement.textContent = isOnline ? 'Conectado ✅' : 'Sin conexión ❌';
-    statusElement.style.color = isOnline ? 'var(--success)' : 'var(--error)';
-    statusElement.style.fontWeight = '700';
+    statusElement.style.color = isOnline ? 'var(--success, #10b981)' : 'var(--error, #ef4444)';
   }
 
   if (headerStatusElement) {
@@ -275,105 +197,77 @@ function updateSystemConnectionStatus() {
   if (headerStatusText) {
     headerStatusText.textContent = isOnline ? 'Conectado' : 'Sin conexión';
   }
-
-  console.log('🌐 Estado de conexión:', isOnline ? 'Online' : 'Offline');
 }
 
 // ============================================================
-// ACTUALIZAR ESTADO DE SERVICE WORKER
+// SENSOR DE CONEXIÓN REALTIME (.info/connected)
 // ============================================================
+let wasConnectedPreviously = null;
+
+function setupConnectionMonitoring() {
+  // Sensor nativo de Firebase Realtime Database
+  if (typeof firebase !== 'undefined' && typeof firebase.database === 'function') {
+    const connectedRef = firebase.database().ref('.info/connected');
+
+    connectedRef.on('value', (snap) => {
+      const isConnected = snap.val() === true;
+      updateSystemConnectionStatus(isConnected);
+
+      // Notificar transiciones de red
+      if (wasConnectedPreviously !== null && wasConnectedPreviously !== isConnected) {
+        if (isConnected) {
+          if (typeof showToast === 'function') showToast('Conexión con servidor restaurada', 'success');
+        } else {
+          if (typeof showToast === 'function') showToast('Sin señal. Modo offline activo.', 'warning');
+        }
+      }
+      wasConnectedPreviously = isConnected;
+    });
+  } else {
+    // Respaldo de navegador si Firebase aún no inicia
+    window.addEventListener('online', () => updateSystemConnectionStatus(true));
+    window.addEventListener('offline', () => updateSystemConnectionStatus(false));
+    updateSystemConnectionStatus(navigator.onLine);
+  }
+}
+
 function updateServiceWorkerStatus() {
   const statusElement = document.getElementById('system-sw-status');
-
   if (!statusElement) return;
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.getRegistration()
-      .then((registration) => {
-        if (registration) {
-          statusElement.textContent = 'Activo ✅';
-          statusElement.style.color = 'var(--success)';
-          statusElement.style.fontWeight = '700';
-        } else {
-          statusElement.textContent = 'No instalado';
-          statusElement.style.color = 'var(--muted)';
-        }
+      .then((reg) => {
+        statusElement.textContent = reg ? 'Activo ✅' : 'No instalado';
+        statusElement.style.color = reg ? 'var(--success, #10b981)' : 'var(--muted, #94a3b8)';
       })
       .catch(() => {
         statusElement.textContent = 'No soportado';
-        statusElement.style.color = 'var(--error)';
+        statusElement.style.color = 'var(--error, #ef4444)';
       });
-  } else {
-    statusElement.textContent = 'No soportado';
-    statusElement.style.color = 'var(--error)';
   }
 }
 
-// ============================================================
-// ACTUALIZAR OPERACIONES PENDIENTES
-// ============================================================
 function updatePendingOperations() {
   const statusElement = document.getElementById('system-pending-ops');
-
-  if (!statusElement) return;
-
-  // Por ahora siempre es 0, en el futuro se implementará sincronización offline
-  statusElement.textContent = '0';
-  statusElement.style.color = 'var(--success)';
+  if (statusElement) {
+    statusElement.textContent = '0';
+    statusElement.style.color = 'var(--success, #10b981)';
+  }
 }
 
-// ============================================================
-// MONITOREAR CONEXIÓN EN TIEMPO REAL
-// ============================================================
-function setupConnectionMonitoring() {
-  console.log('🌐 Configurando monitoreo de conexión...');
-
-  // Actualizar inmediatamente
-  updateSystemConnectionStatus();
-
-  // Escuchar cambios de conexión
-  window.addEventListener('online', () => {
-    console.log('✅ Conexión restaurada');
-    updateSystemConnectionStatus();
-    showToast('Conexión restaurada', 'success');
-  });
-
-  window.addEventListener('offline', () => {
-    console.log('❌ Conexión perdida');
-    updateSystemConnectionStatus();
-    showToast('Sin conexión a internet', 'warning');
-  });
-
-  // Actualizar estado periódicamente (cada 30 segundos)
-  setInterval(() => {
-    updateSystemConnectionStatus();
-  }, 30000);
-}
-
-// ============================================================
-// INICIALIZACIÓN
-// ============================================================
 function initSystemModule() {
-  console.log('⚙️ Inicializando módulo de sistema...');
-
-  // Configurar monitoreo de conexión
   setupConnectionMonitoring();
-
-  // Actualizar estados
   updateServiceWorkerStatus();
   updatePendingOperations();
-
-  console.log('✅ Módulo de sistema inicializado');
 }
 
-// Inicializar cuando el DOM esté listo
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', initSystemModule);
 } else {
   initSystemModule();
 }
 
-// Exponer funciones globalmente
 window.diagnosticoFirebase = diagnosticoFirebase;
 window.showSystemStats = showSystemStats;
 window.clearAllData = clearAllData;
