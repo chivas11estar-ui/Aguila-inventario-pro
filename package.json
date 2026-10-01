@@ -25,10 +25,12 @@
   },
   "type": "commonjs",
   "dependencies": {
-    "tailwindcss": "^4.1.18",
-    "jose": "^5.2.3"
+    "jose": "^5.2.3",
+    "tailwindcss": "^4.1.18"
   },
   "devDependencies": {
-    "@tailwindcss/cli": "^4.2.2"
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "@tailwindcss/cli": "^4.2.2",
+    "firebase": "^12.19.0"
   }
 }
