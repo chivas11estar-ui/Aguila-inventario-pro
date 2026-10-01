@@ -180,8 +180,6 @@ async function loginWithDeterminante(email, password, determinante) {
     window.QA_RUNTIME?.assertQaIdentity?.(normalizedEmail, normalizedDeterminante);
     const auth = getFirebaseAuth();
     const database = getFirebaseDatabase();
-    // Forzar reconexión por si el dispositivo acaba de salir del Modo Avión
-    database.goOnline();
     
     const credential = await auth.signInWithEmailAndPassword(normalizedEmail, password);
     const authUser = credential.user;
@@ -197,7 +195,7 @@ async function loginWithDeterminante(email, password, determinante) {
     // Evitar cuelgue infinito si WebSocket de Firebase está trabado
     const snapshot = await Promise.race([
       profileRef.once('value'),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('NETWORK_TIMEOUT')), 10000))
+      new Promise((_, reject) => setTimeout(() => reject(new Error('NETWORK_TIMEOUT')), 30000))
     ]);
     
     const profile = snapshot.val();
