@@ -1,10 +1,28 @@
 /**
  * Águila Pro - ScannerService (Singleton Persistent Bridge)
- * V6.3 - Unified API & Crash Fix
+ * V6.4 - Universal Mobile & iOS Compatibility Fix
  * Copyright © 2026 José A. G. Betancourt
  */
 
 'use strict';
+
+// Feedback sonoro universal para piso de venta (funciona en Android e iOS)
+function playScanBeep() {
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(1850, ctx.currentTime);
+        gain.gain.setValueAtTime(0.12, ctx.currentTime);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.09);
+    } catch (e) {}
+}
 
 window.ScannerService = {
     persistentStream: null,
@@ -15,8 +33,12 @@ window.ScannerService = {
     lastScannedCode: null,
     lastScanTime: 0,
 
+    isSupported() {
+        return ('BarcodeDetector' in window);
+    },
+
     async requestCamera(target) {
-        console.log("📷 [ScannerService] Solicitando hardware de alta precisión...");
+        console.log("📷 [ScannerService] Solicitando hardware de cámara...");
         
         let videoElement = (target instanceof HTMLElement) ? target : document.querySelector(target);
         
@@ -40,12 +62,12 @@ window.ScannerService = {
         }
 
         try {
+            // Restricciones limpias (compatibles con iOS Safari y Android)
             const constraints = {
                 video: {
-                    facingMode: "environment",
+                    facingMode: { ideal: "environment" },
                     width: { ideal: 1280 },
-                    height: { ideal: 720 },
-                    focusMode: "continuous"
+                    height: { ideal: 720 }
                 },
                 audio: false
             };
@@ -66,7 +88,7 @@ window.ScannerService = {
 
     async applyAdvancedConstraints() {
         const track = this.persistentStream?.getVideoTracks()[0];
-        if (!track) return;
+        if (!track || typeof track.getCapabilities !== 'function') return;
         try {
             const capabilities = track.getCapabilities();
             const constraints = {};
@@ -77,7 +99,7 @@ window.ScannerService = {
 
     async checkTorchCapability() {
         const track = this.persistentStream?.getVideoTracks()[0];
-        if (!track) return;
+        if (!track || typeof track.getCapabilities !== 'function') return;
 
         try {
             const capabilities = track.getCapabilities();
@@ -91,7 +113,7 @@ window.ScannerService = {
                 if (torchBtn) torchBtn.classList.add('hidden');
             }
         } catch (e) {
-            console.log("🔦 Linterna no verificable.");
+            console.log("🔦 Linterna no disponible en este dispositivo.");
         }
     },
 
@@ -106,7 +128,8 @@ window.ScannerService = {
             });
             const torchBtn = document.getElementById('btn-toggle-torch');
             if (torchBtn) {
-                torchBtn.querySelector('span').textContent = this.torchEnabled ? 'flashlight_off' : 'flashlight_on';
+                const icon = torchBtn.querySelector('span');
+                if (icon) icon.textContent = this.torchEnabled ? 'flashlight_off' : 'flashlight_on';
                 torchBtn.style.background = this.torchEnabled ? '#fbbf24' : 'rgba(0,0,0,0.5)';
             }
         } catch (e) {
@@ -124,23 +147,33 @@ window.ScannerService = {
         this.activeVideoElement = videoElement;
         return new Promise((resolve) => {
             videoElement.onloadedmetadata = async () => {
-                try { await videoElement.play(); this.initDetector(); resolve(true); } catch (e) { resolve(false); }
+                try { 
+                    await videoElement.play(); 
+                    this.initDetector(); 
+                    resolve(true); 
+                } catch (e) { 
+                    resolve(false); 
+                }
             };
         });
     },
 
     initDetector() {
-        if (!this.detector && 'BarcodeDetector' in window) {
-            this.detector = new BarcodeDetector({
-                formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'code_93', 'itf', 'qr_code']
-            });
-            console.log("🚀 Detector nativo inicializado con soporte multiformato.");
+        if (!this.detector && this.isSupported()) {
+            try {
+                this.detector = new BarcodeDetector({
+                    formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'code_93', 'itf', 'qr_code']
+                });
+                console.log("🚀 Detector nativo inicializado con aceleración por hardware.");
+            } catch (e) {
+                console.warn("⚠️ Error creando BarcodeDetector:", e);
+            }
         }
     },
 
     async scan(callback) {
-        if (!this.detector && !('BarcodeDetector' in window)) {
-            console.error("❌ BarcodeDetector no disponible.");
+        if (!this.detector && !this.isSupported()) {
+            console.warn("⚠️ Escáner nativo no disponible en este dispositivo.");
             this.isScanning = false;
             return;
         }
@@ -152,90 +185,90 @@ window.ScannerService = {
             if (!this.isScanning || !this.activeVideoElement || this.activeVideoElement.paused) return;
 
             try {
-                const barcodes = await this.detector.detect(this.activeVideoElement);
-                if (barcodes.length > 0) {
-                    const code = barcodes[0].rawValue;
-                    const now = Date.now();
+                if (this.detector) {
+                    const barcodes = await this.detector.detect(this.activeVideoElement);
+                    if (barcodes.length > 0) {
+                        const code = barcodes[0].rawValue;
+                        const now = Date.now();
 
-                    // Debounce: No escanear lo mismo en menos de 2 segundos si es el mismo código
-                    if (code !== this.lastScannedCode || (now - this.lastScanTime > 2000)) {
-                        this.lastScannedCode = code;
-                        this.lastScanTime = now;
-                        
-                        console.log("🎯 Código detectado:", code);
-                        if (navigator.vibrate) navigator.vibrate([70]); // Vibración Android-style
-                        
-                        callback(code);
-                        
-                        if (!window.ScannerService.continuousMode) {
-                            this.isScanning = false;
-                            return; 
+                        // Debounce: 2 segundos entre lecturas del mismo código
+                        if (code !== this.lastScannedCode || (now - this.lastScanTime > 2000)) {
+                            this.lastScannedCode = code;
+                            this.lastScanTime = now;
+                            
+                            console.log("🎯 Código detectado:", code);
+                            playScanBeep();
+                            if (navigator.vibrate) navigator.vibrate([70]);
+                            
+                            callback(code);
+                            
+                            if (!window.ScannerService.continuousMode) {
+                                this.isScanning = false;
+                                return; 
+                            }
                         }
                     }
                 }
             } catch (e) {
-                console.warn("⚠️ Error en ciclo:", e);
+                console.warn("⚠️ Error en ciclo de escaneo:", e);
             }
 
             if (this.isScanning) {
-                // Pequeña pausa para no quemar CPU (15fps es suficiente para barcodes)
-                setTimeout(() => requestAnimationFrame(loop), 60);
+                setTimeout(() => requestAnimationFrame(loop), 65);
             }
         };
         loop();
     },
 
-    // ALIAS DE COMPATIBILIDAD
     stop() {
         this.isScanning = false;
         if (this.activeVideoElement) {
             this.activeVideoElement.pause();
         }
-        console.log("⏸️ [ScannerService] Flujo detenido.");
+        console.log("⏸️ [ScannerService] Flujo pausado.");
     },
 
     stopDataFlow() { this.stop(); },
 
-    /**
-     * MÉTODO HARD-STOP (Mobile Optimization)
-     * Apaga físicamente el hardware de la cámara y libera el buffer de la GPU.
-     */
     hardStop() {
         console.log("🛑 [ScannerService] Apagando hardware de cámara...");
-        
-        // 1. Detener el ciclo de detección
         this.isScanning = false;
         
-        // 2. Limpiar el elemento de video (Libera buffer GPU)
         if (this.activeVideoElement) {
             this.activeVideoElement.pause();
             this.activeVideoElement.srcObject = null;
-            this.activeVideoElement.load(); // Fuerza limpieza del buffer
+            this.activeVideoElement.load();
             this.activeVideoElement = null;
         }
         
-        // 3. Matar físicamente los tracks del MediaStream
         if (this.persistentStream) {
             const tracks = this.persistentStream.getTracks();
             tracks.forEach(track => {
                 track.stop();
-                console.log(`✅ Track detenido: ${track.kind}`);
+                console.log(`✅ Track liberado: ${track.kind}`);
             });
             this.persistentStream = null;
         }
-
-        console.log("🔋 Hardware liberado correctamente.");
+        console.log("🔋 Hardware de cámara liberado.");
     }
 };
 
 /**
  * BRIDGE GLOBAL BLINDADO
- * Soporta: 
- * 1. openScanner(callback)
- * 2. openScanner({ onScan: callback, continuous: bool })
  */
 Object.defineProperty(window, 'openScanner', {
     value: async function(args) {
+        // 1. Verificación previa de compatibilidad (Previene pantalla congelada en iOS Safari)
+        if (!window.ScannerService.isSupported()) {
+            if (typeof showToast === 'function') {
+                showToast("⚠️ Safari/iOS no soporta escaneo por cámara. Ingresa el código o últimos 4 dígitos.", "warning");
+            }
+            // Enfocar automáticamente el campo manual de la pestaña activa
+            const activeInput = document.querySelector('.tab-content.active:not(.hidden) input[type="text"], #search-input, #add-barcode, #refill-barcode, #audit-barcode');
+            if (activeInput) activeInput.focus();
+            return;
+        }
+
         const modal = document.getElementById('scanner-modal');
         const video = document.getElementById('scanner-video');
         if (!modal || !video) {
@@ -243,7 +276,6 @@ Object.defineProperty(window, 'openScanner', {
             return;
         }
 
-        // Determinar callback y modo
         let callback = typeof args === 'function' ? args : (args?.onScan || null);
         window.ScannerService.continuousMode = args?.continuous || false;
 
@@ -253,7 +285,7 @@ Object.defineProperty(window, 'openScanner', {
         }
 
         modal.classList.remove('hidden');
-        modal.classList.add('active'); // Por si se usa CSS para mostrarlo
+        modal.classList.add('active');
 
         const ready = await window.ScannerService.requestCamera(video);
         if (ready) {
@@ -264,27 +296,22 @@ Object.defineProperty(window, 'openScanner', {
                 window.dispatchEvent(barcodeEvent);
                 callback(code);
                 
-                // Si hay un puente global para búsqueda (analytics/etc)
                 if (window.bridgeScanToSearch) window.bridgeScanToSearch(code);
 
-                // Auto-cerrar si no es modo continuo (HARD STOP para liberar hardware)
                 if (!window.ScannerService.continuousMode) {
                     modal.classList.add('hidden');
                     modal.classList.remove('active');
-                    if (window.ScannerService.hardStop) {
-                        window.ScannerService.hardStop();
-                    } else {
-                        window.ScannerService.stop();
-                    }
+                    window.ScannerService.hardStop();
                 }
             });
         } else {
             if (typeof showToast === 'function') showToast("❌ No se pudo acceder a la cámara", "error");
             modal.classList.add('hidden');
+            modal.classList.remove('active');
         }
     },
     writable: false,
     configurable: true
 });
 
-console.log('✅ [SCANNER] Motor V6.3 (API Unified) desplegado.');
+console.log('✅ [SCANNER] Motor V6.4 (Universal Mobile) cargado correctamente.');
