@@ -11,7 +11,7 @@ import { ref, get, set, update, remove, push, serverTimestamp } from "firebase/d
 const STORE = "1001";
 const OTHER = "2002";
 const BARCODE = "7501031311309";
-const ADMIN_UID = "PEGA_AQUI_MI_UID";
+const ADMIN_UID = "ZFKw7ywkfpdNZSTvYL18ULVtNtl2";
 
 let env;
 
