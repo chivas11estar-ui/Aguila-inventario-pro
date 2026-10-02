@@ -1,7 +1,7 @@
 // ============================================================
 // Águila Inventario Pro - inventory-core.js (V3 - Multi-Lote)
 // Soporta el mismo producto en múltiples bodegas y fechas
-// OPTIMIZADO: Lecturas bajo demanda (Sin Listeners Masivos)
+// OPTIMIZADO: Lecturas bajo demanda y Búsqueda Offline
 // Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
@@ -200,71 +200,83 @@ function getCatalogProductRef(codigoBarras) {
 const BASE_CATALOGO_PRODUCTOS = {};
 
 // ============================================================
-// 5. BUSCADOR INTELIGENTE MULTI-TIENDA
+// 5. BUSCADOR INTELIGENTE MULTI-TIENDA (Caché Offline)
 // ============================================================
+let catalogoMemoria = null;
+let busquedaContador = 0;
+
+window.cargarCatalogoCompleto = function() {
+  const local = localStorage.getItem('aguila_catalogo');
+  if (local) {
+    try { catalogoMemoria = JSON.parse(local); } catch (e) { console.error("Error leyendo caché", e); }
+  }
+  
+  if (typeof firebase !== 'undefined' && typeof firebase.database === 'function') {
+    firebase.database().ref('catalogoProductos').once('value')
+      .then(snap => {
+        const data = snap.val() || {};
+        catalogoMemoria = data;
+        localStorage.setItem('aguila_catalogo', JSON.stringify(data));
+      })
+      .catch(err => console.warn("Modo offline activo para búsquedas"));
+  }
+};
+
 async function buscarCatalogoPorNombre(query) {
   if (!query || query.trim().length < 2) return [];
+  
+  busquedaContador++;
+  const idBusqueda = busquedaContador;
+  
   const strip = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const cleanTerm = strip(query);
   const terms = cleanTerm.split(/\s+/).filter(Boolean);
 
-  let catalog = {};
+  return new Promise((resolve) => {
+    let catalog = {};
 
-  // CORRECCIÓN A4: Para el buscador general, usamos un query limitado en lugar de jalar todo el nodo.
-  // Buscamos productos en caché local primero (INVENTORY_STATE)
-  if (window.INVENTORY_STATE?.productos && Array.isArray(window.INVENTORY_STATE.productos)) {
-    window.INVENTORY_STATE.productos.forEach(p => {
-      const code = p.codigoBarras || p.codigo;
-      if (code && p.nombre && !catalog[code]) {
-        catalog[code] = {
-          nombre: p.nombre,
-          marca: p.marca || 'Otra',
-          piezasPorCaja: Number(p.piezasPorCaja) || 24
-        };
-      }
-    });
-  }
-
-  // Descarga bajo demanda desde Firebase Catálogo usando límite para no congelar.
-  if (typeof firebase !== 'undefined' && typeof firebase.database === 'function') {
-    try {
-      const snap = await firebase.database().ref('catalogoProductos')
-          .orderByKey()
-          .limitToLast(300) // Límite de seguridad
-          .once('value');
-      const val = snap.val();
-      if (val && typeof val === 'object') {
-        catalog = { ...catalog, ...val };
-      }
-    } catch (e) {
-      console.warn("⚠️ [CORE] No se pudo acceder al catálogo rápido:", e);
+    if (window.INVENTORY_STATE?.productos && Array.isArray(window.INVENTORY_STATE.productos)) {
+      window.INVENTORY_STATE.productos.forEach(p => {
+        const code = p.codigoBarras || p.codigo;
+        if (code && p.nombre && !catalog[code]) {
+          catalog[code] = {
+            nombre: p.nombre,
+            marca: p.marca || 'Otra',
+            piezasPorCaja: Number(p.piezasPorCaja) || 24
+          };
+        }
+      });
     }
-  }
 
-  const items = Object.entries(catalog).map(([codigo, data]) => ({ codigo, ...data }));
+    if (catalogoMemoria) {
+       Object.keys(catalogoMemoria).forEach(code => {
+           if(!catalog[code]) catalog[code] = catalogoMemoria[code];
+       });
+    }
 
-  return items
-    .filter(p => {
-      const combined = strip((p.nombre || '') + ' ' + (p.marca || '') + ' ' + (p.codigo || ''));
-      return terms.every(t => combined.includes(t));
-    })
-    .sort((a, b) => {
-      const aName = strip(a.nombre);
-      const bName = strip(b.nombre);
-      const aInName = terms.every(t => aName.includes(t)) ? 2 : (terms.some(t => aName.includes(t)) ? 1 : 0);
-      const bInName = terms.every(t => bName.includes(t)) ? 2 : (terms.some(t => bName.includes(t)) ? 1 : 0);
-      if (aInName !== bInName) return bInName - aInName;
-      return a.nombre.localeCompare(b.nombre);
-    })
-    .slice(0, 25);
+    const items = Object.entries(catalog).map(([codigo, data]) => ({ codigo, ...data }));
+
+    const resultados = items
+      .filter(p => {
+        const combined = strip((p.nombre || '') + ' ' + (p.marca || '') + ' ' + (p.codigo || ''));
+        return terms.every(t => combined.includes(t));
+      })
+      .sort((a, b) => {
+        const aName = strip(a.nombre);
+        const bName = strip(b.nombre);
+        const aInName = terms.every(t => aName.includes(t)) ? 2 : (terms.some(t => aName.includes(t)) ? 1 : 0);
+        const bInName = terms.every(t => bName.includes(t)) ? 2 : (terms.some(t => bName.includes(t)) ? 1 : 0);
+        if (aInName !== bInName) return bInName - aInName;
+        return (a.nombre || '').localeCompare(b.nombre || '');
+      })
+      .slice(0, 25);
+
+    if (idBusqueda === busquedaContador) {
+      resolve(resultados);
+    }
+  });
 }
 
-/**
- * CORRECCIÓN A4: DESACTIVADO.
- * Esta función fue desactivada intencionalmente para detener la fuga de datos masiva
- * que provocaban los listeners (child_added, child_changed, child_removed)
- * sobre todo el catálogo de todos los usuarios de la app.
- */
 function iniciarSincronizacionEnTiempoRealCatalogo() {
     console.log('🛡️ [CORE] Sincronización masiva de catálogo desactivada (Modo Rendimiento Bajo Demanda Activo).');
     return;
@@ -294,7 +306,6 @@ async function buscarProductoPorCodigo(codigoBarras) {
     const snapshot = await ref.once('value');
 
     if (!snapshot.exists()) {
-      // BÚSQUEDA BAJO DEMANDA: Solo traemos el producto escaneado desde el catálogo global.
       const catalogRef = getCatalogProductRef(safeCode);
       const catalogSnapshot = catalogRef ? await catalogRef.once('value') : null;
 
@@ -364,6 +375,7 @@ async function buscarProductoPorCodigo(codigoBarras) {
   }
 }
 
+// ============================================================
 // 6. GUARDAR PRODUCTO
 // ============================================================
 async function guardarProducto(formData) {
@@ -446,7 +458,6 @@ async function guardarProducto(formData) {
       const stockActual = parseFloat(currentLote.stock) || 0;
       const stockFinal = parseFloat((stockActual + cajasLlegadas).toFixed(2));
 
-      // CORRECCIÓN M1: Asegurar actualización del stock global derivado en llegada
       const syncedLotes = {};
       let totalSum = 0;
       Object.entries(currentLotes).forEach(([k, v]) => {
@@ -543,7 +554,6 @@ async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) 
                 lotes[loteId].actualizado = firebase.database.ServerValue.TIMESTAMP;
             }
             
-            // Recalcular stock global derivado (M1)
             let nuevoStockTotal = 0;
             Object.values(lotes).forEach(lote => {
                 nuevoStockTotal += (parseFloat(lote.stock) || 0);
@@ -609,7 +619,7 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
       if (stockDisponible + 0.01 < cantidadSolicitada) return undefined;
 
       let pendiente = cantidadSolicitada;
-      const lotesActualizados = JSON.parse(JSON.stringify(current.lotes)); // Deep Copy (M1)
+      const lotesActualizados = JSON.parse(JSON.stringify(current.lotes));
       const detalle = [];
       let totalDerivado = 0;
 
@@ -692,7 +702,7 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
         return undefined;
       }
 
-      const lotes = JSON.parse(JSON.stringify(current.lotes)); // Deep Copy (M1)
+      const lotes = JSON.parse(JSON.stringify(current.lotes));
       const loteDest = lotes[loteDestinoId];
       if (!loteDest) return undefined;
 
@@ -781,7 +791,7 @@ async function reubicarStockAuditoria({ codigoBarras, bodegaDestino, cajasContad
       const current = currentProduct;
       if (!current) return undefined;
 
-      const lotes = current.lotes && typeof current.lotes === 'object' ? JSON.parse(JSON.stringify(current.lotes)) : {}; // Deep Copy (M1)
+      const lotes = current.lotes && typeof current.lotes === 'object' ? JSON.parse(JSON.stringify(current.lotes)) : {};
       const targetFecha = (fechaCaducidad || '').trim();
 
       let destKey = loteDestinoId;
@@ -873,7 +883,7 @@ async function reubicarStockAuditoria({ codigoBarras, bodegaDestino, cajasContad
 }
 
 // ============================================================
-// 8. CARGAR INVENTARIO — Mantiene On(Value) porque es la vista principal, pero sin fugas.
+// 8. CARGAR INVENTARIO
 // ============================================================
 async function cargarInventario() {
   const det = await getCachedDeterminante();
@@ -1037,7 +1047,6 @@ async function handleAddProductV2(event) {
     showToast('❌ ' + error.message, 'error');
   }
 }
-
 // ============================================================
 // INICIALIZACIÓN
 // ============================================================
@@ -1082,6 +1091,7 @@ window.cargarInventario = cargarInventario;
 window.getProductRef = getProductRef;
 window.getCatalogProductRef = getCatalogProductRef;
 window.handleAddProductV2 = handleAddProductV2;
+window.cargarCatalogoCompleto = window.cargarCatalogoCompleto;
 
 window.consultarProductoEnCero = async (codigo) => {
   const p = await buscarProductoPorCodigo(codigo);
@@ -1090,7 +1100,6 @@ window.consultarProductoEnCero = async (codigo) => {
     producto: p
   };
 };
-
 // ========================================================
 // FUNCIÓN: Limpiar lotes agotados automáticamente (Optimización)
 // ========================================================
@@ -1130,7 +1139,5 @@ function consolidarLotes() {
     }
 }
 
-window.limpiarLotesAgotados = limpiarLotesAgotados;
-window.consolidarLotes = consolidarLotes;
 window.limpiarLotesAgotados = limpiarLotesAgotados;
 window.consolidarLotes = consolidarLotes;
