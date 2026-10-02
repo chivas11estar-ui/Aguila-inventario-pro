@@ -766,7 +766,7 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
 }
 
 // ============================================================
-// 7.3 REUBICACIÓN ATÓMICA PARA AUDITORÍA
+// 7.3 REUBICACIÓN ATÓMICA PARA AUDITORÍA (SOLO ROBA DE RECEPCIÓN)
 // ============================================================
 async function reubicarStockAuditoria({ codigoBarras, bodegaDestino, cajasContadas, fechaCaducidad = '', loteDestinoId = null }) {
   const det = await getCachedDeterminante();
@@ -783,7 +783,6 @@ async function reubicarStockAuditoria({ codigoBarras, bodegaDestino, cajasContad
   const usuario = firebase.auth().currentUser?.email || 'sistema';
 
   const productRef = firebase.database().ref(`productos/${det}/${safeCode}`);
-
   let auditoriaMetadata = {};
 
   return new Promise((resolve, reject) => {
@@ -798,44 +797,44 @@ async function reubicarStockAuditoria({ codigoBarras, bodegaDestino, cajasContad
       if (!destKey || !lotes[destKey]) {
         const matched = Object.keys(lotes).find(k => {
           const l = lotes[k];
-          if (!l) return false;
-          return normFn(l.bodega).toLowerCase() === bDestNorm.toLowerCase() &&
-                 (l.fechaCaducidad || '').trim() === targetFecha;
+          return l && normFn(l.bodega).toLowerCase() === bDestNorm.toLowerCase() && (l.fechaCaducidad || '').trim() === targetFecha;
         });
         destKey = matched || generarLoteId(bodegaDestino, targetFecha);
       }
 
       if (!lotes[destKey]) {
-        lotes[destKey] = {
-          bodega: bodegaDestino,
-          fechaCaducidad: targetFecha,
-          stock: 0,
-          actualizado: ahora
-        };
+        lotes[destKey] = { bodega: bodegaDestino, fechaCaducidad: targetFecha, stock: 0, actualizado: ahora };
       }
 
-      const stockDestActual = parseFloat(lotes[destKey].stock) || 0;
+      // Calcular el stock TOTAL actual de la bodega destino
+      let stockDestActual = 0;
+      Object.keys(lotes).forEach(k => {
+        const l = lotes[k];
+        if (l && normFn(l.bodega).toLowerCase() === bDestNorm.toLowerCase()) {
+          stockDestActual += parseFloat(l.stock) || 0;
+        }
+      });
+
       const delta = conteoFinal - stockDestActual;
       let pendienteReubicar = delta;
       let totalTomado = 0;
       const movimientosDetalle = [];
 
+      // Si necesitamos más cajas (delta positivo), SOLO tomamos de Recepción
       if (delta > 0.0001) {
         const lotesOrigen = Object.entries(lotes)
           .filter(([k, l]) => {
-            if (k === destKey || !l) return false;
-            const mismaBodega = normFn(l.bodega).toLowerCase() === bDestNorm.toLowerCase();
-            return !mismaBodega && (parseFloat(l.stock) || 0) > 0.0001;
+            if (!l) return false;
+            // REGLA DE ORO: Solo se permite robar stock de "Recepción"
+            const esRecepcion = normFn(l.bodega).toLowerCase() === RECEPTION.toLowerCase();
+            return esRecepcion && (parseFloat(l.stock) || 0) > 0.0001;
           })
           .map(([k, l]) => ({
             loteId: k, bodega: l.bodega, fechaCaducidad: l.fechaCaducidad || '',
             stock: parseFloat(l.stock) || 0,
-            esRecepcion: normFn(l.bodega).toLowerCase() === RECEPTION.toLowerCase(),
             mismaCaducidad: (l.fechaCaducidad || '').trim() === targetFecha
           }))
           .sort((a, b) => {
-            if (a.esRecepcion && !b.esRecepcion) return -1;
-            if (!a.esRecepcion && b.esRecepcion) return 1;
             if (a.mismaCaducidad && !b.mismaCaducidad) return -1;
             if (!a.mismaCaducidad && b.mismaCaducidad) return 1;
             return 0;
@@ -858,7 +857,16 @@ async function reubicarStockAuditoria({ codigoBarras, bodegaDestino, cajasContad
         }
       }
 
-      lotes[destKey] = { ...lotes[destKey], stock: conteoFinal, actualizado: ahora };
+      // CONSOLIDAR: Borrar todos los demás lotes residuales de ESTA MISMA bodega
+      Object.keys(lotes).forEach(k => {
+        const l = lotes[k];
+        if (l && normFn(l.bodega).toLowerCase() === bDestNorm.toLowerCase() && k !== destKey) {
+          delete lotes[k];
+        }
+      });
+
+      // Sobrescribir con el conteo final absoluto
+      lotes[destKey] = { ...lotes[destKey], stock: conteoFinal, actualizado: ahora, fechaCaducidad: targetFecha };
 
       auditoriaMetadata = {
         destLoteId: destKey, cajasContadas: conteoFinal, stockDestinoPrevio: stockDestActual,
