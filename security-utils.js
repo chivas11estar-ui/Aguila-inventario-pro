@@ -56,5 +56,22 @@ window.decryptData = function(cipherText) {
     // En un passthrough puro, devolvemos el valor recibido.
     return cipherText;
 };
+window.withTimeout = function(promise, ms, etiqueta) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`TIMEOUT:${etiqueta}`));
+    }, ms);
+    
+    promise
+      .then(value => {
+        clearTimeout(timer);
+        resolve(value);
+      })
+      .catch(err => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+};
 
 console.log('🛡️ Security Utils: Funciones de escape y modo Passthrough activos.');
