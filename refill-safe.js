@@ -1,6 +1,7 @@
 // ============================================================
 // Águila Inventario Pro - refill-safe.js (V6 - FULL INTEGRATION)
 // Sincronizado con Excel, Promedios y Auditoría
+// OPTIMIZADO: Timeout de red y desbloqueo de interfaz (Modo Ferrari)
 // Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
@@ -23,7 +24,6 @@ function safeEscape(str) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
-
 
 function createRefillOperationId() {
   const randomPart = Math.random().toString(36).slice(2, 10);
@@ -85,13 +85,10 @@ async function markRefillReconciliationRequired(det, operationId, error) {
       requiereReconciliacion: true
     });
   } catch (markError) {
-    // Si el movimiento ya fue confirmado (tipo != operacion_pendiente),
-    // la regla lo rechazará. Eso es correcto: el movimiento ya quedó cerrado.
     console.error('❌ No se pudo marcar reconciliación para ' + operationId +
       ' (probablemente ya confirmado):', markError.message);
   }
 }
-
 
 // 1. CONFIGURACIÓN DE INTERFAZ
 window.setRefillModeSafe = function(mode) {
@@ -239,7 +236,6 @@ function initRefillAutocomplete() {
   });
 }
 
-// Ejecutar al cargar
 setTimeout(initRefillAutocomplete, 1000);
 
 // 2. BÚSQUEDA Y SELECCIÓN
@@ -247,7 +243,6 @@ window.searchProductForRefillSafe = async function(barcode) {
   if (!barcode || !barcode.trim()) return;
   const cleanCode = barcode.trim();
 
-  // Si el promotor escribió un nombre en vez de un código (ej. "marias", "doritos"):
   const isCode = /^[0-9]+$/.test(cleanCode) || cleanCode.startsWith('AUTO-') || cleanCode.startsWith('QA-');
   if (!isCode && cleanCode.length >= 2) {
     const results = typeof window.buscarCatalogoPorNombre === 'function'
@@ -268,7 +263,6 @@ window.searchProductForRefillSafe = async function(barcode) {
     const producto = searchFn ? await searchFn(cleanCode) : null;
     const isEntryOrReception = (refillMode === 'entry' || refillMode === 'reception');
 
-    // Si no existe en tienda ni en catálogo y es modo salida
     if ((!producto || (!producto._exists && !producto._catalogExists)) && !isEntryOrReception) {
       showToast('❌ Producto no registrado para salidas', 'error');
       limpiarFormularioRefillSafe();
@@ -279,7 +273,6 @@ window.searchProductForRefillSafe = async function(barcode) {
     const marcaSelect = document.getElementById('refill-marca');
     const piezasInput = document.getElementById('refill-piezas');
 
-    // Caso 1: Producto nuevo en tienda (puede venir del catálogo global o ser alta manual)
     if (!producto || !producto._exists) {
       const fromCatalog = Boolean(producto?._catalogExists);
       const currentSelectedMarca = document.getElementById('refill-marca')?.value?.trim();
@@ -318,7 +311,6 @@ window.searchProductForRefillSafe = async function(barcode) {
       return;
     }
 
-    // Caso 2: Producto existente en la tienda
     refillCurrentProduct = producto;
     if (nombreInput) {
       nombreInput.value = producto.nombre;
@@ -353,7 +345,6 @@ function renderLoteSelector(lotes) {
   const getEstandar = window.getBodegasEstandarParaMarca || (() => ['Botana 1', 'Botana 2', 'Botana 3', 'Botana 4']);
   const bodegasEstandar = getEstandar(marca);
 
-  // Consolidar existencias por bodega física real
   const stockPorBodega = {};
   (lotes || []).forEach(l => {
     const bName = window.normalizarNombreBodega ? window.normalizarNombreBodega(l.bodega) : (l.bodega || 'General').trim();
@@ -393,7 +384,7 @@ function renderLoteSelector(lotes) {
           <div>
             <strong style="color:#10b981; font-size:14px; display:block; font-weight:800;">Recepción Ferrari Activa</strong>
             <small style="font-size:12px; color:var(--text); font-weight:600; display:block; margin-top:2px;">
-              Destino automático: <strong>📥 Recepción</strong>. Recibe tus cajas a toda velocidad sin decidir bodega física ahora; se distribuirán cuando audites las bodegas oficiales.
+              Destino automático: <strong>📥 Recepción</strong>.
             </small>
           </div>
         </div>
@@ -405,7 +396,6 @@ function renderLoteSelector(lotes) {
   }
 
   if (refillMode === 'entry') {
-    // Modo Entrada: Ofrecer bodegas estándar según categoría + bodegas ocasionales con stock
     html += `<p style="font-size:13px; font-weight:800; color:var(--text); margin-bottom:8px;">
               📍 Selecciona bodega de destino (${safeEscape(marca)}):
             </p>`;
@@ -424,7 +414,6 @@ function renderLoteSelector(lotes) {
     });
     html += `</div>`;
 
-    // Si existen bodegas ocasionales con stock que no son estándar (ej. Azúcar, Aceites)
     const bodegasOcasionales = Object.keys(stockPorBodega).filter(b => !bodegasEstandar.includes(b) && stockPorBodega[b] > 0);
     if (bodegasOcasionales.length > 0) {
       html += `<p style="font-size:12px; font-weight:800; color:var(--warning); margin-bottom:6px;">⚠️ Bodegas de Desborde con stock activo:</p>
@@ -442,7 +431,6 @@ function renderLoteSelector(lotes) {
       html += `</div>`;
     }
   } else {
-    // Modos de Salida (Rellenar anaquel / Piezas): Elegir lote con stock para descontar
     const validLotes = (lotes || []).filter(l => (parseFloat(l.stock) || 0) > 0);
     if (validLotes.length > 0) {
       html += `<p style="font-size:13px; font-weight:800; color:var(--text); margin-bottom:8px;">Selecciona de qué bodega/lote tomar:</p>
@@ -468,21 +456,18 @@ function renderLoteSelector(lotes) {
 
   infoDiv.innerHTML = html;
 
-  // Listeners para botones de bodega en modo Entrada
   infoDiv.querySelectorAll('.aguila-bodega-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       window.seleccionarBodegaDestino(btn.dataset.bodega);
     });
   });
 
-  // Listeners para botones de lote en modo Salida
   infoDiv.querySelectorAll('.aguila-lote-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       window.seleccionarLote(btn.dataset.loteId, btn.dataset.bodega);
     });
   });
 
-  // En modo Entrada, preseleccionar por defecto la primera bodega estándar si no hay nada escrito o si cambió de marca
   refillCurrentLoteId = null;
   if (refillMode === 'entry') {
     const currentWh = document.getElementById('refill-warehouse')?.value?.trim();
@@ -532,15 +517,12 @@ function actualizarVisibilidadManualEntry() {
       warehouseInput.value = RECEPTION;
     }
   } else if (refillMode === 'entry') {
-    // En modo Entrada, la caducidad NUNCA debe ocultarse:
-    // el promotor debe poder registrar la caducidad de la nueva llegada.
     if (expiryGroup) expiryGroup.style.display = 'block';
     if (warehouseInput) {
       warehouseInput.readOnly = false;
       warehouseInput.placeholder = "Selecciona o escribe la bodega";
     }
   } else {
-    // Otros modos (salida, piezas)
     if (expiryGroup) expiryGroup.style.display = 'none';
     if (warehouseInput) {
       warehouseInput.readOnly = true;
@@ -551,9 +533,6 @@ function actualizarVisibilidadManualEntry() {
 
 // 3. PROCESAMIENTO Y ACTUALIZACIÓN DE ANALÍTICA
 async function executeRefillOperation(operation) {
-  const submitBtn = document.querySelector('#refill-form button[type="submit"]');
-  if (submitBtn) submitBtn.disabled = true;
-
   const {
     operationId,
     product,
@@ -642,9 +621,6 @@ async function executeRefillOperation(operation) {
 
     const cajasConfirmadas = parseFloat(result.totalMovido ?? totalCajas) || 0;
 
-    // Sanitizar el detalle antes de escribir en Firebase: Realtime DB
-    // rechaza valores `undefined` en .update(). Garantizamos que cada
-    // bodega/lote/tomado exista (evita "values argument contains undefined").
     const bodegasAfectadas = (Array.isArray(result.detalle) ? result.detalle : []).map((d) => ({
       loteId: d?.loteId != null ? String(d.loteId) : '',
       bodega: (d?.bodega ?? '').trim() || 'General',
@@ -666,10 +642,6 @@ async function executeRefillOperation(operation) {
       usuario
     });
 
-    // --- Operación completada exitosamente ---
-    // Todo lo que sigue es actualización de UI / estadísticas.
-    // Un fallo aquí NO debe disparar reconciliación ni mostrar error,
-    // porque el stock ya se restó y el movimiento ya se cerró.
     try {
       if (typeof window.loadStats === 'function') await window.loadStats();
       if (typeof window.loadInventory === 'function') await window.loadInventory();
@@ -677,10 +649,9 @@ async function executeRefillOperation(operation) {
       console.warn('⚠️ [refill] Operación exitosa pero falló la recarga de UI:', uiErr.message);
     }
 
-    showToast('✅ Éxito: Inventario y Estadísticas actualizadas', 'success');
+    showToast('✅ Éxito: Inventario actualizado', 'success');
     limpiarFormularioRefillSafe();
 
-    // UX Ferrari: Mantener foco para el siguiente escaneo
     if (refillMode === 'reception') {
       const searchEl = document.getElementById('refill-name-search');
       if (typeof searchEl?.focus === 'function') searchEl.focus();
@@ -703,17 +674,18 @@ async function executeRefillOperation(operation) {
       }
     }
     throw error;
-  } finally {
-    if (submitBtn) submitBtn.disabled = false;
   }
 }
 
+// CORRECCIÓN PRINCIPAL: ENVOLTURA CON TIMEOUT Y GESTIÓN DEL BOTÓN SUBMIT
 window.handleRefillSubmitSafe = function(event) {
   if (event) event.preventDefault();
   if (refillSubmitPromise) return refillSubmitPromise;
 
+  const submitBtn = document.querySelector('#refill-form button[type="submit"]');
+  if (submitBtn) submitBtn.disabled = true; // Bloquea el botón al instante
+
   const activePromise = (async () => {
-    // Auto-resolución inteligente por nombre o código sin forzar escaneo
     if (!refillCurrentProduct) {
       const nameSearchVal = document.getElementById('refill-name-search')?.value?.trim() || '';
       const nameInputVal = document.getElementById('refill-nombre')?.value?.trim() || '';
@@ -732,8 +704,6 @@ window.handleRefillSubmitSafe = function(event) {
           if (barcodeInput) barcodeInput.value = best.codigo;
           await window.searchProductForRefillSafe(best.codigo);
         } else {
-          // Producto no catalogado recibido en caja sellada:
-          // No obligamos al promotor a romper la caja para escanear
           const autoBarcode = barcodeVal || ('AUTO-' + Date.now());
           const barcodeInput = document.getElementById('refill-barcode');
           if (barcodeInput) barcodeInput.value = autoBarcode;
@@ -777,11 +747,12 @@ window.handleRefillSubmitSafe = function(event) {
       showToast('⚠️ ' + error.message, 'warning');
       return { success: false, reason: 'INVALID_QUANTITY', error };
     }
+    
     const pieces = parseInt(document.getElementById('refill-pieces').value) || 0;
     const totalCajas = parseFloat((boxes + (pieces / ppc)).toFixed(2));
 
     if (totalCajas <= 0) {
-      showToast('⚠️ Cantidad inválida', 'warning');
+      showToast('⚠️️ Cantidad inválida', 'warning');
       return { success: false, reason: 'INVALID_QUANTITY' };
     }
 
@@ -799,17 +770,24 @@ window.handleRefillSubmitSafe = function(event) {
       ppc
     };
 
-    return await executeRefillOperation(operation);
+    // ENVUELTO EN TIMEOUT DE 20 SEGUNDOS
+    return await window.withTimeout(executeRefillOperation(operation), 20000, "RefillExecute");
   })()
     .catch((error) => {
-      showToast('❌ ' + error.message, 'error');
+      if (error && error.message && error.message.includes("TIMEOUT")) {
+        alert("Sin conexión estable. La red falló. Revisa 'Movimientos' antes de volver a escanear.");
+      } else {
+        showToast('❌ ' + (error.message || error), 'error');
+      }
       return { success: false, error };
     })
     .finally(() => {
+      // SIEMPRE SE LIBERA LA PROMESA Y EL BOTÓN, AÚN SI FALLA LA RED
       if (refillSubmitPromise === activePromise) {
         refillSubmitPromise = null;
         refillActiveOperationId = null;
       }
+      if (submitBtn) submitBtn.disabled = false;
     });
 
   refillSubmitPromise = activePromise;
@@ -842,6 +820,7 @@ function initRefillSafeBindings() {
   document.getElementById('btn-refill-mode-pieces')?.addEventListener('click', () => window.setRefillModeSafe('pieces'));
   document.getElementById('btn-refill-mode-entry')?.addEventListener('click', () => window.setRefillModeSafe('entry'));
   document.getElementById('btn-refill-mode-reception')?.addEventListener('click', () => window.setRefillModeSafe('reception'));
+  
   document.getElementById('refill-marca')?.addEventListener('change', (e) => {
     const newMarca = e.target.value?.trim();
     if (!newMarca) return;
@@ -850,6 +829,19 @@ function initRefillSafeBindings() {
     }
     renderLoteSelector(refillCurrentProduct?.lotes || []);
   });
+
+  // Limpiar selección de producto si el usuario escribe nuevamente en los campos
+  const clearSelectionFn = () => {
+    if (refillCurrentProduct) {
+      refillCurrentProduct = null;
+      refillCurrentLoteId = null;
+      const info = document.getElementById('refill-product-info');
+      if (info) info.style.display = 'none';
+    }
+  };
+  document.getElementById('refill-name-search')?.addEventListener('input', clearSelectionFn);
+  document.getElementById('refill-barcode')?.addEventListener('input', clearSelectionFn);
+
   initRefillAutocomplete();
 }
 
