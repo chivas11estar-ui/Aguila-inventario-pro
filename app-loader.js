@@ -22,25 +22,28 @@
 
   // Librería diferida (solo bajo demanda)
   const XLSX_SRC = 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
+  // Reporte de Excel con diseño: ExcelJS (externo) + excel-report.js (propio)
+  const EXCELJS_SRC = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+  const EXCEL_REPORT_SRC = 'excel-report.js?v=1.0';
 
   // Fase 1: módulos base (mismo origin), cargados en paralelo.
   const CORE_MODULES = [
-    'security-utils.js?v=1.2',
+    'security-utils.js?v=1.3',
     'ui.js?v=1.9',
     'listener-manager.js?v=1.0',
-    'inventory-core.js?v=6.5',
+    'inventory-core.js?v=6.6',
     'scanner-mlkit.js?v=7.2',
-    'refill-safe.js?v=6.8',
+    'refill-safe.js?v=6.9',
     'inventory.js?v=3.3',
     'search-controller.js?v=1.1',
     'lote-mover.js?v=1.1',
-    'app.js?v=2.3',
+    'app.js?v=2.4',
     'audit.js?v=3.2',
     'system.js?v=1.3',
     'weather.js?v=1.7',
     'profile.js?v=1.8',
     'profile-ui.js?v=2.3',
-    'analytics.js?v=1.9',
+    'analytics.js?v=2.0',
     'ai-phrases.js?v=1.6',
     'phrases.js?v=1.4'
   ];
@@ -72,6 +75,16 @@
   window.ensureAguilaXLSX = async function ensureAguilaXLSX() {
     if (window.XLSX) return;
     await loadScriptOnce(XLSX_SRC);
+  };
+
+  // Carga bajo demanda del reporte de Excel. Si ExcelJS no carga (sin señal),
+  // excel-report.js descarga un CSV simple en su lugar.
+  window.ensureAguilaExcelReport = async function ensureAguilaExcelReport() {
+    if (!window.ExcelJS) {
+      try { await loadScriptOnce(EXCELJS_SRC); }
+      catch (e) { console.warn('ExcelJS no disponible, se usará CSV:', e.message); }
+    }
+    if (!window.AguilaExcel) await loadScriptOnce(EXCEL_REPORT_SRC);
   };
 
   window.loadAguilaAppModules = function loadAguilaAppModules() {
