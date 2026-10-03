@@ -26,6 +26,40 @@ function getFirebaseDatabase() {
   return firebase.database();
 }
 
+/**
+ * Limita el tiempo de espera de una operación de red.
+ * @param {Promise} promise Operación a esperar.
+ * @param {number} ms Milisegundos máximos.
+ * @param {string} codigo Mensaje del Error si se agota el tiempo.
+ */
+function loginConLimite(promise, ms, codigo) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(codigo)), ms);
+    promise.then(
+      (valor) => { clearTimeout(timer); resolve(valor); },
+      (error) => { clearTimeout(timer); reject(error); }
+    );
+  });
+}
+
+/**
+ * Lee el perfil; si la conexión en tiempo real está trabada, la reinicia y reintenta una vez.
+ */
+async function leerPerfilConReintento(database, profileRef) {
+  try {
+    return await loginConLimite(profileRef.once('value'), 20000, 'NETWORK_TIMEOUT');
+  } catch (error) {
+    if (error.message !== 'NETWORK_TIMEOUT') throw error;
+    console.warn('⚠️ Realtime Database sin respuesta: reiniciando conexión y reintentando...');
+    try {
+      database.goOffline();
+      await new Promise((r) => setTimeout(r, 400));
+      database.goOnline();
+    } catch (_) { /* sin efecto */ }
+    return await loginConLimite(profileRef.once('value'), 25000, 'NETWORK_TIMEOUT');
+  }
+}
+
 async function requireQaRuntimeReady() {
   if (window.FIREBASE_READY) await window.FIREBASE_READY;
   if (window.QA_RUNTIME?.requireReady) await window.QA_RUNTIME.requireReady();
@@ -181,7 +215,9 @@ async function loginWithDeterminante(email, password, determinante) {
     const auth = getFirebaseAuth();
     const database = getFirebaseDatabase();
     
-    const credential = await auth.signInWithEmailAndPassword(normalizedEmail, password);
+    const credential = await loginConLimite(
+      auth.signInWithEmailAndPassword(normalizedEmail, password), 25000, 'AUTH_TIMEOUT'
+    );
     const authUser = credential.user;
 
     if (!authUser?.uid) {
@@ -192,11 +228,8 @@ async function loginWithDeterminante(email, password, determinante) {
 
     const profileRef = database.ref(`usuarios/${authUser.uid}`);
     
-    // Evitar cuelgue infinito si WebSocket de Firebase está trabado
-    const snapshot = await Promise.race([
-      profileRef.once('value'),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('NETWORK_TIMEOUT')), 30000))
-    ]);
+    // Evita cuelgues si la conexión en tiempo real está trabada (reintenta una vez)
+    const snapshot = await leerPerfilConReintento(database, profileRef);
     
     const profile = snapshot.val();
 
@@ -220,7 +253,10 @@ async function loginWithDeterminante(email, password, determinante) {
         return { success: false, error: 'Ingreso cancelado.' };
       }
       console.log(`ℹ️ Agregando nueva tienda ${normalizedDeterminante} al perfil...`);
-      await database.ref(`usuarios/${authUser.uid}/determinantes/${normalizedDeterminante}`).set(true);
+      await loginConLimite(
+        database.ref(`usuarios/${authUser.uid}/determinantes/${normalizedDeterminante}`).set(true),
+        20000, 'NETWORK_TIMEOUT'
+      );
       profileDeterminantes.push(normalizedDeterminante);
     }
 
@@ -238,7 +274,10 @@ async function loginWithDeterminante(email, password, determinante) {
     logAuthError('loginWithDeterminante', error);
 
     if (error.message === 'NETWORK_TIMEOUT') {
-      return { success: false, error: 'Firebase no responde. Forzar cierre de la app y reabre.' };
+      return { success: false, error: 'No hay conexión estable con el servidor. Prueba con datos móviles u otro Wi-Fi y vuelve a tocar Entrar. Si sigue igual, abre /reset.html' };
+    }
+    if (error.message === 'AUTH_TIMEOUT') {
+      return { success: false, error: 'El inicio de sesión tardó demasiado. Revisa tu conexión e inténtalo de nuevo.' };
     }
 
     return {
