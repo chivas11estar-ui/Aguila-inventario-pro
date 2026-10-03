@@ -1,10 +1,15 @@
 // ============================================================
 // Águila Inventario Pro - service-worker.js
-// ESTRATEGIA OPTIMIZADA: Network-First para App, Cache-First para SDKs
+// - Red primero para la app, con respaldo en caché.
+// - Una carga lenta NO se aborta: se sirve la caché si existe y la descarga
+//   termina en segundo plano para actualizar la caché.
+// - Solo se guardan respuestas correctas (nunca errores 404/500).
+// - Caché primero únicamente para SDK/fuentes/librerías externas.
 // ============================================================
 
-const CACHE_NAME = 'aguila-inventario-v3.1-timeout'; // Subimos la versión para forzar actualización
-const TIMEOUT_MS = 3000;
+const CACHE_NAME = 'aguila-inventario-v4';
+const SDK_CACHE = 'aguila-sdk-v1';
+const NETWORK_WAIT_MS = 4000;
 
 const APP_SHELL = [
   '/',
@@ -23,16 +28,18 @@ const APP_SHELL = [
   '/manifest.json'
 ];
 
+// Recursos externos que casi nunca cambian (se sirven de caché si ya existen)
+const CDN_HOSTS = ['www.gstatic.com', 'fonts.gstatic.com', 'cdn.jsdelivr.net'];
+
 self.addEventListener('install', event => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then(async cache => {
-      // Instalación tolerante a fallos (mantenida de tu código original)
-      for (let asset of APP_SHELL) {
+      for (const asset of APP_SHELL) {
         try {
-          await cache.add(asset);
+          await cache.add(new Request(asset, { cache: 'reload' }));
         } catch (e) {
-          console.warn(`[SW] No se pudo pre-cachear: ${asset}`);
+          console.warn('[SW] No se pudo pre-cachear:', asset);
         }
       }
     })
@@ -41,74 +48,90 @@ self.addEventListener('install', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil(
-    caches.keys().then(keys => Promise.all(
-      keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))
-    ))
+    caches.keys()
+      .then(keys => Promise.all(
+        keys.filter(k => k !== CACHE_NAME && k !== SDK_CACHE).map(k => caches.delete(k))
+      ))
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
-// Helper de timeout interno
-function fetchWithTimeout(request, ms) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('SW Fetch timeout')), ms);
-    fetch(request).then(response => {
-      clearTimeout(timer);
-      resolve(response);
-    }).catch(reject);
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
+async function matchCache(request) {
+  const exact = await caches.match(request);
+  if (exact) return exact;
+  // Sin conexión: mejor una versión anterior (otro ?v=) que nada
+  return caches.match(request, { ignoreSearch: true });
+}
+
+async function offlineFallback(request) {
+  const accept = request.headers.get('accept') || '';
+  if (request.mode === 'navigate' || accept.includes('text/html')) {
+    const shell = (await caches.match('/index.html')) || (await caches.match('/'));
+    if (shell) return shell;
+  }
+  return new Response('', { status: 503, statusText: 'Sin conexión' });
+}
+
+function networkFirst(event) {
+  const request = event.request;
+
+  const fromNetwork = fetch(request).then(response => {
+    // Solo se guardan respuestas correctas del propio sitio
+    if (response && response.ok && response.type === 'basic') {
+      const copy = response.clone();
+      event.waitUntil(
+        caches.open(CACHE_NAME).then(c => c.put(request, copy)).catch(() => {})
+      );
+    }
+    return response;
+  });
+
+  // La descarga sigue aunque tarde más del límite, para actualizar la caché
+  event.waitUntil(fromNetwork.catch(() => {}));
+
+  const limite = new Promise(resolve => setTimeout(() => resolve(null), NETWORK_WAIT_MS));
+
+  return Promise.race([fromNetwork.catch(() => null), limite]).then(async response => {
+    if (response) return response;
+    const cached = await matchCache(request);
+    if (cached) return cached;
+    try {
+      return await fromNetwork; // no hay caché: se espera a la red
+    } catch (e) {
+      return offlineFallback(request);
+    }
   });
 }
 
+async function cacheFirst(request) {
+  const cached = await caches.match(request);
+  if (cached) return cached;
+  const response = await fetch(request);
+  if (response && (response.ok || response.type === 'opaque')) {
+    const copy = response.clone();
+    caches.open(SDK_CACHE).then(c => c.put(request, copy)).catch(() => {});
+  }
+  return response;
+}
+
 self.addEventListener('fetch', event => {
-  const url = new URL(event.request.url);
+  const request = event.request;
+  if (request.method !== 'GET') return;
 
-  // 1. Excluir peticiones de datos dinámicos a Firebase RTDB, Auth y APIs externas
-  if (
-    url.hostname.includes('firebaseio.com') || 
-    url.hostname.includes('identitytoolkit') ||
-    url.hostname.includes('googleapis.com') ||
-    url.hostname.includes('sslip.io')
-  ) {
-    return; 
-  }
+  const url = new URL(request.url);
 
-  // 2. Cache-First EXCLUSIVO para SDKs (gstatic) porque nunca cambian
-  if (url.hostname.includes('gstatic.com')) {
-    event.respondWith(
-      caches.match(event.request).then(cachedResponse => {
-        if (cachedResponse) return cachedResponse;
-        return fetch(event.request).then(networkResponse => {
-          const responseClone = networkResponse.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(event.request, responseClone));
-          return networkResponse;
-        }).catch(err => {
-           throw err;
-        });
-      })
-    );
+  if (url.origin === self.location.origin) {
+    if (url.pathname.startsWith('/.netlify/')) return; // funciones: sin intervenir
+    event.respondWith(networkFirst(event));
     return;
   }
 
-  // 3. Network-First (Red Primero) para los archivos locales de tu App
-  if (event.request.method === 'GET' && url.origin === location.origin) {
-    event.respondWith(
-      fetchWithTimeout(event.request, TIMEOUT_MS)
-        .then(networkResponse => {
-          const responseClone = networkResponse.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(event.request, responseClone));
-          return networkResponse;
-        })
-        .catch(() => {
-          // Si falla la red o se tarda más de 3 segundos, usa la caché
-          return caches.match(event.request).then(cachedResponse => {
-             if (cachedResponse) return cachedResponse;
-             // Fallback genérico a index.html si es navegación
-             if (event.request.headers.get('accept').includes('text/html')) {
-               return caches.match('/index.html');
-             }
-          });
-        })
-    );
-    return;
+  if (CDN_HOSTS.includes(url.hostname)) {
+    event.respondWith(cacheFirst(request));
   }
+  // Todo lo demás (Realtime Database, Auth, APIs, telemetría) no se intercepta.
 });
