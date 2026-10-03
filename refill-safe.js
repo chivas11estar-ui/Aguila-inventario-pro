@@ -649,6 +649,12 @@ async function executeRefillOperation(operation) {
       console.warn('⚠️ [refill] Operación exitosa pero falló la recarga de UI:', uiErr.message);
     }
 
+    // Si ya hubo timeout, la pantalla siguió adelante: no borrar lo que el promotor captura ahora
+    if (refillActiveOperationId !== operationId) {
+      showToast('✅ Operación pendiente completada. Revisa Movimientos.', 'success');
+      return { success: true, operationId, cajasConfirmadas, movementType, late: true };
+    }
+
     showToast('✅ Éxito: Inventario actualizado', 'success');
     limpiarFormularioRefillSafe();
 
@@ -685,7 +691,7 @@ window.handleRefillSubmitSafe = function(event) {
   const submitBtn = document.querySelector('#refill-form button[type="submit"]');
   if (submitBtn) submitBtn.disabled = true; // Bloquea el botón al instante
 
-  const activePromise = (async () => {
+  const activePromise = window.withTimeout((async () => {
     if (!refillCurrentProduct) {
       const nameSearchVal = document.getElementById('refill-name-search')?.value?.trim() || '';
       const nameInputVal = document.getElementById('refill-nombre')?.value?.trim() || '';
@@ -772,7 +778,7 @@ window.handleRefillSubmitSafe = function(event) {
 
     // ENVUELTO EN TIMEOUT DE 20 SEGUNDOS
     return await window.withTimeout(executeRefillOperation(operation), 20000, "RefillExecute");
-  })()
+  })(), 45000, 'RefillSubmit')
     .catch((error) => {
       if (error && error.message && error.message.includes("TIMEOUT")) {
         alert("Sin conexión estable. La red falló. Revisa 'Movimientos' antes de volver a escanear.");
