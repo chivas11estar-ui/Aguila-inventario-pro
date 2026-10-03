@@ -418,8 +418,8 @@ window.initAnalytics = initAnalytics;
 window.generateAndRenderTop10 = async function exportSupervisorReportV2() {
     try {
         showToast('Generando reporte de inventario...', 'info');
-        if (window.ensureAguilaXLSX) {
-            await window.ensureAguilaXLSX();
+        if (window.ensureAguilaExcelReport) {
+            await window.ensureAguilaExcelReport();
         }
         const productos = window.INVENTORY_STATE?.productos || [];
         const analytics = window.ANALYTICS_STATE?.resumen?.analyticsPerProduct || {};
@@ -473,67 +473,17 @@ window.generateAndRenderTop10 = async function exportSupervisorReportV2() {
         const piezasTotales = rows.reduce((acc, r) => acc + r.stockPiezas, 0);
         const piezasRellenadasHoy = rows.reduce((acc, r) => acc + r.rellenoHoyPiezas, 0);
         const top5Hoy = [...rows].filter((r) => r.rellenoHoyPiezas > 0).sort((a, b) => b.rellenoHoyPiezas - a.rellenoHoyPiezas).slice(0, 5);
-        if (!window.XLSX) {
-            showToast('No se pudo cargar el motor de Excel. Recarga la app.', 'error');
+        if (!window.AguilaExcel) {
+            showToast('No se pudo cargar el generador de reportes. Recarga la app.', 'error');
             return;
         }
-        const headers = ["Fecha", "Determinante", "Promotor", "Producto", "Marca", "Codigo", "Ubicacion Principal", "Ubicaciones", "Stock Cajas", "Stock Piezas", "Venta Diaria Pzas", "Venta Semanal Pzas", "Venta Mensual Pzas", "Dias Inventario", "Relleno Hoy Cajas", "Relleno Hoy Piezas", "Estado Operativo", "Prioridad", "Accion Sugerida", "Observaciones"];
-        const summaryRows = [
-            ['RESUMEN EJECUTIVO', ''],
-            ['Fecha', fechaCorte],
-            ['Tienda', determinante],
-            ['Promotor', promotor],
-            ['Total productos', totalProductos],
-            ['Con stock', conStock],
-            ['Agotados', agotados],
-            ['Piezas totales inventario', piezasTotales],
-            ['Piezas rellenadas hoy', piezasRellenadasHoy]
-        ];
-        if (top5Hoy.length > 0) top5Hoy.forEach((r, idx) => summaryRows.push([`Top ${idx + 1} relleno hoy`, `${r.producto} (${r.rellenoHoyPiezas} pzas)`]));
-        else summaryRows.push(['Top relleno hoy', 'Sin movimientos']);
-
-        const aoa = [];
-        summaryRows.forEach((r) => aoa.push([r[0], r[1]]));
-        aoa.push([]);
-        aoa.push(headers);
-        rows.forEach((r) => aoa.push([
-            r.fecha, r.determinante, r.promotor, r.producto, r.marca, r.codigo, r.ubicPrincipal, r.ubicaciones,
-            r.stockCajas, r.stockPiezas, r.ventaDiaria, r.ventaSemanal, r.ventaMensual, r.diasInventario,
-            r.rellenoHoyCajas, r.rellenoHoyPiezas, r.estado, r.prioridad, r.accion, r.observaciones
-        ]));
-
-        const ws = XLSX.utils.aoa_to_sheet(aoa);
-        ws["!cols"] = [
-            { wch: 12 }, { wch: 12 }, { wch: 22 }, { wch: 34 }, { wch: 16 }, { wch: 16 },
-            { wch: 22 }, { wch: 30 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 15 },
-            { wch: 15 }, { wch: 15 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 12 }, { wch: 20 }, { wch: 22 }
-        ];
-
-        const range = XLSX.utils.decode_range(ws['!ref']);
-        const styleCenter = { alignment: { horizontal: "center", vertical: "center", wrapText: true } };
-        const styleLeft = { alignment: { horizontal: "left", vertical: "center", wrapText: true } };
-        const headerRow = summaryRows.length + 2; 
-
-        for (let r = 0; r <= range.e.r; r++) {
-            for (let c = 0; c <= range.e.c; c++) {
-                const addr = XLSX.utils.encode_cell({ r, c });
-                if (!ws[addr]) continue;
-                const row1 = r + 1;
-                if (row1 === headerRow) {
-                    ws[addr].s = { alignment: { horizontal: "center", vertical: "center", wrapText: true }, font: { bold: true } };
-                } else if (row1 <= summaryRows.length) {
-                    ws[addr].s = c === 0 ? { alignment: { horizontal: "left", vertical: "center", wrapText: true }, font: { bold: true } } : styleLeft;
-                } else if (row1 > headerRow) {
-                    ws[addr].s = ([3, 4, 6, 7, 16, 17, 18, 19].includes(c)) ? styleLeft : styleCenter;
-                }
-            }
+        // El diseño del Excel vive en excel-report.js (hojas Resumen, Prioridades, Inventario y Guía)
+        const resultado = await window.AguilaExcel.exportar({ rows, determinante, promotor, fechaCorte });
+        if (resultado.formato === 'xlsx') {
+            showToast('Reporte descargado con éxito', 'success');
+        } else {
+            showToast('Sin conexión estable: se descargó una versión simple (CSV). Con mejor señal podrás bajar el Excel con diseño.', 'warning');
         }
-
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, "Reporte");
-        const fechaArchivo = new Date().toISOString().slice(0, 10);
-        XLSX.writeFile(wb, `Inventario_Aguila_${fechaArchivo}.xlsx`);
-        showToast('Reporte descargado con exito', 'success');
     } catch (error) {
         console.error('Error generando reporte supervisor:', error);
         showToast('Error al generar el archivo', 'error');
