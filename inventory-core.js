@@ -203,82 +203,106 @@ const BASE_CATALOGO_PRODUCTOS = {};
 // 5. BUSCADOR INTELIGENTE MULTI-TIENDA (Caché Offline)
 // ============================================================
 let catalogoMemoria = null;
-let busquedaContador = 0;
 
-window.cargarCatalogoCompleto = function() {
-  const local = localStorage.getItem('aguila_catalogo');
-  if (local) {
-    try { catalogoMemoria = JSON.parse(local); } catch (e) { console.error("Error leyendo caché", e); }
+let catalogoCargando = null;
+let catalogoUltimoIntento = 0;
+let catalogoUltimaCarga = 0;
+
+window.cargarCatalogoCompleto = function(forzar) {
+  // 1) Copia local: disponible al instante y sin red
+  if (!catalogoMemoria) {
+    try {
+      const local = localStorage.getItem('aguila_catalogo');
+      if (local) catalogoMemoria = JSON.parse(local);
+    } catch (e) { console.error('Error leyendo caché de catálogo', e); }
   }
-  
-  if (typeof firebase !== 'undefined' && typeof firebase.database === 'function') {
-    firebase.database().ref('catalogoProductos').once('value')
-      .then(snap => {
-        const data = snap.val() || {};
-        catalogoMemoria = data;
-        localStorage.setItem('aguila_catalogo', JSON.stringify(data));
-      })
-      .catch(err => console.warn("Modo offline activo para búsquedas"));
+
+  if (typeof firebase === 'undefined' || typeof firebase.database !== 'function') {
+    return Promise.resolve(catalogoMemoria);
   }
+  if (catalogoCargando) return catalogoCargando;
+
+  const ahora = Date.now();
+  if (!forzar && (ahora - catalogoUltimaCarga < 10 * 60 * 1000 || ahora - catalogoUltimoIntento < 30 * 1000)) {
+    return Promise.resolve(catalogoMemoria);
+  }
+  catalogoUltimoIntento = ahora;
+
+  // 2) Actualización desde Firebase en segundo plano, con límite de tiempo
+  const lectura = firebase.database().ref('catalogoProductos').once('value');
+  const conLimite = (typeof window.withTimeout === 'function')
+    ? window.withTimeout(lectura, 20000, 'Catalogo')
+    : lectura;
+
+  catalogoCargando = conLimite
+    .then(snap => {
+      catalogoMemoria = snap.val() || {};
+      catalogoUltimaCarga = Date.now();
+      try { localStorage.setItem('aguila_catalogo', JSON.stringify(catalogoMemoria)); }
+      catch (e) { console.warn('Catálogo demasiado grande para guardarlo en el teléfono'); }
+      return catalogoMemoria;
+    })
+    .catch(() => {
+      console.warn('Catálogo: usando copia local (sin conexión estable)');
+      return catalogoMemoria;
+    })
+    .finally(() => { catalogoCargando = null; });
+
+  return catalogoCargando;
 };
 
 async function buscarCatalogoPorNombre(query) {
   if (!query || query.trim().length < 2) return [];
-  
-  busquedaContador++;
-  const idBusqueda = busquedaContador;
-  
+
   const strip = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const cleanTerm = strip(query);
   const terms = cleanTerm.split(/\s+/).filter(Boolean);
 
-  return new Promise((resolve) => {
-    let catalog = {};
+  // Carga la copia local (síncrono) y refresca en segundo plano sin esperar a la red
+  if (!catalogoMemoria) window.cargarCatalogoCompleto();
 
-    if (window.INVENTORY_STATE?.productos && Array.isArray(window.INVENTORY_STATE.productos)) {
-      window.INVENTORY_STATE.productos.forEach(p => {
-        const code = p.codigoBarras || p.codigo;
-        if (code && p.nombre && !catalog[code]) {
-          catalog[code] = {
-            nombre: p.nombre,
-            marca: p.marca || 'Otra',
-            piezasPorCaja: Number(p.piezasPorCaja) || 24
-          };
-        }
-      });
-    }
+  const catalog = {};
 
-    if (catalogoMemoria) {
-       Object.keys(catalogoMemoria).forEach(code => {
-           if(!catalog[code]) catalog[code] = catalogoMemoria[code];
-       });
-    }
+  if (window.INVENTORY_STATE?.productos && Array.isArray(window.INVENTORY_STATE.productos)) {
+    window.INVENTORY_STATE.productos.forEach(p => {
+      const code = p.codigoBarras || p.codigo;
+      if (code && p.nombre && !catalog[code]) {
+        catalog[code] = {
+          nombre: p.nombre,
+          marca: p.marca || 'Otra',
+          piezasPorCaja: Number(p.piezasPorCaja) || 24
+        };
+      }
+    });
+  }
 
-    const items = Object.entries(catalog).map(([codigo, data]) => ({ codigo, ...data }));
+  if (catalogoMemoria) {
+    Object.keys(catalogoMemoria).forEach(code => {
+      if (!catalog[code]) catalog[code] = catalogoMemoria[code];
+    });
+  }
 
-    const resultados = items
-      .filter(p => {
-        const combined = strip((p.nombre || '') + ' ' + (p.marca || '') + ' ' + (p.codigo || ''));
-        return terms.every(t => combined.includes(t));
-      })
-      .sort((a, b) => {
-        const aName = strip(a.nombre);
-        const bName = strip(b.nombre);
-        const aInName = terms.every(t => aName.includes(t)) ? 2 : (terms.some(t => aName.includes(t)) ? 1 : 0);
-        const bInName = terms.every(t => bName.includes(t)) ? 2 : (terms.some(t => bName.includes(t)) ? 1 : 0);
-        if (aInName !== bInName) return bInName - aInName;
-        return (a.nombre || '').localeCompare(b.nombre || '');
-      })
-      .slice(0, 25);
+  const items = Object.entries(catalog).map(([codigo, data]) => ({ codigo, ...data }));
 
-    if (idBusqueda === busquedaContador) {
-      resolve(resultados);
-    }
-  });
+  return items
+    .filter(p => {
+      const combined = strip((p.nombre || '') + ' ' + (p.marca || '') + ' ' + (p.codigo || ''));
+      return terms.every(t => combined.includes(t));
+    })
+    .sort((a, b) => {
+      const aName = strip(a.nombre);
+      const bName = strip(b.nombre);
+      const aInName = terms.every(t => aName.includes(t)) ? 2 : (terms.some(t => aName.includes(t)) ? 1 : 0);
+      const bInName = terms.every(t => bName.includes(t)) ? 2 : (terms.some(t => bName.includes(t)) ? 1 : 0);
+      if (aInName !== bInName) return bInName - aInName;
+      return (a.nombre || '').localeCompare(b.nombre || '');
+    })
+    .slice(0, 25);
 }
 
 function iniciarSincronizacionEnTiempoRealCatalogo() {
     console.log('🛡️ [CORE] Sincronización masiva de catálogo desactivada (Modo Rendimiento Bajo Demanda Activo).');
+    if (typeof window.cargarCatalogoCompleto === 'function') window.cargarCatalogoCompleto();
     return;
 }
 
@@ -516,6 +540,17 @@ async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) 
   }
 
   const productRef = firebase.database().ref(`productos/${det}/${safeCode}`);
+
+  // Precarga el producto: si la transacción arranca con datos vacíos y devuelve
+  // undefined, Firebase la aborta aunque sí haya stock.
+  try {
+    const lecturaPrevia = productRef.once('value');
+    await (typeof window.withTimeout === 'function'
+      ? window.withTimeout(lecturaPrevia, 10000, 'LecturaStock')
+      : lecturaPrevia);
+  } catch (e) {
+    throw new Error('Sin conexión estable: no se pudo leer el producto. Intenta de nuevo.');
+  }
 
   return new Promise((resolve, reject) => {
     productRef.transaction((currentProduct) => {
