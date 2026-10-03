@@ -172,3 +172,32 @@ document.addEventListener('keydown', (e) => {
     }
   }
 });
+
+// ============================================================
+// RECONEXIÓN AL VOLVER DEL SEGUNDO PLANO
+// El celular suspende la conexión en tiempo real de Firebase y a veces queda
+// "muerta". Si 2.5 s después de volver sigue desconectada, se reinicia.
+// ============================================================
+let reconexionTimer = null;
+function reconectarRTDBSiHaceFalta() {
+  if (typeof firebase === 'undefined' || typeof firebase.database !== 'function') return;
+  clearTimeout(reconexionTimer);
+  reconexionTimer = setTimeout(() => {
+    try {
+      const db = firebase.database();
+      db.ref('.info/connected').once('value').then((snap) => {
+        if (snap.val() === true) return;
+        console.warn('🔄 Realtime Database desconectado: reiniciando conexión');
+        db.goOffline();
+        setTimeout(() => db.goOnline(), 400);
+      });
+    } catch (e) {
+      console.warn('Reconexión RTDB:', e.message);
+    }
+  }, 2500);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') reconectarRTDBSiHaceFalta();
+});
+window.addEventListener('online', reconectarRTDBSiHaceFalta);
+window.addEventListener('pageshow', (e) => { if (e.persisted) reconectarRTDBSiHaceFalta(); });
