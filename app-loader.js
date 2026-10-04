@@ -42,10 +42,10 @@
     'system.js?v=1.3',
     'weather.js?v=1.7',
     'profile.js?v=1.8',
-    'profile-ui.js?v=2.3',
+    'profile-ui.js?v=2.4',
     'analytics.js?v=2.0',
     'ai-phrases.js?v=1.6',
-    'phrases.js?v=1.4'
+    'phrases.js?v=1.5'
   ];
 
   // Fase 2: módulos que dependen de la fase 1 (también en paralelo entre sí).
