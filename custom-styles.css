@@ -2665,3 +2665,182 @@ html {
     color: #ffffff !important;
 }
 
+
+/* ============================================================
+   CLIMA v2 · legible, nítido y ligero
+   Esta capa va al final a propósito: reemplaza visualmente a las tres
+   versiones anteriores del clima (arriba) sin tocar su lógica.
+   Cuando quieras limpiar, borra las reglas viejas de .weather-* de arriba.
+   ============================================================ */
+
+/* Escenario: el fondo ocupa exactamente el panel (antes tenía medidas fijas y se desfasaba) */
+.weather-card-dynamic { min-height: 0; }
+.weather-card-dynamic .weather-scene-stage {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: 24px;
+}
+.weather-card-dynamic .weather-scene-stage > .weather-scene-bg {
+    position: absolute;
+    inset: 0;
+    height: auto;
+    border-radius: 0;
+    box-shadow: none;
+    z-index: 0;
+    background: linear-gradient(180deg, #2c78f0 0%, #55a4fb 52%, #98d2ff 100%);
+}
+.weather-card-dynamic .weather-scene-stage > .weather-scene-bg::before { opacity: 0.45; }
+.weather-card-dynamic .weather-scene-stage > .weather-scene-bg::after { display: none; }
+.weather-card-dynamic .weather-scene-panel {
+    position: relative;
+    z-index: 3;
+    min-height: 236px;
+    padding: 20px 14px 16px;
+    background: transparent !important;
+    border-radius: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+/* Fondos por fase y por clima (colores más profundos = mejor contraste) */
+.weather-card-dynamic.weather-scene--dawn .weather-scene-stage > .weather-scene-bg { background: linear-gradient(180deg, #5b6fd6 0%, #c7869f 55%, #f3b184 100%); }
+.weather-card-dynamic.weather-scene--sunset .weather-scene-stage > .weather-scene-bg { background: linear-gradient(180deg, #4b4fc9 0%, #c9507f 52%, #f08a4b 100%); }
+.weather-card-dynamic.weather-scene--night .weather-scene-stage > .weather-scene-bg { background: linear-gradient(180deg, #050b1f 0%, #14235a 60%, #2b2f7a 100%); }
+.weather-card-dynamic.weather-scene--day.weather-scene--cloudy .weather-scene-stage > .weather-scene-bg { background: linear-gradient(180deg, #4d6f9e 0%, #7fa2c8 55%, #b4cde4 100%); }
+.weather-card-dynamic.weather-scene--day.weather-scene--rain .weather-scene-stage > .weather-scene-bg,
+.weather-card-dynamic.weather-scene--day.weather-scene--storm .weather-scene-stage > .weather-scene-bg { background: linear-gradient(180deg, #34506f 0%, #55769a 55%, #8aa8c4 100%); }
+.weather-card-dynamic.weather-scene--day.weather-scene--mist .weather-scene-stage > .weather-scene-bg { background: linear-gradient(180deg, #7d93aa 0%, #a9bccd 60%, #d3dde6 100%); }
+
+/* Sol/luna: borde definido, sin halo difuminado */
+.weather-card-dynamic .weather-scene-stage .weather-orb-main {
+    width: 62px;
+    height: 62px;
+    right: 18px;
+    top: 14px;
+    filter: none;
+    background: radial-gradient(circle at 36% 30%, #fff7bd 0%, #ffd23f 46%, #ffae00 100%);
+    box-shadow: 0 0 0 5px rgba(255, 214, 102, 0.28);
+}
+.weather-card-dynamic.weather-scene--night .weather-scene-stage .weather-orb-main {
+    background: radial-gradient(circle at 36% 30%, #ffffff 0%, #e6edff 55%, #b7c4ee 100%);
+    box-shadow: 0 0 0 5px rgba(200, 214, 255, 0.18);
+}
+.weather-card-dynamic .weather-scene-stage .weather-light-rays { display: none; }
+
+/* Nubes: formas nítidas, sin sombra difusa, lejos del texto */
+.weather-card-dynamic .weather-scene-stage .weather-cloud { filter: none; background: rgba(255, 255, 255, 0.96); }
+.weather-card-dynamic .weather-scene-stage .weather-cloud-a { top: 30px; opacity: 0.9; }
+.weather-card-dynamic .weather-scene-stage .weather-cloud-b { top: 176px; opacity: 0.55; }
+.weather-card-dynamic .weather-scene-stage .weather-cloud-c { top: 92px; opacity: 0.5; }
+.weather-card-dynamic.weather-scene--night .weather-scene-stage .weather-cloud { background: rgba(148, 163, 184, 0.5); opacity: 0.35; }
+
+/* Texto: placa oscura semitransparente => contraste alto sobre cualquier fondo */
+.weather-card-dynamic .weather-icon-main { font-size: 40px; color: #ffd84d; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); }
+.weather-info-plate {
+    background: rgba(6, 14, 34, 0.58);
+    border-radius: 20px;
+    padding: 12px 22px 10px;
+    text-align: center;
+    max-width: 100%;
+}
+.weather-temp {
+    font-size: 3rem;
+    line-height: 1.05;
+    font-weight: 800;
+    color: #ffffff;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+.weather-cond { margin: 2px 0 0; font-size: 1rem; font-weight: 700; color: #ffffff; }
+:root .weather-card-dynamic .weather-info-plate .weather-source-line {
+    margin: 4px 0 0;
+    color: rgba(255, 255, 255, 0.86);
+    font-size: 0.72rem;
+    font-weight: 600;
+}
+.weather-city {
+    margin: 4px 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    color: #e8f1ff;
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+.weather-city .material-icons-round { font-size: 15px; }
+:root .weather-card-dynamic .weather-scene-stage .weather-time-chip { margin: 0; }
+
+/* Estado "actualizando / en pausa": también legible */
+.weather-card-dynamic .weather-scene-placeholder .weather-placeholder-title,
+.weather-card-dynamic .weather-scene-placeholder .weather-placeholder-copy { color: #ffffff; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); }
+
+/* Ahorro de batería: se pausa cuando no se ve y se apaga con "reducir movimiento" */
+.weather-paused .weather-scene-bg,
+.weather-paused .weather-scene-bg *,
+.weather-paused .weather-scene-bg::before,
+.weather-paused .weather-scene-bg::after,
+.weather-paused .weather-icon-animated { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) {
+    .weather-card-dynamic .weather-scene-bg,
+    .weather-card-dynamic .weather-scene-bg *,
+    .weather-card-dynamic .weather-scene-bg::before,
+    .weather-card-dynamic .weather-scene-bg::after,
+    .weather-card-dynamic .weather-icon-animated { animation: none !important; }
+}
+
+/* ============================================================
+   AJUSTES · interruptor de Modo Oscuro y utilidades que faltaban
+   (profile-ui.js usa clases de DaisyUI/Tailwind que no estaban compiladas)
+   ============================================================ */
+.preferences-card label[for="dark-mode-toggle"] { white-space: nowrap; }
+.preferences-card #dark-mode-toggle {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 0 0 52px;
+    width: 52px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    /* !important: la regla global ':root.dark input' también lo usa y pintaría el interruptor del color de un campo de texto */
+    background: #475569 !important;
+    position: relative;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+.preferences-card #dark-mode-toggle::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    transition: transform 0.2s ease;
+}
+.preferences-card #dark-mode-toggle:checked { background: #2563eb !important; }
+.preferences-card #dark-mode-toggle:checked::after { transform: translateX(22px); }
+.preferences-card #dark-mode-toggle:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+
+.bg-secondary { background-color: #059669; }
+.h-full { height: 100%; }
+.object-cover { object-fit: cover; }
+.shadow-inner { box-shadow: inset 0 2px 4px 0 rgba(0, 0, 0, 0.12); }
+
+/* Lista de frases guardadas: ocupa todo el ancho y alinea a la izquierda.
+   (El contenedor está pensado para el mensaje centrado de "aún no hay frases";
+   :has() solo actúa cuando ya existen frases y, si el navegador no lo soporta, queda como antes.) */
+#custom-phrases-list:has(button[data-delete-phrase]) {
+    align-items: stretch;
+    justify-content: flex-start;
+    text-align: left;
+    padding: 6px 4px;
+}
+#custom-phrases-list > div { width: 100%; border-bottom-color: rgba(148, 163, 184, 0.25) !important; }
+#custom-phrases-list > div:last-child { border-bottom: 0 !important; }
