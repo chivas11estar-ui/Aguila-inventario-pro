@@ -66,7 +66,7 @@ function initMotivationalPhrases(userId) {
         }
         console.log('📚 Frases cargadas:', userMotivationalPhrases.length);
 
-        if (document.getElementById('phrases-list')) {
+        if (document.getElementById('phrases-list') || document.getElementById('custom-phrases-list')) {
           renderPhrasesList();
         }
 
