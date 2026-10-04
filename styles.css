@@ -71,7 +71,12 @@
 /* ============================================
    RESET & BASE
    ============================================ */
-*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+/* El reset va dentro de @layer base: Tailwind v4 emite sus utilidades (p-6, mb-4, mx-auto, space-y-4...)
+   en capas, y un estilo SIN capa le gana a cualquier capa. Con el reset suelto, todas las utilidades de
+   espaciado quedaban anuladas (margin/padding = 0) en las pantallas hechas con Tailwind, como Ajustes. */
+@layer base {
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+}
 
 body {
   font-family: 'Manrope', sans-serif;
