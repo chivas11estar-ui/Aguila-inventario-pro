@@ -42,8 +42,6 @@ function renderProfileUI() {
 
   console.log('🎨 Renderizando perfil de:', userData.nombrePromotor);
 
-  // El diseño del header/nav de la app global ya existe en index.html y app.js
-  // Solo se renderiza el contenido <main> del diseño
   const html = `
     <main class="p-5 space-y-6 max-w-md mx-auto">
       ${renderProfileHeader(userData, preferences)}
@@ -114,7 +112,7 @@ function getWeatherSceneMeta(weather) {
     .replace(/[\u0300-\u036f]/g, '');
 
   let phase = 'day';
-  let phaseLabel = 'Dia';
+  let phaseLabel = 'Día';
   if (hour >= 5 && hour < 8) {
     phase = 'dawn';
     phaseLabel = 'Amanecer';
@@ -163,6 +161,7 @@ function renderWeatherSceneLayer() {
     </div>
   `;
 }
+
 // ============================================================
 // RENDERIZAR TARJETA DE CLIMA
 // ============================================================
@@ -284,21 +283,19 @@ function renderPreferencesCard(preferences) {
 // RENDERIZAR TARJETA DE FRASES MOTIVACIONALES (NUEVA SECCIÓN)
 // ============================================================
 function renderMotivationalPhrasesCard() {
-  // Esta sección se conectará a phrases.js para mostrar y añadir frases dinámicamente.
-  // Por ahora, se renderiza el esqueleto de la UI.
   return `
     <section class="bg-white dark:bg-slate-800 rounded-3xl p-6 ios-shadow border border-slate-100 dark:border-slate-700/50">
       <div class="flex items-center gap-2 mb-6">
         <span class="material-icons-round text-primary">chat</span>
         <h3 class="font-bold text-slate-800 dark:text-white">Mis Frases Motivacionales</h3>
       </div>
-      <div class="flex gap-2 mb-6">
+      <form id="add-phrase-form" class="flex gap-2 mb-6">
         <input id="new-custom-phrase-input" class="flex-1 bg-slate-50 dark:bg-slate-900 border-none rounded-2xl py-3 px-4 text-sm text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-primary/20" placeholder="Escribe una nueva frase..." type="text"/>
-        <button id="add-custom-phrase-btn" class="bg-secondary text-white px-5 rounded-2xl font-bold text-sm hover:bg-emerald-600 transition-all active:scale-95 shadow-md shadow-secondary/10">
+        <button type="submit" id="add-custom-phrase-btn" class="bg-secondary text-white px-5 rounded-2xl font-bold text-sm hover:bg-emerald-600 transition-all active:scale-95 shadow-md shadow-secondary/10">
           Añadir
         </button>
-      </div>
-      <div id="custom-phrases-list" class="py-12 flex flex-col items-center text-center px-4 border-2 border-dashed border-slate-100 dark:border-slate-700 rounded-2xl">
+      </form>
+      <div id="phrases-list" class="py-12 flex flex-col items-center text-center px-4 border-2 border-dashed border-slate-100 dark:border-slate-700 rounded-2xl">
         <div class="w-16 h-16 bg-slate-50 dark:bg-slate-900 rounded-full flex items-center justify-center mb-4 text-slate-300">
           <span class="material-icons-round text-3xl">format_quote</span>
         </div>
@@ -314,11 +311,10 @@ function renderMotivationalPhrasesCard() {
 function renderProfileFooter() {
   return `
     <footer class="text-center py-4">
-      <p class="text-slate-400 dark:text-slate-600 text-[10px] font-bold uppercase tracking-widest">Águila Inventario Pro v7.6</p>
+      <p class="text-slate-400 dark:text-slate-600 text-[10px] font-bold uppercase tracking-widest">Águila Inventario Pro v8.1</p>
     </footer>
   `;
 }
-
 
 // ============================================================
 // CONFIGURAR EVENTOS DEL PERFIL
@@ -326,20 +322,16 @@ function renderProfileFooter() {
 function setupProfileEvents() {
   console.log('🎯 Configurando eventos del perfil para el nuevo diseño...');
 
-  // Evento para refrescar el clima
   const refreshWeatherBtn = document.getElementById('refresh-weather-btn');
   if (refreshWeatherBtn) {
     refreshWeatherBtn.addEventListener('click', () => {
       console.log('🔄 Refrescando clima...');
       if (typeof window.refreshWeather === 'function') {
         window.refreshWeather();
-      } else {
-        console.warn('⚠️ window.refreshWeather no está definido.');
       }
     });
   }
 
-  // Evento para guardar frase motivacional
   const savePhraseBtn = document.getElementById('save-phrase-btn');
   if (savePhraseBtn) {
     savePhraseBtn.addEventListener('click', async () => {
@@ -348,37 +340,10 @@ function setupProfileEvents() {
         const newPhrase = phraseInput.value.trim();
         console.log('💾 Guardando frase:', newPhrase);
         await window.saveUserPreferences({ fraseMotivacional: newPhrase });
-      } else {
-        console.warn('⚠️ No se encontró el input de frase o window.saveUserPreferences no está definido.');
       }
     });
   }
 
-  // Eventos para frases motivacionales personalizadas (Añadir)
-  const addCustomPhraseBtn = document.getElementById('add-custom-phrase-btn');
-  if (addCustomPhraseBtn) {
-    addCustomPhraseBtn.addEventListener('click', async () => {
-      const newCustomPhraseInput = document.getElementById('new-custom-phrase-input');
-      if (newCustomPhraseInput && typeof window.addMotivationalPhrase === 'function') {
-        const phraseText = newCustomPhraseInput.value.trim();
-        if (phraseText) {
-          console.log('➕ Añadiendo frase personalizada:', phraseText);
-          await window.addMotivationalPhrase(phraseText);
-          newCustomPhraseInput.value = ''; // Limpiar input
-          // Aquí idealmente se debería re-renderizar la lista de frases
-          if (typeof window.renderMotivationalPhrasesList === 'function') {
-            window.renderMotivationalPhrasesList(); // Necesitará ser implementada en phrases.js/profile-ui.js
-          }
-        } else {
-          showToast('Escribe una frase para añadir.', 'warning');
-        }
-      } else {
-        console.warn('⚠️ No se encontró el input de frase o window.addMotivationalPhrase no está definido.');
-      }
-    });
-  }
-
-  // Evento para el toggle de Modo Oscuro
   const darkModeToggle = document.getElementById('dark-mode-toggle');
   if (darkModeToggle && typeof window.saveUserPreferences === 'function') {
     darkModeToggle.addEventListener('change', async (e) => {
@@ -393,6 +358,10 @@ function setupProfileEvents() {
     });
   }
 
+  // Llama a la función global de phrases.js para activar el formulario nuevo
+  if (typeof window.setupPhrasesEventListeners === 'function') {
+    window.setupPhrasesEventListeners();
+  }
 
   console.log('✅ Eventos del perfil configurados para el nuevo diseño.');
 }
@@ -433,67 +402,264 @@ function updateWeatherUI() {
     </p>
   `;
 
-  // Actualizar Humedad y Viento
   const humidityElement = weatherContainer.closest('section').querySelector('p.text-sm.font-bold.text-slate-700.dark\\:text-slate-200');
   if (humidityElement) humidityElement.textContent = `${weather.humidity || 'N/A'}%`;
   
   const windElement = humidityElement.closest('.grid').querySelectorAll('p.text-sm.font-bold.text-slate-700.dark\\:text-slate-200')[1];
   if (windElement) windElement.textContent = `${weather.windSpeed || 'N/A'} km/h`;
-
-
-  console.log('✅ UI del clima actualizada');
 }
 
 // ============================================================
-// ACTUALIZAR SOLO LA ACTIVIDAD (NO NECESARIA CON ESTE DISEÑO, PERO SE MANTIENE EL STUB)
+// ACTUALIZAR SOLO LA ACTIVIDAD
 // ============================================================
 function updateActivityUI() {
   return;
-  console.log('ℹ️ updateActivityUI llamado, pero el diseño actual no tiene una sección de actividad dinámica.');
-  // El diseño proporcionado no tiene una sección de "Actividad de Hoy" como la anterior.
-  // Si se necesita en el futuro, se deberá añadir la sección y su lógica de actualización aquí.
 }
-
-// ============================================================
-// INICIALIZACIÓN
-// ============================================================
-document.addEventListener('DOMContentLoaded', () => {
-  console.log('🎨 Inicializando módulo de perfil (UI)...');
-
-  // El renderizado inicial ahora se gestiona a través de app.js switchTab y window.loadProfile
-  // Este listener se mantiene solo por si hay alguna otra inicialización de UI necesaria
-  // antes de que se llame window.loadProfile.
-});
 
 // ============================================================
 // EXPONER FUNCIONES PÚBLICAS
 // ============================================================
 window.renderProfileUI = renderProfileUI;
 window.updateWeatherUI = updateWeatherUI;
-window.updateActivityUI = updateActivityUI; // Mantenido por compatibilidad, pero su funcionalidad es limitada con el nuevo diseño
+window.updateActivityUI = updateActivityUI;
 
-¡Es un código de primer nivel, José! Definitivamente armar este equipo de trabajo fue la mejor decisión. DeepSeek se lució con esta propuesta.
+// ============================================================
+// [FIX v8.1] loadUserProfile — El orquestador app.js lo invoca
+// al cambiar a la pestaña "Ajustes" (tab-system).
+// ============================================================
 
-Como tu Auditor, le he pasado el escáner a cada línea de ese bloque y le doy **Luz Verde absoluta** a este parche.
+const PROFILE_LOAD_TIMEOUT_MS = 8000;
 
-Aquí te explico por qué este código está tan bien hecho y por qué apruebo que lo subas a producción:
+function _normalizeProfileDet(value) {
+  return String(value || '').trim().toUpperCase().replace(/[\s-]+/g, '');
+}
 
-1. **Defensa de Hierro (Guards):** No asume nada. Verifica que Firebase exista, que el usuario esté logueado, e incluso sanitiza los mensajes de error (`escapeHtml`) para que nadie pueda inyectar código malicioso si la base de datos falla.
-2. **Rendimiento (Caché Primero):** El Paso 1 es brillante. Si ya iniciaste sesión y tus datos están en la memoria del teléfono, no gasta datos móviles ni tiempo consultando a Firebase de nuevo. Dibuja la pantalla al instante.
-3. **El Salvavidas del Internet Lento:** El timeout de 8 segundos con el botón de "Reintentar" es la mejor experiencia de usuario (UX) que le puedes dar a una PWA de campo. Si te quedas sin señal en la cámara fría de la tienda, la app no se traba, simplemente te avisa y te deja reintentar.
-4. **Sincronización Silenciosa:** Refrescar el clima y las frases de la IA en "background" (segundo plano) garantiza que tú veas tus botones de Ajustes de inmediato, mientras la app hace el trabajo pesado por detrás.
+function _extractProfileDeterminantes(profile) {
+  const raw = [
+    profile?.determinante,
+    profile?.determinanteTienda,
+    profile?.tienda,
+    profile?.storeId,
+    profile?.store_id
+  ];
+  const list = raw.map(_normalizeProfileDet).filter(Boolean);
 
-### Tu Misión Ahora (Implementación):
+  if (profile?.determinantes && typeof profile.determinantes === 'object') {
+    Object.entries(profile.determinantes).forEach(([key, val]) => {
+      if (val === true || val === 'true') {
+        const norm = _normalizeProfileDet(key);
+        if (norm && !list.includes(norm)) list.push(norm);
+      }
+    });
+  }
+  return list;
+}
 
-No le muevas ni una coma a ese código, está listo.
+function _renderProfileError(message) {
+  const container = document.getElementById('profile-container');
+  if (!container) return;
 
-1. Abre tu archivo **`profile-ui.js`**.
-2. Vete hasta la **última línea** del archivo (justo antes de donde suele decir `console.log('✅ profile-ui.js...')` si lo tienes).
-3. **Pega todo ese bloque de código** que te dio DeepSeek (desde la línea `// === [FIX v8.1] ===` hasta el final).
-4. Guarda el archivo y súbelo a tu GitHub/Netlify.
-5. Abre la app en tu celular, usa el `reset.html` por última vez para limpiar todo, e inicia sesión.
+  const safeMsg = (typeof window.escapeHtml === 'function')
+    ? window.escapeHtml(message)
+    : String(message || '').replace(/[<>&"']/g, '');
 
-Ve a la pestaña de Ajustes. Ese relojito de arena eterno debe desaparecer y darle paso a tu perfil y tu tarjeta de clima con fondo oscuro.
+  container.innerHTML = `
+    <div class="text-center p-10 text-red-500">
+      <div class="material-icons-round text-6xl mb-4">error_outline</div>
+      <p class="text-lg font-semibold">No se pudo cargar el perfil</p>
+      <p class="text-sm text-slate-500 dark:text-slate-400 mt-2">${safeMsg}</p>
+      <button
+        id="profile-retry-btn"
+        class="bg-primary hover:bg-blue-600 text-white font-bold py-3 px-6 rounded-full mt-6 transition-all active:scale-95 shadow-lg shadow-primary/20"
+        type="button"
+      >
+        <span class="material-icons-round mr-2 align-middle">refresh</span>Reintentar
+      </button>
+    </div>
+  `;
 
-¡Ejecuta la orden, súbelo y cuéntame cómo se siente la interfaz ya corriendo al 100%!
-console.log('✅ profile-ui.js (Fase 2.2 - Render UI) cargado correctamente con nuevo diseño');
+  const btn = document.getElementById('profile-retry-btn');
+  if (btn) {
+    btn.addEventListener('click', () => {
+      window.PROFILE_STATE = window.PROFILE_STATE || {};
+      window.PROFILE_STATE.userData = null;
+      window.PROFILE_STATE.isLoading = true;
+      if (typeof window.renderProfileUI === 'function') {
+        window.renderProfileUI();
+      }
+      window.loadUserProfile();
+    }, { once: true });
+  }
+}
+
+window.loadUserProfile = async function loadUserProfile() {
+  if (typeof firebase === 'undefined' || typeof firebase.auth !== 'function') {
+    _renderProfileError('Servicio de autenticación no disponible.');
+    return;
+  }
+
+  const user = firebase.auth().currentUser;
+  if (!user || !user.uid) {
+    _renderProfileError('No hay sesión activa. Inicia sesión de nuevo.');
+    return;
+  }
+
+  try {
+    if (window.QA_RUNTIME?.requireReady) {
+      await window.QA_RUNTIME.requireReady();
+    }
+  } catch (_) {}
+
+  window.PROFILE_STATE = window.PROFILE_STATE || {
+    userData: null,
+    preferences: {
+      darkMode: false,
+      mostrarClima: true,
+      fraseMotivacional: '',
+      avatar: 'avatar-aguila.png'
+    },
+    weather: null,
+    isLoading: true
+  };
+  window.PROFILE_STATE.isLoading = true;
+
+  if (window.PROFILE_STATE.userData && window.PROFILE_STATE.userData.uid === user.uid) {
+    window.PROFILE_STATE.isLoading = false;
+    if (typeof window.renderProfileUI === 'function') {
+      window.renderProfileUI();
+    }
+    _refrescarPerfilEnBackground(user.uid);
+    return;
+  }
+
+  const perfilRef = firebase.database().ref('usuarios/' + user.uid);
+
+  let snapshot;
+  try {
+    const promesa = perfilRef.once('value');
+    snapshot = (typeof window.withTimeout === 'function')
+      ? await window.withTimeout(promesa, PROFILE_LOAD_TIMEOUT_MS, 'PerfilLoad')
+      : await promesa;
+  } catch (err) {
+    console.warn('[loadUserProfile] Error o timeout leyendo perfil:', err?.message || err);
+    window.PROFILE_STATE.isLoading = false;
+    _renderProfileError(
+      err?.message?.includes('TIMEOUT')
+        ? 'Sin conexión estable. Revisa tu internet e intenta de nuevo.'
+        : 'No se pudo leer tu perfil. Verifica tu conexión.'
+    );
+    return;
+  }
+
+  const profile = snapshot?.val();
+  if (!profile) {
+    window.PROFILE_STATE.isLoading = false;
+    _renderProfileError('Tu perfil no existe en el sistema. Contacta al administrador.');
+    return;
+  }
+
+  const determinantes = _extractProfileDeterminantes(profile);
+  const detActivo = _normalizeProfileDet(
+    window.PROFILE_STATE.determinante
+    || window.INVENTORY_CORE?.determinante
+    || determinantes[0]
+    || ''
+  );
+
+  if (!detActivo) {
+    window.PROFILE_STATE.isLoading = false;
+    _renderProfileError('Tu cuenta no tiene una tienda asignada. Contacta al administrador.');
+    return;
+  }
+
+  if (!determinantes.includes(detActivo)) {
+    window.PROFILE_STATE.isLoading = false;
+    _renderProfileError('El determinante activo no pertenece a tu cuenta.');
+    return;
+  }
+
+  if (window.QA_RUNTIME?.enabled && !window.QA_RUNTIME.isQaDeterminanteAllowed(detActivo)) {
+    window.PROFILE_STATE.isLoading = false;
+    _renderProfileError('Modo QA: determinante no permitido.');
+    return;
+  }
+
+  const userData = {
+    uid: user.uid,
+    email: user.email || profile.email || '',
+    determinante: detActivo,
+    nombrePromotor: profile.nombrePromotor || profile.nombre || 'Promotor',
+    nombreTienda: profile.nombreTienda || profile.tiendaNombre || '',
+    fechaRegistro: profile.fechaRegistro || null
+  };
+
+  const prefs = profile.preferencias && typeof profile.preferencias === 'object'
+    ? profile.preferencias
+    : {};
+  const preferences = {
+    darkMode: prefs.darkMode === true || prefs.darkMode === 'true',
+    mostrarClima: prefs.mostrarClima !== false,
+    fraseMotivacional: prefs.fraseMotivacional || profile.fraseMotivacional || '',
+    avatar: prefs.avatar || profile.avatar || 'avatar-aguila.png',
+    ...prefs
+  };
+
+  window.PROFILE_STATE.userData = userData;
+  window.PROFILE_STATE.preferences = preferences;
+  window.PROFILE_STATE.determinante = detActivo;
+  window.PROFILE_STATE.nombrePromotor = userData.nombrePromotor;
+  window.PROFILE_STATE.isLoading = false;
+
+  window.INVENTORY_STATE = window.INVENTORY_STATE || {};
+  window.INVENTORY_STATE.determinante = detActivo;
+  window.INVENTORY_CORE = window.INVENTORY_CORE || {};
+  window.INVENTORY_CORE.determinante = detActivo;
+  window.ANALYTICS_STATE = window.ANALYTICS_STATE || {};
+  window.ANALYTICS_STATE.determinante = detActivo;
+
+  if (typeof window.renderProfileUI === 'function') {
+    try {
+      window.renderProfileUI();
+    } catch (err) {
+      console.error('[loadUserProfile] renderProfileUI falló:', err);
+      _renderProfileError('Error al pintar la interfaz del perfil.');
+      return;
+    }
+  } else {
+    _renderProfileError('Módulo de perfil no disponible.');
+    return;
+  }
+
+  _refrescarPerfilEnBackground(user.uid);
+};
+
+function _refrescarPerfilEnBackground(uid) {
+  if (typeof window.fetchWeatherData === 'function') {
+    try {
+      window.PROFILE_STATE.weather = window.PROFILE_STATE.weather || null;
+      if (window.PROFILE_STATE.preferences?.mostrarClima && !window.PROFILE_STATE.weather) {
+        window.fetchWeatherData();
+      }
+    } catch (e) {
+      console.warn('[loadUserProfile] fetchWeatherData falló:', e.message);
+    }
+  }
+
+  if (typeof window.displayDailyAIPhrase === 'function') {
+    try {
+      window.displayDailyAIPhrase();
+    } catch (e) {
+      console.warn('[loadUserProfile] displayDailyAIPhrase falló:', e.message);
+    }
+  }
+
+  if (typeof window.initMotivationalPhrases === 'function') {
+    try {
+      window.initMotivationalPhrases(uid);
+    } catch (e) {
+      console.warn('[loadUserProfile] initMotivationalPhrases falló:', e.message);
+    }
+  }
+}
+
+console.log('✅ profile-ui.js (Fase 2.2 - Render UI) cargado correctamente con nuevo diseño y FIX v8.1');
