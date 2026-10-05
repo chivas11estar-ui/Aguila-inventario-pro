@@ -1,157 +1,58 @@
-/**
- * ============================================================
- * Águila Inventario Pro — Cloud Functions
- * Módulo: index.js
- * Propósito: Actualiza contadores agregados (totalVentas,
- *            totalEntradas, ultimaSalida) cuando un movimiento
- *            pasa de "operacion_pendiente" a "confirmed".
- * Copyright © 2026 José A. G. Betancourt
- * ============================================================
- *
- * [FIX v2.0] Homologación de vocabulario con el cliente:
- *   - El cliente (refill-safe.js) escribe `estadoOperacion: 'confirmed'`
- *     (en inglés, campo separado de `tipo`).
- *   - La versión anterior buscaba `estado === 'confirmada'` (campo
- *     inexistente + valor en español) → la función NUNCA ejecutaba.
- *
- * [FIX v2.0] Idempotencia:
- *   - Uso de un nodo lock `movimientosProcesados/{tiendaId}/{movId}`
- *     para evitar doble conteo si onWrite se dispara 2 veces.
- *
- * [FIX v2.0] Separación entrada/salida:
- *   - totalVentas solo se incrementa en `salida`.
- *   - totalEntradas se incrementa en `entrada`, `recepcion` y
- *     `entrada_directa_anaquel`.
- */
+Windows PowerShell
+Copyright (C) Microsoft Corporation. All rights reserved.
 
-const functions = require('firebase-functions');
-const admin = require('firebase-admin');
-admin.initializeApp();
+PS C:\Users\chiva\OneDrive\Desktop\Aguila-inventario-pro-main\functions> npm install firebase-functions@latest firebase-admin@13 --legacy-peer-deps
+npm warn EBADENGINE Unsupported engine {
+npm warn EBADENGINE   package: 'functions@1.1.0',
+npm warn EBADENGINE   required: { node: '20' },
+npm warn EBADENGINE   current: { node: 'v24.20.0', npm: '11.19.0' }
+npm warn EBADENGINE }
+npm warn deprecated node-domexception@1.0.0: Use your platform's native DOMException instead
 
-const db = admin.database();
+added 248 packages, and audited 249 packages in 19s
 
-// Tipos de movimiento que afectan contadores del producto
-const TIPOS_SALIDA = new Set(['salida']);
-const TIPOS_ENTRADA = new Set(['entrada', 'recepcion', 'entrada_directa_anaquel']);
-const TIPOS_VALIDOS = new Set([...TIPOS_SALIDA, ...TIPOS_ENTRADA]);
+48 packages are looking for funding
+  run `npm fund` for details
 
-exports.procesarMovimiento = functions.database
-  .ref('/movimientos/{tiendaId}/{movimientoId}')
-  .onWrite(async (change, context) => {
-    const { tiendaId, movimientoId } = context.params;
+18 vulnerabilities (1 low, 12 moderate, 4 high, 1 critical)
 
-    // 1) Si el movimiento fue eliminado, no hay nada que procesar
-    if (!change.after.exists()) return null;
+To address issues that do not require attention, run:
+  npm audit fix
 
-    const dataBefore = change.before.val();
-    const dataAfter = change.after.val();
+To address all issues (including breaking changes), run:
+  npm audit fix --force
 
-    // 2) Detección de transición: pendiente (o nuevo) → confirmado
-    const estabaPendiente =
-      !dataBefore ||
-      dataBefore.estadoOperacion === 'pending' ||
-      dataBefore.tipo === 'operacion_pendiente';
+Run `npm audit` for details.
+npm warn install-scripts 2 packages have install scripts not yet covered by allowScripts:
+npm warn install-scripts   protobufjs@7.5.4 (postinstall: node scripts/postinstall)
+npm warn install-scripts   @firebase/util@1.15.3 (postinstall: node ./postinstall.js)
+npm warn install-scripts
+npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+PS C:\Users\chiva\OneDrive\Desktop\Aguila-inventario-pro-main\functions> firebase deploy --only functions
 
-    const estaConfirmado = dataAfter.estadoOperacion === 'confirmed';
+=== Deploying to 'promosentry'...
 
-    if (!(estabaPendiente && estaConfirmado)) {
-      return null;
-    }
+i  deploying functions
+i  functions: preparing codebase default for deployment
+i  functions: ensuring required API cloudfunctions.googleapis.com is enabled...
+i  functions: ensuring required API cloudbuild.googleapis.com is enabled...
+i  artifactregistry: ensuring required API artifactregistry.googleapis.com is enabled...
+!  functions: Runtime Node.js 20 was deprecated on 2026-04-30 and will be decommissioned on 2026-10-30, after which you will not be able to deploy without upgrading. Consider upgrading now to avoid disruption. See https://cloud.google.com/functions/docs/runtime-support for full details on the lifecycle policy
+i  functions: Loading and analyzing source code for codebase default to determine what to deploy
+Serving at port 8101
 
-    // 3) Validar tipo de movimiento
-    if (!TIPOS_VALIDOS.has(dataAfter.tipo)) {
-      return null;
-    }
+TypeError: functions.database.ref is not a function
+    at Object.<anonymous> (C:\Users\chiva\OneDrive\Desktop\Aguila-inventario-pro-main\functions\index.js:39:4)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Object..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.require (node:internal/modules/cjs/loader:1674:12)
+    at require (node:internal/modules/helpers:157:16)
+    at loadModule (C:\Users\chiva\OneDrive\Desktop\Aguila-inventario-pro-main\functions\node_modules\firebase-functions\lib\runtime\loader.js:19:10)
+    at Object.loadStack (C:\Users\chiva\OneDrive\Desktop\Aguila-inventario-pro-main\functions\node_modules\firebase-functions\lib\runtime\loader.js:118:20)
 
-    // 4) Validar código de producto
-    const productoCodigo = dataAfter.productoCodigo
-      ? String(dataAfter.productoCodigo).trim()
-      : null;
 
-    if (!productoCodigo) {
-      console.warn(`⚠️ [procesarMovimiento] ${movimientoId} sin productoCodigo. Omitido.`);
-      return null;
-    }
-
-    // 5) LOCK DE IDEMPOTENCIA
-    //    Evita doble conteo si onWrite se dispara dos veces.
-    const lockRef = db.ref(`movimientosProcesados/${tiendaId}/${movimientoId}`);
-
-    let lockResult;
-    try {
-      lockResult = await lockRef.transaction((current) => {
-        if (current === true) return undefined; // ya procesado → abortar
-        return true;
-      });
-    } catch (lockError) {
-      console.error(`❌ [procesarMovimiento] Error creando lock ${movimientoId}:`, lockError);
-      return null;
-    }
-
-    if (!lockResult.committed) {
-      console.log(`ℹ️ [procesarMovimiento] ${movimientoId} ya estaba procesado. Omitido.`);
-      return null;
-    }
-
-    // 6) Actualizar contadores del producto
-    const piezas = parseInt(dataAfter.piezasMovidas, 10) || 0;
-    const esSalida = TIPOS_SALIDA.has(dataAfter.tipo);
-    const esEntrada = TIPOS_ENTRADA.has(dataAfter.tipo);
-    const productRef = db.ref(`/productos/${tiendaId}/${productoCodigo}`);
-
-    try {
-      await productRef.transaction((producto) => {
-        // No crear producto si no existe (evita crear huérfanos)
-        if (!producto) return producto;
-
-        // Marcar última actividad
-        producto.ultimaSalida = dataAfter.fecha || admin.database.ServerValue.TIMESTAMP;
-
-        // Actualizar contadores según tipo
-        if (esSalida) {
-          producto.totalVentas = (producto.totalVentas || 0) + piezas;
-        } else if (esEntrada) {
-          producto.totalEntradas = (producto.totalEntradas || 0) + piezas;
-        }
-
-        return producto;
-      });
-
-      console.log(
-        `✅ [procesarMovimiento] ${movimientoId} → ${productoCodigo} ` +
-        `(${dataAfter.tipo}, ${piezas} pzs) en tienda ${tiendaId}`
-      );
-
-      return true;
-    } catch (error) {
-      console.error(
-        `❌ [procesarMovimiento] Error actualizando ${productoCodigo}:`,
-        error
-      );
-
-      // Revertir el lock para permitir reintento en la próxima escritura
-      await lockRef.remove().catch((e) => {
-        console.error(`❌ [procesarMovimiento] No se pudo revertir lock ${movimientoId}:`, e);
-      });
-
-      return null;
-    }
-  });
-
-/**
- * ============================================================
- * NOTA DE MANTENIMIENTO
- * ============================================================
- * Esta función es OPCIONAL para el funcionamiento actual de la app.
- *
- * El módulo `analytics.js` calcula todas las estadísticas del cliente
- * leyendo directamente desde `movimientos/{det}` — no depende de los
- * contadores agregados que escribe esta función.
- *
- * Se mantiene activa por si en el futuro se implementa:
- *   - Analytics server-side (sin descargar 2000 movimientos al celular)
- *   - Reportes agregados rápidos (dashboard de supervisor)
- *   - Auditoría forense de movimientos por producto
- *
- * Si se desactiva, no rompe nada del flujo actual.
- */
+Error: Functions codebase could not be analyzed successfully. It may have a syntax or runtime error
+PS C:\Users\chiva\OneDrive\Desktop\Aguila-inventario-pro-main\functions>
