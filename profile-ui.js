@@ -709,4 +709,43 @@ window.saveUserPreferences = async function saveUserPreferences(prefs) {
   } catch (_) {}
 })();
 
+// ============================================================
+// [FIX v8.5] AUTO-START GLOBAL
+// Al jubilar phrases.js (v8.4) se perdió el "motor de arranque"
+// que disparaba el perfil, clima y frase IA al loguearse.
+// Sin esto, el header queda vacío hasta entrar a la pestaña Ajustes.
+//
+// Estrategia:
+//   1) Escuchar onAuthStateChanged cuando el usuario se autentica.
+//   2) Esperar 800ms para que auth.js complete su loadUserData.
+//   3) Si el perfil ya tiene datos → cache hit (rápido).
+//   4) Si no → carga Firebase (segundo intento).
+// ============================================================
+if (typeof firebase !== 'undefined' && firebase.auth) {
+  firebase.auth().onAuthStateChanged(user => {
+    if (!user) return;
+    if (typeof window.loadUserProfile !== 'function') return;
+
+    setTimeout(() => {
+      // Verificar si auth.js ya terminó su propia carga
+      const authYaCargoPerfil = window.PROFILE_STATE?.userData?.uid === user.uid;
+      if (authYaCargoPerfil) {
+        // auth.js ya llenó PROFILE_STATE.userData → render rápido
+        if (typeof window.renderProfileUI === 'function') {
+          window.renderProfileUI();
+        }
+        // Refrescar clima/frase IA sin volver a leer Firebase
+        if (typeof window.fetchWeatherData === 'function' && !window.PROFILE_STATE.weather) {
+          window.fetchWeatherData();
+        }
+        if (typeof window.displayDailyAIPhrase === 'function') {
+          window.displayDailyAIPhrase();
+        }
+      } else {
+        // auth.js aún no terminó (o perfil incompleto) → carga completa
+        window.loadUserProfile();
+      }
+    }, 800);
+  });
+}
 console.log('✅ profile-ui.js (Fase 2.2 - Render UI) cargado. FIX v8.1 + v8.2 + v8.3 + v8.4 (sin tarjeta frases)');
