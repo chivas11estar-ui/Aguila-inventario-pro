@@ -29,7 +29,6 @@
     'audit.js?v=3.2',
     'system.js?v=1.3',
     'weather.js?v=1.7',
-    'profile.js?v=1.8',
     'profile-ui.js?v=2.4',
     'analytics.js?v=2.0',
     'ai-phrases.js?v=1.6'
