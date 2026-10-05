@@ -182,13 +182,22 @@ async function deleteMotivationalPhrase(phraseId) {
 // CONFIGURAR EVENT LISTENERS
 // ============================================================
 function setupPhrasesEventListeners() {
-  const form = document.getElementById('add-phrase-form');
-  if (form) {
+  // PROTECCIÓN DE DOM NULO:
+  // El <form id="add-phrase-form"> ya NO está en el HTML estático; ahora se
+  // renderiza dinámicamente al abrir la pestaña del Perfil. Si este módulo se
+  // ejecuta antes de ese render, getElementById devuelve null y la app se
+  // estrella contra el listener. Solo se asigna si el elemento existe EN ESTE
+  // MOMENTO; cuando el Perfil pinte el formulario, volverá a invocar esta
+  // función (es idempotente gracias a dataset.listenerAttached).
+  const formFrases = document.getElementById('add-phrase-form');
+  if (formFrases) {
     // Asegurarse de no añadir el listener múltiples veces
-    if (!form.dataset.listenerAttached) {
-      form.addEventListener('submit', addMotivationalPhrase);
-      form.dataset.listenerAttached = 'true';
+    if (!formFrases.dataset.listenerAttached) {
+      formFrases.addEventListener('submit', addMotivationalPhrase);
+      formFrases.dataset.listenerAttached = 'true';
     }
+  } else {
+    console.log('ℹ️ add-phrase-form aún no existe en el DOM; el listener se asignará al renderizar el Perfil.');
   }
 }
 
