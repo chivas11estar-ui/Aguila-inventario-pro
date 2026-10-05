@@ -11,7 +11,7 @@
 function renderProfileUI() {
   const container = document.getElementById('profile-container');
   if (!container) {
-    console.warn('⚠️ Elemento  profile-container no encontrado en el DOM para renderizar el perfil.');
+    console.warn('⚠️ Elemento profile-container no encontrado en el DOM para renderizar el perfil.');
     return;
   }
 
@@ -54,9 +54,7 @@ function renderProfileUI() {
 
   container.innerHTML = html;
 
-  // Configurar eventos para los nuevos elementos del DOM
   setupProfileEvents();
-
   console.log('✅ Perfil renderizado con nuevo diseño.');
 }
 
@@ -306,7 +304,7 @@ function renderMotivationalPhrasesCard() {
 }
 
 // ============================================================
-// RENDERIZAR FOOTER DEL PERFIL (si es parte del diseño de main)
+// RENDERIZAR FOOTER DEL PERFIL
 // ============================================================
 function renderProfileFooter() {
   return `
@@ -344,17 +342,25 @@ function setupProfileEvents() {
     });
   }
 
+  // [FIX] QUITAR EL SEGURO DEL TOGGLE DE MODO OSCURO
   const darkModeToggle = document.getElementById('dark-mode-toggle');
-  if (darkModeToggle && typeof window.saveUserPreferences === 'function') {
+  if (darkModeToggle) {
     darkModeToggle.addEventListener('change', async (e) => {
       const isDarkMode = e.target.checked;
       console.log('🌓 Cambiando modo oscuro a:', isDarkMode);
+
+      // 1. Pintar al instante
+      document.documentElement.classList.toggle('dark', isDarkMode);
       if (typeof window.applyTheme === 'function') {
         window.applyTheme(isDarkMode);
-      } else {
-        document.documentElement.classList.toggle('dark', isDarkMode);
       }
-      await window.saveUserPreferences({ darkMode: isDarkMode });
+
+      // 2. Guardar (con guard, no bloquea si falla)
+      if (typeof window.saveUserPreferences === 'function') {
+        await window.saveUserPreferences({ darkMode: isDarkMode });
+      } else {
+        console.warn('⚠️ saveUserPreferences no disponible, pero el color ya cambió.');
+      }
     });
   }
 
@@ -367,7 +373,7 @@ function setupProfileEvents() {
 }
 
 // ============================================================
-// ACTUALIZAR SOLO EL CLIMA (SIN RE-RENDERIZAR TODO EL PERFIL)
+// ACTUALIZAR SOLO EL CLIMA
 // ============================================================
 function updateWeatherUI() {
   const weatherContainer = document.querySelector('.weather-scene-panel') || document.querySelector('section.bg-white > div.bg-slate-50.dark\\:bg-slate-900\\/50');
@@ -424,8 +430,7 @@ window.updateWeatherUI = updateWeatherUI;
 window.updateActivityUI = updateActivityUI;
 
 // ============================================================
-// [FIX v8.1] loadUserProfile — El orquestador app.js lo invoca
-// al cambiar a la pestaña "Ajustes" (tab-system).
+// [FIX v8.1] loadUserProfile
 // ============================================================
 
 const PROFILE_LOAD_TIMEOUT_MS = 8000;
@@ -617,6 +622,12 @@ window.loadUserProfile = async function loadUserProfile() {
   window.ANALYTICS_STATE = window.ANALYTICS_STATE || {};
   window.ANALYTICS_STATE.determinante = detActivo;
 
+  // [FIX] FORZAR MODO OSCURO EN EL DOM AL INICIAR
+  document.documentElement.classList.toggle('dark', preferences.darkMode);
+  if (typeof window.applyTheme === 'function') {
+    window.applyTheme(preferences.darkMode);
+  }
+
   if (typeof window.renderProfileUI === 'function') {
     try {
       window.renderProfileUI();
@@ -662,4 +673,78 @@ function _refrescarPerfilEnBackground(uid) {
   }
 }
 
-console.log('✅ profile-ui.js (Fase 2.2 - Render UI) cargado correctamente con nuevo diseño y FIX v8.1');
+// ============================================================
+// [FIX v8.2] applyTheme + saveUserPreferences — funciones que
+// el listener del toggle invoca pero que NUNCA existieron.
+// ============================================================
+
+window.applyTheme = function applyTheme(isDarkMode) {
+  const html = document.documentElement;
+  if (isDarkMode) {
+    html.classList.add('dark');
+    localStorage.setItem('theme', 'dark');
+    localStorage.setItem('darkMode', 'true');
+  } else {
+    html.classList.remove('dark');
+    localStorage.setItem('theme', 'light');
+    localStorage.setItem('darkMode', 'false');
+  }
+
+  const themeColor = isDarkMode ? '#070b1d' : '#0021e4';
+  let meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    document.head.appendChild(meta);
+  }
+  meta.content = themeColor;
+};
+
+window.saveUserPreferences = async function saveUserPreferences(prefs) {
+  if (!prefs || typeof prefs !== 'object') return;
+
+  try {
+    Object.entries(prefs).forEach(([key, value]) => {
+      localStorage.setItem('aguila_pref_' + key, JSON.stringify(value));
+    });
+  } catch (e) {
+    console.warn('[saveUserPreferences] localStorage falló:', e.message);
+  }
+
+  try {
+    const user = typeof firebase !== 'undefined' && firebase.auth
+      ? firebase.auth().currentUser
+      : null;
+    if (!user || !user.uid) return;
+
+    const updates = {};
+    Object.entries(prefs).forEach(([key, value]) => {
+      updates['usuarios/' + user.uid + '/preferencias/' + key] = value;
+    });
+    await firebase.database().ref().update(updates);
+
+    if (typeof showToast === 'function') {
+      showToast('✅ Preferencia guardada', 'success');
+    }
+  } catch (e) {
+    console.warn('[saveUserPreferences] Firebase falló:', e.message);
+    if (typeof showToast === 'function') {
+      showToast('⚠️ No se pudo sincronizar con la nube', 'warning');
+    }
+  }
+};
+
+// ============================================================
+// [FIX v8.3] Auto-aplicar tema al boot (antes del login)
+// ============================================================
+(function autoApplyThemeOnBoot() {
+  try {
+    const savedTheme = localStorage.getItem('theme');
+    const isDark = savedTheme === 'dark' || localStorage.getItem('darkMode') === 'true';
+    if (isDark) {
+      document.documentElement.classList.add('dark');
+    }
+  } catch (_) {}
+})();
+
+console.log('✅ profile-ui.js (Fase 2.2 - Render UI) cargado correctamente con nuevo diseño y FIX v8.1, v8.2 y v8.3');
