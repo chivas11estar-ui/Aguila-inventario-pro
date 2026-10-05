@@ -1,6 +1,8 @@
 // ============================================================
-// Aguila Inventario Pro - carga diferida de la app autenticada
-// Mantiene ligera la pantalla publica de login para moviles.
+// Águila Inventario Pro - app-loader.js
+// Carga diferida de la app autenticada
+// Mantiene ligera la pantalla pública de login para móviles.
+// Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
 'use strict';
@@ -8,7 +10,6 @@
 (function setupAguilaAppLoader() {
   if (window.loadAguilaAppModules) return;
 
-  // Librería diferida (solo bajo demanda)
   const XLSX_SRC = 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
   const EXCELJS_SRC = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
   const EXCEL_REPORT_SRC = 'excel-report.js?v=1.0';
@@ -31,8 +32,7 @@
     'profile.js?v=1.8',
     'profile-ui.js?v=2.4',
     'analytics.js?v=2.0',
-    'ai-phrases.js?v=1.6',
-    'phrases.js?v=1.5'
+    'ai-phrases.js?v=1.6'
   ];
 
   // Fase 2: módulos que dependen de la fase 1
@@ -50,10 +50,7 @@
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
       script.src = src;
-      
-      // ✅ LA REPARACIÓN: Fuerza la ejecución en orden
-      script.async = false; 
-      
+      script.async = false;
       script.dataset.aguilaSrc = src;
       script.onload = () => resolve();
       script.onerror = () => reject(new Error(`No se pudo cargar ${src}`));
@@ -85,3 +82,5 @@
     return appModulesPromise;
   };
 })();
+
+console.log('✅ app-loader.js cargado (phrases.js jubilado en v8.4)');
