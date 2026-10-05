@@ -2,7 +2,7 @@
 // Águila Inventario Pro - Módulo: profile-ui.js
 // Fase 2.2 - Perfil del Promotor
 // RENDER UI - Con nuevo diseño Tailwind
-// Copyright © 2025 José A. G. Betancourt
+// Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
 // ============================================================
@@ -11,7 +11,7 @@
 function renderProfileUI() {
   const container = document.getElementById('profile-container');
   if (!container) {
-    console.warn('⚠️ Elemento profile-container no encontrado en el DOM para renderizar el perfil.');
+    console.warn('⚠️ Elemento  profile-container no encontrado en el DOM para renderizar el perfil.');
     return;
   }
 
