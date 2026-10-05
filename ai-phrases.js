@@ -487,43 +487,56 @@ async function displayDailyAIPhrase() {
 
 
 // ============================================================
-// FALLBACK CON CLIMA (Frases locales de respaldo)
-// FIX: Usa .condition en vez de .description
+// [FIX v8.4] FALLBACK CON CLIMA
+// Prioridad:
+//   1) Frase personalizada del usuario (preferencias.fraseMotivacional)
+//   2) Frases contextuales (clima + santo del día)
+//   3) Frases genéricas hardcodeadas
 // ============================================================
 function getFallbackPhrase(userName) {
-            const weatherCond = (window.PROFILE_STATE?.weather?.condition || '').toLowerCase();
-            let climateHint = '';
+    // 1. Frase personalizada del usuario (vía saveUserPreferences)
+    try {
+        const userPhrase = window.PROFILE_STATE?.preferences?.fraseMotivacional;
+        if (userPhrase && String(userPhrase).trim().length >= 3) {
+            const personalized = String(userPhrase)
+                .replace(/\{nombre\}/gi, userName || 'Campeón')
+                .trim();
+            return normalizeAIPhraseText(personalized);
+        }
+    } catch (_) {}
+
+    // 2. Frase contextual (clima + santo del día)
+    const weatherCond = (window.PROFILE_STATE?.weather?.condition || '').toLowerCase();
+    let climateHint = '';
 
     if (weatherCond.includes('rain') || weatherCond.includes('lluvia')) {
-                    climateHint = 'aunque llueva';
+        climateHint = 'aunque llueva';
     } else if (weatherCond.includes('cloud') || weatherCond.includes('nublado') || weatherCond.includes('overcast')) {
-                    climateHint = 'aunque el cielo esté nublado';
+        climateHint = 'aunque el cielo esté nublado';
     } else if (weatherCond.includes('sun') || weatherCond.includes('clear') || weatherCond.includes('despejado')) {
-                    climateHint = 'con este gran sol';
+        climateHint = 'con este gran sol';
     } else if (weatherCond.includes('partly')) {
-                    climateHint = 'con este buen clima';
+        climateHint = 'con este buen clima';
     }
 
     const santo = AIService.getSantoDia();
     const santoHint = santo ? ` En día de ${normalizeAIPhraseText(santo)}.` : '';
 
     const phrases = [
-                    `¡${userName}, brilla ${climateHint}! Tu energía contagia al equipo.${santoHint} ⭐`,
-                    `${userName}, hoy vendes fuerte ${climateHint}. Eres un campeón.${santoHint} 💪`,
-                    `${userName}, avanza ${climateHint}. Cada paso cuenta hoy.${santoHint}`,
-                    `¡Arriba ${userName}! Hoy es tu día para destacar ${climateHint}.${santoHint} 🚀`,
-                    `${userName}, tu esfuerzo vale oro. A darlo todo hoy.${santoHint} 🏆`,
-                    `¡Éxito total para ${userName}! El anaquel te espera.${santoHint}`,
-                    `${userName}, eres pieza clave del equipo. ¡Ánimo ${climateHint}!${santoHint}`,
-                    `Hoy brillas ${userName}. Con actitud todo se logra.${santoHint} ✨`,
-                    `${userName}, cada producto que acomodas suma. ¡Vamos!${santoHint}`,
-                    `¡${userName}, el inventario perfecto se logra con ganas como las tuyas!${santoHint}`
-                ];
+        `¡${userName}, brilla ${climateHint}! Tu energía contagia al equipo.${santoHint} ⭐`,
+        `${userName}, hoy vendes fuerte ${climateHint}. Eres un campeón.${santoHint} 💪`,
+        `${userName}, avanza ${climateHint}. Cada paso cuenta hoy.${santoHint}`,
+        `¡Arriba ${userName}! Hoy es tu día para destacar ${climateHint}.${santoHint} 🚀`,
+        `${userName}, tu esfuerzo vale oro. A darlo todo hoy.${santoHint} 🏆`,
+        `¡Éxito total para ${userName}! El anaquel te espera.${santoHint}`,
+        `${userName}, eres pieza clave del equipo. ¡Ánimo ${climateHint}!${santoHint}`,
+        `Hoy brillas ${userName}. Con actitud todo se logra.${santoHint} ✨`,
+        `${userName}, cada producto que acomodas suma. ¡Vamos!${santoHint}`,
+        `¡${userName}, el inventario perfecto se logra con ganas como las tuyas!${santoHint}`
+    ];
 
     return normalizeAIPhraseText(phrases[Math.floor(Math.random() * phrases.length)]);
 }
-
-
 // ============================================================
 // EXPORTAR FUNCIONES SEGURAS
 // ============================================================
