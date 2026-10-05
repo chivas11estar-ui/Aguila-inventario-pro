@@ -42,12 +42,12 @@ function renderProfileUI() {
 
   console.log('🎨 Renderizando perfil de:', userData.nombrePromotor);
 
+  // [v8.4] Tarjeta "Mis Frases Motivacionales" eliminada: reemplazada por IA en header + input de Preferencias
   const html = `
     <main class="p-5 space-y-6 max-w-md mx-auto">
       ${renderProfileHeader(userData, preferences)}
       ${preferences.mostrarClima ? renderWeatherCard(weather) : ''}
       ${renderPreferencesCard(preferences)}
-      ${renderMotivationalPhrasesCard()}
       ${renderProfileFooter()}
     </main>
   `;
@@ -278,38 +278,12 @@ function renderPreferencesCard(preferences) {
 }
 
 // ============================================================
-// RENDERIZAR TARJETA DE FRASES MOTIVACIONALES (NUEVA SECCIÓN)
-// ============================================================
-function renderMotivationalPhrasesCard() {
-  return `
-    <section class="bg-white dark:bg-slate-800 rounded-3xl p-6 ios-shadow border border-slate-100 dark:border-slate-700/50">
-      <div class="flex items-center gap-2 mb-6">
-        <span class="material-icons-round text-primary">chat</span>
-        <h3 class="font-bold text-slate-800 dark:text-white">Mis Frases Motivacionales</h3>
-      </div>
-      <form id="add-phrase-form" class="flex gap-2 mb-6">
-        <input id="new-custom-phrase-input" class="flex-1 bg-slate-50 dark:bg-slate-900 border-none rounded-2xl py-3 px-4 text-sm text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-primary/20" placeholder="Escribe una nueva frase..." type="text"/>
-        <button type="submit" id="add-custom-phrase-btn" class="bg-secondary text-white px-5 rounded-2xl font-bold text-sm hover:bg-emerald-600 transition-all active:scale-95 shadow-md shadow-secondary/10">
-          Añadir
-        </button>
-      </form>
-      <div id="phrases-list" class="py-12 flex flex-col items-center text-center px-4 border-2 border-dashed border-slate-100 dark:border-slate-700 rounded-2xl">
-        <div class="w-16 h-16 bg-slate-50 dark:bg-slate-900 rounded-full flex items-center justify-center mb-4 text-slate-300">
-          <span class="material-icons-round text-3xl">format_quote</span>
-        </div>
-        <p class="text-slate-400 dark:text-slate-500 text-sm leading-relaxed max-w-[200px]">Aún no has añadido frases personalizadas.</p>
-      </div>
-    </section>
-  `;
-}
-
-// ============================================================
 // RENDERIZAR FOOTER DEL PERFIL
 // ============================================================
 function renderProfileFooter() {
   return `
     <footer class="text-center py-4">
-      <p class="text-slate-400 dark:text-slate-600 text-[10px] font-bold uppercase tracking-widest">Águila Inventario Pro v8.1</p>
+      <p class="text-slate-400 dark:text-slate-600 text-[10px] font-bold uppercase tracking-widest">Águila Inventario Pro v8.4</p>
     </footer>
   `;
 }
@@ -342,31 +316,23 @@ function setupProfileEvents() {
     });
   }
 
-  // [FIX] QUITAR EL SEGURO DEL TOGGLE DE MODO OSCURO
   const darkModeToggle = document.getElementById('dark-mode-toggle');
   if (darkModeToggle) {
     darkModeToggle.addEventListener('change', async (e) => {
       const isDarkMode = e.target.checked;
       console.log('🌓 Cambiando modo oscuro a:', isDarkMode);
 
-      // 1. Pintar al instante
       document.documentElement.classList.toggle('dark', isDarkMode);
       if (typeof window.applyTheme === 'function') {
         window.applyTheme(isDarkMode);
       }
 
-      // 2. Guardar (con guard, no bloquea si falla)
       if (typeof window.saveUserPreferences === 'function') {
         await window.saveUserPreferences({ darkMode: isDarkMode });
       } else {
         console.warn('⚠️ saveUserPreferences no disponible, pero el color ya cambió.');
       }
     });
-  }
-
-  // Llama a la función global de phrases.js para activar el formulario nuevo
-  if (typeof window.setupPhrasesEventListeners === 'function') {
-    window.setupPhrasesEventListeners();
   }
 
   console.log('✅ Eventos del perfil configurados para el nuevo diseño.');
@@ -381,7 +347,7 @@ function updateWeatherUI() {
     console.warn('⚠️ Contenedor de clima no encontrado para actualizar la UI.');
     return;
   }
-  
+
   const { weather } = window.PROFILE_STATE;
   const weatherCity = weather?.city || 'Ubicacion actual';
   const scene = getWeatherSceneMeta(weather);
@@ -408,11 +374,13 @@ function updateWeatherUI() {
     </p>
   `;
 
-  const humidityElement = weatherContainer.closest('section').querySelector('p.text-sm.font-bold.text-slate-700.dark\\:text-slate-200');
+  const humidityElement = weatherContainer.closest('section')?.querySelector('p.text-sm.font-bold.text-slate-700.dark\\:text-slate-200');
   if (humidityElement) humidityElement.textContent = `${weather.humidity || 'N/A'}%`;
-  
-  const windElement = humidityElement.closest('.grid').querySelectorAll('p.text-sm.font-bold.text-slate-700.dark\\:text-slate-200')[1];
-  if (windElement) windElement.textContent = `${weather.windSpeed || 'N/A'} km/h`;
+
+  if (humidityElement) {
+    const windElement = humidityElement.closest('.grid')?.querySelectorAll('p.text-sm.font-bold.text-slate-700.dark\\:text-slate-200')[1];
+    if (windElement) windElement.textContent = `${weather.windSpeed || 'N/A'} km/h`;
+  }
 }
 
 // ============================================================
@@ -622,7 +590,7 @@ window.loadUserProfile = async function loadUserProfile() {
   window.ANALYTICS_STATE = window.ANALYTICS_STATE || {};
   window.ANALYTICS_STATE.determinante = detActivo;
 
-  // [FIX] FORZAR MODO OSCURO EN EL DOM AL INICIAR
+  // [FIX v8.1] Forzar modo oscuro en el DOM al iniciar
   document.documentElement.classList.toggle('dark', preferences.darkMode);
   if (typeof window.applyTheme === 'function') {
     window.applyTheme(preferences.darkMode);
@@ -664,18 +632,12 @@ function _refrescarPerfilEnBackground(uid) {
     }
   }
 
-  if (typeof window.initMotivationalPhrases === 'function') {
-    try {
-      window.initMotivationalPhrases(uid);
-    } catch (e) {
-      console.warn('[loadUserProfile] initMotivationalPhrases falló:', e.message);
-    }
-  }
+  // [v8.4] initMotivationalPhrases ya no aplica: la fuente de frases personalizadas
+  // ahora es preferencias.fraseMotivacional (leída por ai-phrases.js getFallbackPhrase)
 }
 
 // ============================================================
-// [FIX v8.2] applyTheme + saveUserPreferences — funciones que
-// el listener del toggle invoca pero que NUNCA existieron.
+// [FIX v8.2] applyTheme + saveUserPreferences
 // ============================================================
 
 window.applyTheme = function applyTheme(isDarkMode) {
@@ -735,7 +697,7 @@ window.saveUserPreferences = async function saveUserPreferences(prefs) {
 };
 
 // ============================================================
-// [FIX v8.3] Auto-aplicar tema al boot (antes del login)
+// [FIX v8.3] Auto-aplicar tema al boot
 // ============================================================
 (function autoApplyThemeOnBoot() {
   try {
@@ -747,4 +709,4 @@ window.saveUserPreferences = async function saveUserPreferences(prefs) {
   } catch (_) {}
 })();
 
-console.log('✅ profile-ui.js (Fase 2.2 - Render UI) cargado correctamente con nuevo diseño y FIX v8.1, v8.2 y v8.3');
+console.log('✅ profile-ui.js (Fase 2.2 - Render UI) cargado. FIX v8.1 + v8.2 + v8.3 + v8.4 (sin tarjeta frases)');
