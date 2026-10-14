@@ -259,24 +259,10 @@ function renderPreferencesCard(preferences) {
         <h3 class="font-bold text-slate-800 dark:text-white">Preferencias</h3>
       </div>
       <div class="space-y-4">
-        <div>
-          <label for="profile-frase" class="block text-sm font-semibold text-slate-600 dark:text-slate-400 mb-2 ml-1">Frase Motivacional</label>
-          <div class="relative">
-            <input id="profile-frase" class="w-full bg-slate-50 dark:bg-slate-900 border-none rounded-2xl py-4 px-4 text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-primary/20 transition-all" placeholder="Escribe tu frase aquí..." type="text" value="${window.escapeHtml(preferences.fraseMotivacional || '')}"/>
-          </div>
-          <p class="text-[11px] text-slate-400 mt-2 ml-1 italic flex items-center gap-1">
-            <span class="material-icons-round text-[14px]">info</span>
-            Aparecerá en tu perfil y dashboard principal
-          </p>
-        </div>
         <div class="flex items-center justify-between">
           <label for="dark-mode-toggle" class="text-sm font-semibold text-slate-600 dark:text-slate-400">Modo Oscuro</label>
           <input type="checkbox" id="dark-mode-toggle" class="toggle toggle-primary" ${preferences.darkMode ? 'checked' : ''}>
         </div>
-        <button id="save-phrase-btn" class="w-full bg-secondary hover:bg-emerald-600 text-white font-bold py-4 rounded-2xl flex items-center justify-center gap-2 transition-all active:scale-[0.98] shadow-lg shadow-secondary/20">
-          <span class="material-icons-round">check_circle</span>
-          Guardar Frase
-        </button>
       </div>
     </section>
   `;
@@ -305,18 +291,6 @@ function setupProfileEvents() {
       console.log('🔄 Refrescando clima...');
       if (typeof window.refreshWeather === 'function') {
         window.refreshWeather();
-      }
-    });
-  }
-
-  const savePhraseBtn = document.getElementById('save-phrase-btn');
-  if (savePhraseBtn) {
-    savePhraseBtn.addEventListener('click', async () => {
-      const phraseInput = document.getElementById('profile-frase');
-      if (phraseInput && typeof window.saveUserPreferences === 'function') {
-        const newPhrase = phraseInput.value.trim();
-        console.log('💾 Guardando frase:', newPhrase);
-        await window.saveUserPreferences({ fraseMotivacional: newPhrase });
       }
     });
   }
@@ -493,7 +467,6 @@ window.loadUserProfile = async function loadUserProfile() {
     preferences: {
       darkMode: false,
       mostrarClima: true,
-      fraseMotivacional: '',
       avatar: 'avatar-aguila.png'
     },
     weather: null,
@@ -577,7 +550,6 @@ window.loadUserProfile = async function loadUserProfile() {
   const preferences = {
     darkMode: prefs.darkMode === true || prefs.darkMode === 'true',
     mostrarClima: prefs.mostrarClima !== false,
-    fraseMotivacional: prefs.fraseMotivacional || profile.fraseMotivacional || '',
     avatar: prefs.avatar || profile.avatar || 'avatar-aguila.png',
     ...prefs
   };
@@ -645,7 +617,7 @@ async function _refrescarPerfilEnBackground(uid) {
   }
 
   // [v8.4] initMotivationalPhrases ya no aplica: la fuente de frases personalizadas
-  // ahora es preferencias.fraseMotivacional (leída por ai-phrases.js getFallbackPhrase)
+  // ya no aplica: la frase personalizada se quitó de Preferencias (v8.6); el banner usa solo la frase IA
 }
 
 // ============================================================

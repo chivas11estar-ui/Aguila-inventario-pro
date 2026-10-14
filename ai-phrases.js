@@ -495,23 +495,11 @@ async function displayDailyAIPhrase() {
 // ============================================================
 // [FIX v8.4] FALLBACK CON CLIMA
 // Prioridad:
-//   1) Frase personalizada del usuario (preferencias.fraseMotivacional)
-//   2) Frases contextuales (clima + santo del día)
-//   3) Frases genéricas hardcodeadas
+//   1) Frases contextuales (clima + santo del día)
+//   2) Frases genéricas hardcodeadas
 // ============================================================
 function getFallbackPhrase(userName) {
-    // 1. Frase personalizada del usuario (vía saveUserPreferences)
-    try {
-        const userPhrase = window.PROFILE_STATE?.preferences?.fraseMotivacional;
-        if (userPhrase && String(userPhrase).trim().length >= 3) {
-            const personalized = String(userPhrase)
-                .replace(/\{nombre\}/gi, userName || 'Campeón')
-                .trim();
-            return normalizeAIPhraseText(personalized);
-        }
-    } catch (_) {}
-
-    // 2. Frase contextual (clima + santo del día)
+    // 1. Frase contextual (clima + santo del día)
     const weatherCond = (window.PROFILE_STATE?.weather?.condition || '').toLowerCase();
     let climateHint = '';
 

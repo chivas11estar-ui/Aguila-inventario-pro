@@ -29,10 +29,10 @@
     'audit.js?v=3.3',
     'system.js?v=1.3',
     'weather.js?v=1.8',
-    'profile-ui.js?v=2.5',
+    'profile-ui.js?v=2.6',
     'analytics.js?v=2.0',
     'alerts.js?v=1.0',
-    'ai-phrases.js?v=1.7'
+    'ai-phrases.js?v=1.8'
   ];
 
   // Fase 2: módulos que dependen de la fase 1
