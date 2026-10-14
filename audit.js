@@ -300,7 +300,7 @@ function renderAuditStockInfo(lote) {
   const fecha = escapeAuditHtml(lote.fechaCaducidad);
   info.innerHTML = `
     <div style="padding:12px;background:#d1fae5;border-left:4px solid #10b981;border-radius:8px;">
-      <strong style="color:#065f46;">📦 Stock en sistema: ${escapeAuditHtml(lote.stock)} cajas</strong><br>
+      <strong style="color:#065f46;">📦 Stock en sistema: ${escapeAuditHtml((window.formatCajas || (v => Number((Number(v) || 0).toFixed(2))))(lote.stock))} cajas</strong><br>
       <span style="font-size:13px;color:#047857;">
         📍 ${bodega}
         ${fecha ? ` · 📅 Vence: ${fecha}` : ''}
@@ -334,7 +334,7 @@ function renderAuditLoteSelector(lotes) {
               📅 Vence: ${escapeAuditHtml(l.fechaCaducidad) || 'Sin fecha'}
             </div>
             <div style="font-size:12px;color:#0284c7;">
-              ${escapeAuditHtml(l.stock)} cajas en sistema
+              ${escapeAuditHtml((window.formatCajas || (v => Number((Number(v) || 0).toFixed(2))))(l.stock))} cajas en sistema
             </div>
           </div>
         `).join('')}
@@ -568,7 +568,7 @@ function renderQuickAuditList() {
         <div style="flex:1;">
           <strong style="color:#1f2937;">${nombre}</strong>
           <small style="color:#6b7280;display:block;">${codigo}</small>
-          <small style="color:#9ca3af;">Sistema: ${stockSistema} cajas</small>
+          <small style="color:#9ca3af;">Sistema: ${(window.formatCajas || (v => Number((Number(v) || 0).toFixed(2))))(stockSistema)} cajas</small>
         </div>
         <div style="display:flex;align-items:center;gap:12px;">
           <span style="font-size:11px;color:${diffColor};font-weight:600;">${diffText}</span>

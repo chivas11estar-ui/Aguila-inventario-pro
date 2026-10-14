@@ -1,8 +1,20 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { getStore } from '@netlify/blobs';
 
 const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
 const PROJECT_ID = "promosentry";
 const JWKS = createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
+
+const TIME_ZONE = "America/Mexico_City";
+const DAILY_LIMIT_PER_USER = 3;
+const MAX_WORDS = 15;
+const ALLOWED_ORIGINS = new Set([
+  "https://aguilainventario.netlify.app",
+  "http://localhost:3000",
+  "http://localhost:8888",
+  "http://127.0.0.1:3000",
+  "http://127.0.0.1:8888"
+]);
 
 const MODELS = [
   "meta-llama/llama-4-scout-17b-16e-instruct",
@@ -13,7 +25,8 @@ const MODELS = [
 const SYSTEM_PROMPT = `Eres el asistente motivacional de Aguila Inventario Pro.
 Genera UNA frase motivacional para un promotor de inventario en Mexico.
 Reglas:
-- Maximo 15 palabras.
+- Maximo 15 palabras, frase completa (no la dejes a medias).
+- No repitas ni parafrasees las frases recientes que se te indiquen.
 - Sin comillas, sin hashtags, sin explicaciones.
 - Tono mexicano, profesional, directo y positivo.
 - Si hay nombre, usalo naturalmente.
@@ -33,14 +46,47 @@ type PhraseRequest = {
   stockCount?: number | string;
   outOfStockCount?: number | string;
   tone?: string;
+  recentPhrases?: string[];
 };
 
-const JSON_HEADERS = {
-  "Content-Type": "application/json; charset=utf-8",
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
-  "Access-Control-Allow-Methods": "POST, OPTIONS"
-};
+function corsHeaders(origin: string | null): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin"
+  };
+  if (origin && ALLOWED_ORIGINS.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
+  return headers;
+}
+
+function mexicoNow() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "numeric",
+    hourCycle: "h23"
+  }).formatToParts(new Date());
+  const get = (t: string) => parts.find(p => p.type === t)?.value || "";
+  return { dateKey: `${get("year")}-${get("month")}-${get("day")}`, hour: Number(get("hour")) % 24 };
+}
+
+// Límite por usuario y día (hora de México) en Netlify Blobs. Si Blobs falla, no se bloquea al usuario.
+async function consumeDailyQuota(uid: string): Promise<boolean> {
+  try {
+    const store = getStore({ name: "phrase-quota", consistency: "strong" });
+    const key = `${mexicoNow().dateKey}/${uid}`;
+    const current = Number((await store.get(key)) || 0);
+    if (current >= DAILY_LIMIT_PER_USER) return false;
+    await store.set(key, String(current + 1));
+    return true;
+  } catch (error: any) {
+    console.warn("Cuota no disponible (Blobs):", error?.message);
+    return true;
+  }
+}
 
 async function validateToken(authHeader: string | null) {
   if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
@@ -59,8 +105,17 @@ async function validateToken(authHeader: string | null) {
 }
 
 export default async (req: Request) => {
+  const origin = req.headers.get("origin");
+  const headers = corsHeaders(origin);
+  const json = (payload: unknown, status = 200) =>
+    new Response(JSON.stringify(payload), { status, headers });
+
+  if (origin && !ALLOWED_ORIGINS.has(origin)) {
+    return json({ error: "Origen no permitido." }, 403);
+  }
+
   if (req.method === "OPTIONS") {
-    return new Response(null, { status: 204, headers: JSON_HEADERS });
+    return new Response(null, { status: 204, headers });
   }
 
   if (req.method !== "POST") {
@@ -71,6 +126,11 @@ export default async (req: Request) => {
   const payload = await validateToken(req.headers.get("authorization"));
   if (!payload) {
     return json({ error: "No autorizado. Token inválido o expirado." }, 401);
+  }
+
+  const uid = String(payload.sub || payload.user_id || "");
+  if (!uid || !(await consumeDailyQuota(uid))) {
+    return json({ error: "RATE_LIMIT_EXCEEDED", message: "Limite diario de frases alcanzado." }, 429);
   }
 
   const body = await readJson(req);
@@ -115,8 +175,9 @@ export default async (req: Request) => {
 
       const data = await response.json();
       const phrase = cleanPhrase(data?.choices?.[0]?.message?.content);
+      const recentNorm = context.recentPhrases.map(normalizeForCompare);
 
-      if (isValidPhrase(phrase)) {
+      if (isValidPhrase(phrase) && !recentNorm.includes(normalizeForCompare(phrase))) {
         return json({
           phrase,
           source: `netlify-groq-${model.split("/").pop()}`,
@@ -124,7 +185,8 @@ export default async (req: Request) => {
         });
       }
 
-      lastError = "Respuesta vacia o invalida";
+      // Frase larga, vacia o repetida: se rechaza y se intenta con el siguiente modelo
+      lastError = "Respuesta vacia, larga o repetida";
     } catch (error) {
       lastError = error instanceof Error ? error.message : "Error desconocido";
     }
@@ -136,13 +198,6 @@ export default async (req: Request) => {
     providerError: lastError
   });
 };
-
-function json(payload: unknown, status = 200) {
-  return new Response(JSON.stringify(payload), {
-    status,
-    headers: JSON_HEADERS
-  });
-}
 
 async function readJson(req: Request): Promise<PhraseRequest> {
   try {
@@ -163,7 +218,7 @@ function normalizeContext(body: PhraseRequest) {
 
   return {
     userName: sanitize(body.userName) || "Campeon",
-    hourOfDay: Number.isFinite(hour) ? hour : new Date().getHours(),
+    hourOfDay: Number.isFinite(hour) && hour >= 0 && hour <= 23 ? hour : mexicoNow().hour,
     dayOfWeek: sanitize(body.dayOfWeek),
     date: sanitize(body.date),
     weather: sanitize(body.weather),
@@ -173,7 +228,11 @@ function normalizeContext(body: PhraseRequest) {
     saint: sanitize(body.saint),
     stockCount: sanitize(body.stockCount),
     outOfStockCount: sanitize(body.outOfStockCount),
-    tone: sanitize(body.tone) || "motivacional"
+    tone: sanitize(body.tone) || "motivacional",
+    recentPhrases: (Array.isArray(body.recentPhrases) ? body.recentPhrases : [])
+      .slice(0, 5)
+      .map(p => sanitize(p))
+      .filter(Boolean)
   };
 }
 
@@ -194,7 +253,11 @@ function buildUserPrompt(context: ReturnType<typeof normalizeContext>) {
     `Tono: ${context.tone}.`
   ].filter(Boolean);
 
-  return `${parts.join(" ")} Genera una frase corta para iniciar su jornada.`;
+  const avoid = context.recentPhrases.length
+    ? ` Evita repetir o parafrasear estas frases recientes: ${context.recentPhrases.map(p => `"${p}"`).join("; ")}.`
+    : "";
+
+  return `${parts.join(" ")}${avoid} Genera una frase corta (maximo ${MAX_WORDS} palabras) para iniciar su jornada.`;
 }
 
 function getGreeting(hour: number) {
@@ -217,11 +280,6 @@ function cleanPhrase(value: unknown) {
     .replace(/\s+/g, " ")
     .trim();
 
-  const words = phrase.split(/\s+/).filter(Boolean);
-  if (words.length > 15) {
-    phrase = words.slice(0, 15).join(" ");
-  }
-
   if (phrase && !/[.!?]$/.test(phrase)) {
     phrase += ".";
   }
@@ -231,7 +289,17 @@ function cleanPhrase(value: unknown) {
 
 function isValidPhrase(phrase: string) {
   const words = phrase.split(/\s+/).filter(Boolean);
-  return words.length >= 5 && words.length <= 16 && !phrase.includes("\n");
+  return words.length >= 5 && words.length <= MAX_WORDS && !phrase.includes("\n");
+}
+
+function normalizeForCompare(text: string) {
+  return String(text || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function buildServerFallback(context: ReturnType<typeof normalizeContext>) {

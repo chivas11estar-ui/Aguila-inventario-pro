@@ -64,90 +64,189 @@ function formatWeatherUpdateTime(value) {
     return date.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
 }
 
-window.fetchWeatherData = async function () {
-    let lat = 19.4326;
-    let lon = -99.1332;
-    let cityName = 'Detectando...';
+const WEATHER_CACHE_KEY = 'aguila_weather_cache_v1';
+const WEATHER_CACHE_TTL_MS = 30 * 60 * 1000;
+const WEATHER_FETCH_TIMEOUT_MS = 6000;
+const WEATHER_GPS_TIMEOUT_MS = 10000;
+const WEATHER_HARD_TIMEOUT_MS = 20000;
+const WEATHER_FALLBACK = { lat: 19.4326, lon: -99.1332, city: 'CDMX (aprox.)' };
+
+function weatherFetch(url) {
+    const opts = {};
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+        opts.signal = AbortSignal.timeout(WEATHER_FETCH_TIMEOUT_MS);
+    }
+    return fetch(url, opts);
+}
+
+function readWeatherCache() {
+    try {
+        const raw = localStorage.getItem(WEATHER_CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.data || typeof parsed.ts !== 'number') return null;
+        return parsed;
+    } catch (e) {
+        return null;
+    }
+}
+
+function writeWeatherCache(data) {
+    try {
+        localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify({ data, ts: Date.now() }));
+    } catch (e) { /* almacenamiento lleno o bloqueado */ }
+}
+
+function getWeatherPosition() {
+    return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) {
+            reject(new Error('Geolocalización no disponible'));
+            return;
+        }
+        // Algunos navegadores nunca llaman al callback (permiso pendiente): timeout propio
+        const timer = setTimeout(() => reject(new Error('GPS sin respuesta')), WEATHER_GPS_TIMEOUT_MS + 1000);
+        navigator.geolocation.getCurrentPosition(
+            pos => { clearTimeout(timer); resolve(pos); },
+            err => { clearTimeout(timer); reject(err); },
+            { timeout: WEATHER_GPS_TIMEOUT_MS, maximumAge: 300000, enableHighAccuracy: true }
+        );
+    });
+}
+
+function renderWeatherState() {
+    if (typeof window.renderProfileUI === 'function') {
+        try { window.renderProfileUI(); } catch (e) { console.warn('renderProfileUI falló tras clima:', e); }
+    }
+}
+
+async function loadWeatherFromNetwork() {
+    let lat = WEATHER_FALLBACK.lat;
+    let lon = WEATHER_FALLBACK.lon;
+    let cityName = WEATHER_FALLBACK.city;
     let usedFallbackLocation = false;
+    let locationNotice = '';
 
     try {
-        if (!navigator.geolocation) {
-            usedFallbackLocation = true;
-            cityName = 'CDMX aproximado';
-        } else {
-            const pos = await new Promise((res, rej) =>
-                navigator.geolocation.getCurrentPosition(res, rej, {
-                    timeout: 15000,
-                    maximumAge: 300000,
-                    enableHighAccuracy: true
-                })
-            );
-            lat = pos.coords.latitude;
-            lon = pos.coords.longitude;
+        const pos = await getWeatherPosition();
+        lat = pos.coords.latitude;
+        lon = pos.coords.longitude;
+        cityName = 'Ubicación actual';
 
-            try {
-                const geoUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=es`;
-                const geoRes = await fetch(geoUrl);
-                const geoData = await geoRes.json();
-                cityName = geoData.city || geoData.locality || geoData.principalSubdivision || 'Ubicacion actual';
-            } catch (e) {
-                console.warn('Error al obtener nombre de la ciudad:', e);
-                cityName = 'Ubicacion actual';
-            }
+        try {
+            const geoUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=es`;
+            const geoRes = await weatherFetch(geoUrl);
+            if (!geoRes.ok) throw new Error(`BigDataCloud HTTP ${geoRes.status}`);
+            const geoData = await geoRes.json();
+            cityName = geoData.city || geoData.locality || geoData.principalSubdivision || 'Ubicación actual';
+        } catch (e) {
+            console.warn('Error al obtener nombre de la ciudad:', e);
         }
     } catch (e) {
-        console.warn('No se pudo obtener ubicacion precisa para clima:', e);
+        console.warn('No se pudo obtener ubicación precisa para clima:', e);
         usedFallbackLocation = true;
-        cityName = e.code === e.PERMISSION_DENIED ? 'Permiso de ubicacion denegado' : 'CDMX aproximado';
+        cityName = WEATHER_FALLBACK.city;
+        locationNotice = (e && e.code === 1)
+            ? 'Permiso de ubicación denegado: mostrando clima aproximado de CDMX.'
+            : 'No se pudo obtener tu ubicación: mostrando clima aproximado de CDMX.';
     }
 
-    try {
-        const params = new URLSearchParams({
-            latitude: String(lat),
-            longitude: String(lon),
-            current: 'temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,weather_code,cloud_cover,wind_speed_10m',
-            timezone: 'auto',
-            forecast_days: '1'
+    const params = new URLSearchParams({
+        latitude: String(lat),
+        longitude: String(lon),
+        current: 'temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,weather_code,cloud_cover,wind_speed_10m',
+        timezone: 'auto',
+        forecast_days: '1'
+    });
+    const res = await weatherFetch(`https://api.open-meteo.com/v1/forecast?${params.toString()}`);
+    if (!res.ok) throw Object.assign(new Error(`Open-Meteo HTTP ${res.status}`), { cityName, usedFallbackLocation, locationNotice });
+    const data = await res.json();
+    const current = data.current;
+    if (!current) throw Object.assign(new Error('Open-Meteo sin datos actuales'), { cityName, usedFallbackLocation, locationNotice });
+
+    const isDay = current.is_day === 1;
+    const weatherInfo = getOpenMeteoPresentation(current.weather_code, isDay);
+
+    return {
+        temperature: Math.round(Number(current.temperature_2m)),
+        apparentTemperature: Math.round(Number(current.apparent_temperature)),
+        windSpeed: Math.round(Number(current.wind_speed_10m)),
+        humidity: Math.round(Number(current.relative_humidity_2m)),
+        precipitation: Number(current.precipitation || current.rain || current.showers || 0),
+        cloudCover: Math.round(Number(current.cloud_cover || 0)),
+        weatherCode: current.weather_code,
+        isDay,
+        condition: weatherInfo.label,
+        icon: weatherInfo.icon,
+        city: cityName,
+        source: 'Open-Meteo',
+        updatedAt: formatWeatherUpdateTime(current.time),
+        usedFallbackLocation,
+        locationNotice,
+        error: false
+    };
+}
+
+let weatherInFlight = null;
+
+window.fetchWeatherData = function (options = {}) {
+    const force = !!options.force;
+    window.PROFILE_STATE = window.PROFILE_STATE || {};
+
+    const cached = readWeatherCache();
+    if (!force && cached && Date.now() - cached.ts < WEATHER_CACHE_TTL_MS) {
+        window.PROFILE_STATE.weather = { ...cached.data, fromCache: true };
+        renderWeatherState();
+        return Promise.resolve(window.PROFILE_STATE.weather);
+    }
+
+    if (weatherInFlight) return weatherInFlight;
+
+    const hardTimeout = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Tiempo de espera agotado')), WEATHER_HARD_TIMEOUT_MS));
+
+    weatherInFlight = Promise.race([loadWeatherFromNetwork(), hardTimeout])
+        .then(weather => {
+            writeWeatherCache(weather);
+            window.PROFILE_STATE.weather = weather;
+            return weather;
+        })
+        .catch(error => {
+            console.error('Error al obtener clima Open-Meteo:', error);
+            const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+            if (cached && cached.data) {
+                // Mostrar el último dato bueno aunque esté vencido
+                window.PROFILE_STATE.weather = {
+                    ...cached.data,
+                    fromCache: true,
+                    stale: true,
+                    locationNotice: offline
+                        ? `Sin conexión: último clima de las ${formatWeatherUpdateTime(cached.ts)}.`
+                        : `No se pudo actualizar: último clima de las ${formatWeatherUpdateTime(cached.ts)}.`
+                };
+            } else {
+                window.PROFILE_STATE.weather = {
+                    error: true,
+                    city: error?.cityName || WEATHER_FALLBACK.city,
+                    source: 'Open-Meteo',
+                    usedFallbackLocation: error?.usedFallbackLocation ?? true,
+                    locationNotice: error?.locationNotice || '',
+                    message: offline
+                        ? 'Sin conexión. El clima se actualizará cuando vuelva el internet.'
+                        : 'No se pudo cargar el clima actual.'
+                };
+            }
+            return window.PROFILE_STATE.weather;
+        })
+        .finally(() => {
+            weatherInFlight = null;
+            renderWeatherState();
         });
-        const res = await fetch(`https://api.open-meteo.com/v1/forecast?${params.toString()}`);
-        if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`);
-        const data = await res.json();
-        const current = data.current;
-        if (!current) throw new Error('Open-Meteo sin datos actuales');
 
-        const isDay = current.is_day === 1;
-        const weatherInfo = getOpenMeteoPresentation(current.weather_code, isDay);
-        const updatedLabel = formatWeatherUpdateTime(current.time);
+    return weatherInFlight;
+};
 
-        window.PROFILE_STATE.weather = {
-            temperature: Math.round(Number(current.temperature_2m)),
-            apparentTemperature: Math.round(Number(current.apparent_temperature)),
-            windSpeed: Math.round(Number(current.wind_speed_10m)),
-            humidity: Math.round(Number(current.relative_humidity_2m)),
-            precipitation: Number(current.precipitation || current.rain || current.showers || 0),
-            cloudCover: Math.round(Number(current.cloud_cover || 0)),
-            weatherCode: current.weather_code,
-            isDay,
-            condition: weatherInfo.label,
-            icon: weatherInfo.icon,
-            city: cityName,
-            source: 'Open-Meteo',
-            updatedAt: updatedLabel,
-            usedFallbackLocation,
-            error: false
-        };
-    } catch (error) {
-        console.error('Error al obtener clima Open-Meteo:', error);
-        window.PROFILE_STATE.weather = {
-            error: true,
-            city: cityName,
-            source: 'Open-Meteo',
-            usedFallbackLocation,
-            message: 'No se pudo cargar el clima actual.'
-        };
-    }
-
-    if (typeof window.renderProfileUI === 'function') window.renderProfileUI();
+window.refreshWeather = function () {
+    return window.fetchWeatherData({ force: true });
 };
 
 console.log('weather.js (Open-Meteo) cargado correctamente');

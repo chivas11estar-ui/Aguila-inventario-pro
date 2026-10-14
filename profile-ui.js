@@ -15,7 +15,8 @@ function renderProfileUI() {
     return;
   }
 
-  const { userData, preferences, weather, isLoading } = window.PROFILE_STATE;
+  const { userData, weather, isLoading } = window.PROFILE_STATE || {};
+  const preferences = (window.PROFILE_STATE && window.PROFILE_STATE.preferences) || {};
 
   if (isLoading) {
     container.innerHTML = `
@@ -61,8 +62,9 @@ function renderProfileUI() {
 // ============================================================
 // RENDERIZAR SECCIÓN SUPERIOR DEL PERFIL
 // ============================================================
-function renderProfileHeader(userData, preferences) {
-  const avatarVal = preferences.avatar || 'avatar-aguila.png';
+function renderProfileHeader(userData = {}, preferences = {}) {
+  userData = userData || {};
+  const avatarVal = String((preferences && preferences.avatar) || 'avatar-aguila.png');
   let userAvatar;
 
   if (avatarVal.endsWith('.png') || avatarVal.endsWith('.jpg') || avatarVal.endsWith('.webp') || avatarVal.startsWith('data:image')) {
@@ -164,15 +166,16 @@ function renderWeatherSceneLayer() {
 // RENDERIZAR TARJETA DE CLIMA
 // ============================================================
 function renderWeatherCard(weather) {
-  const weatherCity = window.escapeHtml(weather?.city || 'Ubicacion actual');
+  const weatherCity = window.escapeHtml(weather?.city || 'Ubicación actual');
+  const weatherNotice = weather?.locationNotice ? `<p class="text-xs text-amber-500 mt-1">${window.escapeHtml(weather.locationNotice)}</p>` : '';
   const scene = getWeatherSceneMeta(weather);
 
   if (!weather || weather.error) {
     const statusIcon = weather?.error ? 'cloud_sync' : 'sync';
     const statusTitle = weather?.error ? 'Clima en pausa' : 'Actualizando clima';
     const statusText = weather?.error
-      ? 'Toca actualizar o permite ubicacion para mejorar el dato.'
-      : 'Tomando tu ubicacion y preparando el clima actual.';
+      ? (weather.message || 'Toca actualizar o permite ubicación para mejorar el dato.')
+      : 'Tomando tu ubicación y preparando el clima actual.';
     return `
       <section class="weather-card weather-card-dynamic bg-white dark:bg-slate-800 rounded-3xl p-6 ios-shadow border border-slate-100 dark:border-slate-700/50 ${scene.sceneClass}">
         <div class="flex justify-between items-center mb-6">
@@ -188,8 +191,9 @@ function renderWeatherCard(weather) {
         <div class="weather-scene-panel weather-scene-placeholder text-center py-6 text-slate-500 dark:text-slate-400">
           <span class="material-icons-round weather-icon-animated text-6xl text-blue-400 mb-2">${statusIcon}</span>
           <p class="weather-placeholder-title">${statusTitle}</p>
-          <p class="weather-placeholder-copy">${statusText}</p>
-          <p class="weather-source-line">${window.escapeHtml(weather?.source || 'Open-Meteo')}${weather?.usedFallbackLocation ? ' · ubicacion aprox.' : ''}</p>
+          <p class="weather-placeholder-copy">${window.escapeHtml(statusText)}</p>
+          ${weatherNotice}
+          <p class="weather-source-line">${window.escapeHtml(weather?.source || 'Open-Meteo')}${weather?.usedFallbackLocation ? ' · ubicación aprox.' : ''}</p>
           <p class="weather-time-chip">${scene.phaseLabel} · ${scene.timeLabel}</p>
         </div>
       </section>
@@ -212,11 +216,12 @@ function renderWeatherCard(weather) {
         <span class="material-icons-round weather-icon-animated text-6xl text-yellow-500 mb-2">${weather.icon || 'wb_sunny'}</span>
         <div class="text-5xl font-extrabold text-primary dark:text-blue-400 mb-1">${weather.temperature}°C</div>
         <p class="text-sm text-slate-500 dark:text-slate-400 font-medium">${window.escapeHtml(weather.condition || 'Desconocido')}</p>
-        <p class="weather-source-line">${window.escapeHtml(weather.source || 'Clima')}${weather.updatedAt ? ` · ${window.escapeHtml(weather.updatedAt)}` : ''}${weather.usedFallbackLocation ? ' · ubicacion aprox.' : ''}</p>
+        <p class="weather-source-line">${window.escapeHtml(weather.source || 'Clima')}${weather.updatedAt ? ` · ${window.escapeHtml(weather.updatedAt)}` : ''}${weather.usedFallbackLocation ? ' · ubicación aprox.' : ''}</p>
         <p class="text-xs text-slate-400 dark:text-slate-500 mt-1 flex items-center gap-1">
           <span class="material-icons-round text-[14px]">location_on</span>
           <span>${weatherCity}</span>
         </p>
+        ${weatherNotice}
         <p class="weather-time-chip">${scene.phaseLabel} · ${scene.timeLabel}</p>
       </div>
       <div class="grid grid-cols-2 gap-4 mt-6">
@@ -254,24 +259,10 @@ function renderPreferencesCard(preferences) {
         <h3 class="font-bold text-slate-800 dark:text-white">Preferencias</h3>
       </div>
       <div class="space-y-4">
-        <div>
-          <label for="profile-frase" class="block text-sm font-semibold text-slate-600 dark:text-slate-400 mb-2 ml-1">Frase Motivacional</label>
-          <div class="relative">
-            <input id="profile-frase" class="w-full bg-slate-50 dark:bg-slate-900 border-none rounded-2xl py-4 px-4 text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-primary/20 transition-all" placeholder="Escribe tu frase aquí..." type="text" value="${window.escapeHtml(preferences.fraseMotivacional || '')}"/>
-          </div>
-          <p class="text-[11px] text-slate-400 mt-2 ml-1 italic flex items-center gap-1">
-            <span class="material-icons-round text-[14px]">info</span>
-            Aparecerá en tu perfil y dashboard principal
-          </p>
-        </div>
         <div class="flex items-center justify-between">
           <label for="dark-mode-toggle" class="text-sm font-semibold text-slate-600 dark:text-slate-400">Modo Oscuro</label>
           <input type="checkbox" id="dark-mode-toggle" class="toggle toggle-primary" ${preferences.darkMode ? 'checked' : ''}>
         </div>
-        <button id="save-phrase-btn" class="w-full bg-secondary hover:bg-emerald-600 text-white font-bold py-4 rounded-2xl flex items-center justify-center gap-2 transition-all active:scale-[0.98] shadow-lg shadow-secondary/20">
-          <span class="material-icons-round">check_circle</span>
-          Guardar Frase
-        </button>
       </div>
     </section>
   `;
@@ -300,18 +291,6 @@ function setupProfileEvents() {
       console.log('🔄 Refrescando clima...');
       if (typeof window.refreshWeather === 'function') {
         window.refreshWeather();
-      }
-    });
-  }
-
-  const savePhraseBtn = document.getElementById('save-phrase-btn');
-  if (savePhraseBtn) {
-    savePhraseBtn.addEventListener('click', async () => {
-      const phraseInput = document.getElementById('profile-frase');
-      if (phraseInput && typeof window.saveUserPreferences === 'function') {
-        const newPhrase = phraseInput.value.trim();
-        console.log('💾 Guardando frase:', newPhrase);
-        await window.saveUserPreferences({ fraseMotivacional: newPhrase });
       }
     });
   }
@@ -349,15 +328,15 @@ function updateWeatherUI() {
   }
 
   const { weather } = window.PROFILE_STATE;
-  const weatherCity = weather?.city || 'Ubicacion actual';
+  const weatherCity = weather?.city || 'Ubicación actual';
   const scene = getWeatherSceneMeta(weather);
 
   if (!weather || weather.error) {
     weatherContainer.innerHTML = `
       <span class="material-icons-round weather-icon-animated text-6xl text-blue-400 mb-2">${weather?.error ? 'cloud_sync' : 'sync'}</span>
       <p class="weather-placeholder-title">${weather?.error ? 'Clima en pausa' : 'Actualizando clima'}</p>
-      <p class="weather-placeholder-copy">${weather?.error ? 'Toca actualizar o permite ubicacion para mejorar el dato.' : 'Tomando tu ubicacion y preparando el clima actual.'}</p>
-      <p class="weather-source-line">${weather?.source || 'Open-Meteo'}${weather?.usedFallbackLocation ? ' · ubicacion aprox.' : ''}</p>
+      <p class="weather-placeholder-copy">${weather?.error ? 'Toca actualizar o permite ubicación para mejorar el dato.' : 'Tomando tu ubicación y preparando el clima actual.'}</p>
+      <p class="weather-source-line">${weather?.source || 'Open-Meteo'}${weather?.usedFallbackLocation ? ' · ubicación aprox.' : ''}</p>
       <p class="weather-time-chip">${scene.phaseLabel} · ${scene.timeLabel}</p>
     `;
     return;
@@ -367,7 +346,7 @@ function updateWeatherUI() {
     <span class="material-icons-round weather-icon-animated text-6xl text-yellow-500 mb-2">${weather.icon || 'wb_sunny'}</span>
     <div class="text-5xl font-extrabold text-primary dark:text-blue-400 mb-1">${weather.temperature}°C</div>
     <p class="text-sm text-slate-500 dark:text-slate-400 font-medium">${weather.condition || 'Desconocido'}</p>
-        <p class="weather-source-line">${weather.source || 'Clima'}${weather.updatedAt ? ` · ${weather.updatedAt}` : ''}${weather.usedFallbackLocation ? ' · ubicacion aprox.' : ''}</p>
+        <p class="weather-source-line">${weather.source || 'Clima'}${weather.updatedAt ? ` · ${weather.updatedAt}` : ''}${weather.usedFallbackLocation ? ' · ubicación aprox.' : ''}</p>
     <p class="text-xs text-slate-400 dark:text-slate-500 mt-1 flex items-center gap-1">
       <span class="material-icons-round text-[14px]">location_on</span>
       <span>${weatherCity}</span>
@@ -488,7 +467,6 @@ window.loadUserProfile = async function loadUserProfile() {
     preferences: {
       darkMode: false,
       mostrarClima: true,
-      fraseMotivacional: '',
       avatar: 'avatar-aguila.png'
     },
     weather: null,
@@ -572,7 +550,6 @@ window.loadUserProfile = async function loadUserProfile() {
   const preferences = {
     darkMode: prefs.darkMode === true || prefs.darkMode === 'true',
     mostrarClima: prefs.mostrarClima !== false,
-    fraseMotivacional: prefs.fraseMotivacional || profile.fraseMotivacional || '',
     avatar: prefs.avatar || profile.avatar || 'avatar-aguila.png',
     ...prefs
   };
@@ -612,13 +589,20 @@ window.loadUserProfile = async function loadUserProfile() {
   _refrescarPerfilEnBackground(user.uid);
 };
 
-function _refrescarPerfilEnBackground(uid) {
-  if (typeof window.fetchWeatherData === 'function') {
+// Espera el clima (máx. 5 s) para que la frase IA pueda usarlo; nunca bloquea más.
+function _esperarClima(maxMs = 5000) {
+  if (typeof window.fetchWeatherData !== 'function') return Promise.resolve(null);
+  let p;
+  try { p = Promise.resolve(window.fetchWeatherData()); } catch (e) { p = Promise.resolve(null); }
+  return Promise.race([p.catch(() => null), new Promise(r => setTimeout(() => r(null), maxMs))]);
+}
+
+async function _refrescarPerfilEnBackground(uid) {
+  window.PROFILE_STATE = window.PROFILE_STATE || {};
+  window.PROFILE_STATE.weather = window.PROFILE_STATE.weather || null;
+  if (window.PROFILE_STATE.preferences?.mostrarClima && !window.PROFILE_STATE.weather) {
     try {
-      window.PROFILE_STATE.weather = window.PROFILE_STATE.weather || null;
-      if (window.PROFILE_STATE.preferences?.mostrarClima && !window.PROFILE_STATE.weather) {
-        window.fetchWeatherData();
-      }
+      await _esperarClima(5000);
     } catch (e) {
       console.warn('[loadUserProfile] fetchWeatherData falló:', e.message);
     }
@@ -633,7 +617,7 @@ function _refrescarPerfilEnBackground(uid) {
   }
 
   // [v8.4] initMotivationalPhrases ya no aplica: la fuente de frases personalizadas
-  // ahora es preferencias.fraseMotivacional (leída por ai-phrases.js getFallbackPhrase)
+  // ya no aplica: la frase personalizada se quitó de Preferencias (v8.6); el banner usa solo la frase IA
 }
 
 // ============================================================
@@ -735,12 +719,7 @@ if (typeof firebase !== 'undefined' && firebase.auth) {
           window.renderProfileUI();
         }
         // Refrescar clima/frase IA sin volver a leer Firebase
-        if (typeof window.fetchWeatherData === 'function' && !window.PROFILE_STATE.weather) {
-          window.fetchWeatherData();
-        }
-        if (typeof window.displayDailyAIPhrase === 'function') {
-          window.displayDailyAIPhrase();
-        }
+        _refrescarPerfilEnBackground(user.uid);
       } else {
         // auth.js aún no terminó (o perfil incompleto) → carga completa
         window.loadUserProfile();

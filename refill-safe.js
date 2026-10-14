@@ -371,7 +371,7 @@ function renderLoteSelector(lotes) {
       </div>
       <div style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--border); display:flex; justify-content:space-between; align-items:center;">
         <span style="font-size:12px; color:var(--muted); font-weight:700;">Stock Actual en Tienda:</span>
-        <strong style="font-size:14px; color:var(--primary); font-weight:800;">${safeEscape(refillCurrentProduct?.stockTotal ?? 0)} cajas</strong>
+        <strong style="font-size:14px; color:var(--primary); font-weight:800;">${safeEscape((window.formatCajas || (v => Number((Number(v) || 0).toFixed(2))))(refillCurrentProduct?.stockTotal ?? 0))} cajas</strong>
       </div>
     </div>
   `;
