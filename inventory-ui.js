@@ -8,6 +8,13 @@
 // ============================================================
 // RENDERIZAR INVENTARIO COMPLETO
 // ============================================================
+// Redondea cajas a máx. 2 decimales sin ceros sobrantes (evita 443.66999999999996)
+function formatCajas(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Number(n.toFixed(2)) : 0;
+}
+window.formatCajas = formatCajas;
+
 function renderInventoryUI(productos, targetId = 'inventory-list') {
   try {
     const listElement = document.getElementById(targetId);
@@ -131,7 +138,7 @@ function renderBrandSection(marca, productos, targetId) {
           <div style="display: flex; flex-direction: column;">
             <span style="font-size: 16px; font-weight: 800; letter-spacing: -0.02em;">${window.escapeHtml(marca)}</span>
             <span style="font-size: 11px; opacity: 0.8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">
-              ${totales.totalProductos} productos • ${totales.totalCajas} cajas
+              ${totales.totalProductos} productos • ${formatCajas(totales.totalCajas)} cajas
             </span>
           </div>
         </div>
@@ -265,7 +272,7 @@ function renderProductCard(product, targetId) {
 
         <div class="product-stock" style="background: ${isOutOfStock ? 'var(--error-container)' : 'var(--primary-container)'}; color: white; box-shadow: var(--shadow-md);">
           <div style="display: flex; flex-direction: column; align-items: center;">
-            <span style="font-size: 24px; font-weight: 900;">${Number(product.totalCajas || 0).toFixed(2)}</span>
+            <span style="font-size: 24px; font-weight: 900;">${formatCajas(product.totalCajas)}</span>
             <span style="font-size: 10px; font-weight: 800; text-transform: uppercase; margin-top: -4px; opacity: 0.9;">cajas</span>
             <div style="width: 24px; height: 1.5px; background: rgba(255,255,255,0.3); margin: 4px 0;"></div>
             <span style="font-size: 11px; font-weight: 700;">${totalPiezas} pzs</span>
@@ -346,7 +353,7 @@ function renderMultipleWarehouses(product, salesAvg = 0) {
             <li style="padding: 12px; background: var(--card-bg); border-radius: 10px; border: 1.5px solid var(--border); display: flex; flex-direction: column; gap: 4px; box-shadow: var(--shadow-sm);">
               <div style="display: flex; justify-content: space-between; align-items: center;">
                 <span style="font-weight: 800; color: var(--text); font-size: 14px;">${window.escapeHtml(bodega.ubicacion)}</span>
-                <span style="font-weight: 900; color: var(--primary); font-size: 15px;">${Number(bodega.cajas)} <small style="font-weight:700; color:var(--muted);">caj</small></span>
+                <span style="font-weight: 900; color: var(--primary); font-size: 15px;">${formatCajas(bodega.cajas)} <small style="font-weight:700; color:var(--muted);">caj</small></span>
               </div>
               <div style="font-size: 12px; color: var(--primary); font-weight: 700;">📈 Promedio: ${salesAvg} pzas/día</div>
               ${bodegaDays !== null ? `
@@ -358,7 +365,7 @@ function renderMultipleWarehouses(product, salesAvg = 0) {
                 <div style="font-size: 11px; color: var(--text); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 6px;">
                   ${bodega.lotes.map(l => `
                     <span style="background: var(--surface-container); border: 1px solid var(--border); padding: 3px 8px; border-radius: 6px; font-weight: 700;">
-                      ${l.cajas} caj (${l.fechaCaducidad || 'Sin fecha'})
+                      ${formatCajas(l.cajas)} caj (${l.fechaCaducidad || 'Sin fecha'})
                     </span>
                   `).join('')}
                 </div>
