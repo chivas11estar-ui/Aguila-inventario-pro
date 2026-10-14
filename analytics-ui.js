@@ -335,7 +335,7 @@ window.searchProduct = function() {
         nombre: productName,
         marca: productInfo.marca || 'N/A',
         codigo: productCode,
-        piezasPorDia: Math.round(Number(stats.daily || 0)),
+        piezasPorDia: Math.round(Number(stats.daily || 0) * 10) / 10,
         promedioMensual: Math.round(Number(stats.monthly || 0)),
         piezasSemana: Math.round(Number(stats.weekly || 0))
     });

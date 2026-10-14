@@ -265,7 +265,8 @@ function procesarMetricas(fechaHoy) {
         const stats = statsPerProduct[key];
         
         const monthlyTotal = stats.last30DaysPieces;
-        const dailyAvg = Math.round(monthlyTotal / 30);
+        // 1 decimal: con Math.round un producto de lento movimiento (<15 pzas/mes) quedaba en 0
+        const dailyAvg = Math.round((monthlyTotal / 30) * 10) / 10;
         const weeklyTotal = Math.round((monthlyTotal / 30) * 7);
 
         const result = {
@@ -275,7 +276,7 @@ function procesarMetricas(fechaHoy) {
             daily: dailyAvg,
             weekly: weeklyTotal,
             monthly: monthlyTotal,
-            cycleDaily: Math.round(stats.currentCyclePieces / daysInCurrentCycle),
+            cycleDaily: Math.round((stats.currentCyclePieces / daysInCurrentCycle) * 10) / 10,
             cycleDays: daysInCurrentCycle
         };
 
@@ -449,7 +450,7 @@ window.generateAndRenderTop10 = async function exportSupervisorReportV2() {
             const stats = analytics[p.codigo] || analytics[p.nombre] || { daily: 0, weekly: 0, monthly: 0 };
             const stockCajas = toInt(p.cajas);
             const stockPiezas = toInt(p.piezas);
-            const ventaDiaria = toInt(stats.daily);
+            const ventaDiaria = Math.max(0, Math.round((Number(stats.daily) || 0) * 10) / 10);
             const ventaSemanal = toInt(stats.weekly);
             const ventaMensual = toInt(stats.monthly);
             const diasInventario = stockPiezas <= 0 ? "AGOTADO" : (ventaDiaria > 0 ? toInt(stockPiezas / ventaDiaria) : "N/D");
