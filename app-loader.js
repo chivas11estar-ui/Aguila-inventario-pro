@@ -31,6 +31,7 @@
     'weather.js?v=1.7',
     'profile-ui.js?v=2.4',
     'analytics.js?v=2.0',
+    'alerts.js?v=1.0',
     'ai-phrases.js?v=1.6'
   ];
 
