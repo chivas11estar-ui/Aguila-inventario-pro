@@ -2861,18 +2861,30 @@ html {
 :root.dark .weather-card-dynamic .weather-scene-bg {
     background: linear-gradient(180deg, #0b1a3d 0%, #172a66 55%, #2e2a78 100%) !important;
     box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.18) !important;
-    filter: none !important;
 }
 :root.dark .weather-card-dynamic.weather-scene--night .weather-scene-bg {
     background: linear-gradient(180deg, #02040b 0%, #0a1024 60%, #141938 100%) !important;
 }
-:root.dark .weather-card-dynamic .weather-scene-bg::before { opacity: 0.12 !important; }
-:root.dark .weather-card-dynamic .weather-scene-bg::after { display: none !important; }
-:root.dark .weather-card-dynamic .weather-orb-main { opacity: 0.45 !important; filter: none !important; box-shadow: none !important; }
-:root.dark .weather-card-dynamic .weather-light-rays,
-:root.dark .weather-card-dynamic .weather-horizon { display: none !important; }
-:root.dark .weather-card-dynamic .weather-sky-haze { opacity: 0.15 !important; }
-:root.dark .weather-card-dynamic .weather-cloud { opacity: 0.22 !important; background: rgba(148, 163, 184, 0.5) !important; filter: none !important; }
+:root.dark .weather-card-dynamic .weather-scene-bg::before { opacity: 0.5; }
+:root.dark .weather-card-dynamic .weather-scene-bg::after { background: linear-gradient(180deg, transparent 50%, rgba(99, 102, 241, 0.18) 100%) !important; }
+:root.dark .weather-card-dynamic .weather-orb-main {
+    opacity: 0.8 !important;
+    background: radial-gradient(circle at 36% 30%, #fde68a 0%, #f59e0b 50%, #b45309 100%) !important;
+    box-shadow: 0 0 28px rgba(245, 158, 11, 0.45) !important;
+}
+:root.dark .weather-card-dynamic.weather-scene--night .weather-orb-main {
+    background: radial-gradient(circle at 36% 30%, #f8fafc 0%, #cbd5e1 55%, #94a3b8 100%) !important;
+    box-shadow: 0 0 22px rgba(203, 213, 225, 0.3) !important;
+}
+:root.dark .weather-card-dynamic .weather-light-rays { opacity: 0.35 !important; filter: hue-rotate(-15deg) saturate(0.8); }
+:root.dark .weather-card-dynamic .weather-horizon { opacity: 0.45 !important; filter: hue-rotate(200deg) saturate(0.7) brightness(0.7); }
+:root.dark .weather-card-dynamic .weather-sky-haze { opacity: 0.4; filter: brightness(0.6) blur(14px); }
+:root.dark .weather-card-dynamic .weather-cloud { background: rgba(100, 116, 139, 0.75) !important; }
+:root.dark .weather-card-dynamic .weather-cloud::before,
+:root.dark .weather-card-dynamic .weather-cloud::after { background: inherit; }
+:root.dark .weather-card-dynamic .weather-rain { filter: hue-rotate(10deg) brightness(1.2); }
+:root.dark .weather-card-dynamic .weather-stars,
+:root.dark .weather-card-dynamic .weather-starfield { filter: brightness(1.2); }
 :root.dark .weather-card-dynamic .weather-panel-animated.weather-scene-panel,
 :root.dark .weather-card-dynamic .weather-scene-placeholder {
     background: rgba(2, 6, 23, 0.62) !important;
