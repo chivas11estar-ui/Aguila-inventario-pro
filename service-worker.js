@@ -7,7 +7,7 @@
 // - Caché primero únicamente para SDK/fuentes/librerías externas.
 // ============================================================
 
-const CACHE_NAME = 'aguila-inventario-v8';
+const CACHE_NAME = 'aguila-inventario-v9';
 const SDK_CACHE = 'aguila-sdk-v1';
 const NETWORK_WAIT_MS = 4000;
 
