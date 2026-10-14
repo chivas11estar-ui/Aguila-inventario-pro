@@ -58,12 +58,18 @@ exports.procesarMovimiento = functions.database
     try {
       await productRef.transaction((producto) => {
         if (!producto) return producto;
-        producto.ultimaSalida = dataAfter.fecha || admin.database.ServerValue.TIMESTAMP;
-        
+        const fechaMov = dataAfter.fecha || admin.database.ServerValue.TIMESTAMP;
+
         if (esSalida) {
+          producto.ultimaSalida = fechaMov;
           producto.totalVentas = (producto.totalVentas || 0) + piezas;
         } else if (esEntrada) {
+          producto.ultimaEntrada = fechaMov;
           producto.totalEntradas = (producto.totalEntradas || 0) + piezas;
+        }
+        if (dataAfter.tipo === 'entrada_directa_anaquel') {
+          producto.ultimaSalida = fechaMov;
+          producto.totalVentas = (producto.totalVentas || 0) + piezas;
         }
         return producto;
       });
