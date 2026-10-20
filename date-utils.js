@@ -1,7 +1,7 @@
 // ============================================================
 // Águila Inventario Pro - Módulo: date-utils.js
 // Utilidades para manejo de fechas en zona horaria local
-// Copyright © 2025 José A. G. Betancourt
+// Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
 /**

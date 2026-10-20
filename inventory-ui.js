@@ -2,7 +2,7 @@
 // Águila Inventario Pro - Módulo: inventory-ui.js
 // Fase 2 - Módulo 2.1: Inventario Inteligente por Marca
 // RENDER HTML - Versión Pro Multi-Tab (Stock y Agotados)
-// Copyright © 2025 José A. G. Betancourt
+// Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
 // ============================================================

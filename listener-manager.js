@@ -2,7 +2,7 @@
 // Águila Inventario Pro - listener-manager.js
 // FASE 2.1: Gestión centralizada de listeners Firebase
 // Previene memory leaks acumulando listeners sin desuscribirse
-// Copyright © 2025 José A. G. Betancourt
+// Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
 'use strict';

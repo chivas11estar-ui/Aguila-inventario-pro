@@ -1,7 +1,7 @@
 // ============================================================
 // Águila Inventario Pro - Módulo: inventory.js
 // Fase 2 - INICIALIZACIÓN CORREGIDA Y OPTIMIZADA (A4)
-// Copyright © 2025 José A. G. Betancourt
+// Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
 window.INVENTORY_STATE = {

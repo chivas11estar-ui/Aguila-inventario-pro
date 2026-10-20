@@ -1,6 +1,7 @@
 // ============================================================
 // Águila Inventario Pro - QA runtime gate
 // Activo exclusivamente en localhost/127.0.0.1 con ?qa=1.
+// Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
 'use strict';
@@ -108,7 +109,7 @@
 
       const normalizedEmail = String(email || '').trim().toLowerCase();
       const normalizedDeterminante = String(determinante || '').trim().toUpperCase();
-      if (normalizedEmail !== QA_EMAIL || normalizedDeterminante !== QA_DETERMINANTE) {
+      if (normalizedEmail !== QA_EMAIL || (normalizedDeterminante && normalizedDeterminante !== QA_DETERMINANTE)) {
         throw toError('QA_WRITE_BLOCKED');
       }
       return true;

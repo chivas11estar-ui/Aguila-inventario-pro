@@ -377,10 +377,6 @@
           <label for="login-password">Contraseña</label>
           <input id="login-password" type="password" placeholder="••••••••" required autocomplete="current-password" />
         </div>
-        <div class="form-group">
-          <label for="login-determinante">Determinante (Tienda)</label>
-          <input id="login-determinante" type="text" placeholder="Ej: 12345" minlength="4" maxlength="8" required autocomplete="organization" />
-        </div>
         <button type="submit" id="btn-login" class="primary" style="width:100%; margin-top: 10px;">Acceder al Sistema</button>
         
         <div style="margin-top: 24px; text-align: center; border-top: 1px solid var(--border); padding-top: 24px;">
@@ -424,7 +420,11 @@
           <label for="register-promoter-name">Nombre del Promotor</label>
           <input id="register-promoter-name" type="text" placeholder="Ej: Juan Pérez" required />
         </div>
-        <button type="submit" class="success" style="width:100%;">Registrar y Entrar</button>
+        <div class="form-group">
+          <label for="register-determinante">Determinante de tienda</label>
+          <input id="register-determinante" type="text" placeholder="Ej: 99922 (3 a 8 caracteres)" required minlength="3" maxlength="8" autocomplete="off" />
+        </div>
+        <button type="submit" id="btn-register" class="success" style="width:100%;">Registrar y Entrar</button>
         <p style="text-align:center;margin-top:15px;">
           <a href="#" id="show-login" style="color:var(--primary);">Ya tengo cuenta</a>
         </p>

@@ -1,7 +1,7 @@
 /* ============================================================
    Águila Inventario Pro - auth.js
    CORREGIDO: Recarga al salir + Limpieza de espacios
-   Copyright © 2025 José A. G. Betancourt
+   Copyright © 2026 José A. G. Betancourt
    ============================================================ */
 
 console.log('🔐 auth.js iniciando...');
@@ -24,32 +24,39 @@ let currentUser = null;
 
 function normalizeLoginDeterminante(value) {
   return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .trim()
     .toUpperCase()
     .replace(/[\s-]+/g, '');
 }
 
 function getProfileLoginDeterminantes(profile) {
+  const fromMap = profile?.determinantes && typeof profile.determinantes === 'object'
+    ? Object.keys(profile.determinantes).filter((key) => profile.determinantes[key])
+    : [];
+
   return [
     profile?.determinante,
     profile?.determinanteTienda,
     profile?.tienda,
     profile?.storeId,
-    profile?.store_id
+    profile?.store_id,
+    ...fromMap
   ]
     .map(normalizeLoginDeterminante)
     .filter(Boolean);
 }
 
-async function fallbackLoginWithDeterminante(email, password, determinante) {
+async function fallbackLoginWithDeterminante(email, password, determinante = '') {
   const normalizedEmail = String(email || '').trim().toLowerCase();
   const normalizedDeterminante = normalizeLoginDeterminante(determinante);
 
-  if (!normalizedEmail || !password || !normalizedDeterminante) {
+  if (!normalizedEmail || !password) {
     return { success: false, error: 'Completa todos los campos' };
   }
 
-  if (!/^[A-Z0-9]{3,20}$/i.test(normalizedDeterminante)) {
+  if (normalizedDeterminante && !/^[A-Z0-9]{3,20}$/i.test(normalizedDeterminante)) {
     return { success: false, error: 'Revisa el determinante. Usa solo letras o numeros.' };
   }
 
@@ -59,30 +66,75 @@ async function fallbackLoginWithDeterminante(email, password, determinante) {
   const tokenStore = idTokenResult?.claims?.store ? normalizeLoginDeterminante(idTokenResult.claims.store) : null;
 
   const snapshot = await firebase.database().ref('usuarios/' + user.uid).once('value');
-  const profile = snapshot.val();
+  const profile = snapshot.val() || {};
   const validDeterminantes = getProfileLoginDeterminantes(profile);
   if (tokenStore && !validDeterminantes.includes(tokenStore)) {
     validDeterminantes.push(tokenStore);
   }
 
-  const effectiveStore = tokenStore || validDeterminantes[0];
-  if (!effectiveStore || !validDeterminantes.includes(normalizedDeterminante) || (tokenStore && tokenStore !== normalizedDeterminante)) {
+  const defaultDet = window.QA_RUNTIME?.enabled
+    ? (window.QA_RUNTIME.state?.determinanteAllowed || '99922')
+    : '';
+  const effectiveStore = normalizedDeterminante || tokenStore || validDeterminantes[0] || defaultDet;
+
+  if (!effectiveStore) {
+    await firebase.auth().signOut();
+    return { success: false, error: 'Tu cuenta no tiene una determinante de tienda asignada. Contacta al administrador.' };
+  }
+
+  if (normalizedDeterminante && (!validDeterminantes.includes(normalizedDeterminante) || (tokenStore && tokenStore !== normalizedDeterminante))) {
     await firebase.auth().signOut();
     return { success: false, error: 'El determinante no coincide o tu cuenta aún no tiene tienda asignada por el administrador.' };
   }
 
   window.PROFILE_STATE = window.PROFILE_STATE || {};
-  window.PROFILE_STATE.determinante = normalizedDeterminante;
-  window.PROFILE_STATE.nombrePromotor = profile.nombrePromotor;
+  window.PROFILE_STATE.determinante = effectiveStore;
+  window.PROFILE_STATE.nombrePromotor = profile.nombrePromotor || '';
   window.PROFILE_STATE.userData = {
     uid: user.uid,
     email: user.email,
-    determinante: normalizedDeterminante,
+    determinante: effectiveStore,
     nombrePromotor: profile.nombrePromotor || '',
     nombreTienda: profile.nombreTienda || ''
   };
 
+  window.INVENTORY_CORE = window.INVENTORY_CORE || {};
+  window.INVENTORY_CORE.determinante = effectiveStore;
+
+  window.inventoryStore = window.inventoryStore || {};
+  window.inventoryStore.determinante = effectiveStore;
+  window.INVENTORY_STATE = window.INVENTORY_STATE || {};
+  window.INVENTORY_STATE.determinante = effectiveStore;
+
+  saveUserSession(user, profile, effectiveStore);
+
   return { success: true, user };
+}
+
+function saveUserSession(authUser, profile, determinante) {
+  try {
+    if (typeof window.AuthLoginModule?.saveSession === 'function' && typeof window.AuthLoginModule?.buildSafeUser === 'function') {
+      const safeUser = window.AuthLoginModule.buildSafeUser(authUser, profile, determinante);
+      window.AuthLoginModule.saveSession(safeUser);
+      return;
+    }
+    const safeUser = {
+      uid: authUser.uid,
+      email: authUser.email,
+      determinante: determinante || '',
+      nombrePromotor: profile?.nombrePromotor || '',
+      nombreTienda: profile?.nombreTienda || '',
+      fechaRegistro: profile?.fechaRegistro || null
+    };
+    const session = {
+      user: safeUser,
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000
+    };
+    localStorage.setItem('aguila_auth_session', JSON.stringify(session));
+  } catch (err) {
+    console.warn('⚠️ Error guardando sesión local:', err);
+  }
 }
 
 async function fallbackLogout() {
@@ -96,17 +148,30 @@ async function fallbackLogout() {
 
   window.INVENTORY_STATE = window.INVENTORY_STATE || {};
   window.INVENTORY_STATE.productos = [];
+  window.INVENTORY_CORE = window.INVENTORY_CORE || {};
+  window.INVENTORY_CORE.determinante = null;
+  window.inventoryStore = window.inventoryStore || {};
+  window.inventoryStore.determinante = null;
   window.PROFILE_STATE = {};
   window.ANALYTICS_STATE = window.ANALYTICS_STATE || {};
   window.ANALYTICS_STATE.determinante = null;
+
+  try {
+    localStorage.removeItem('aguila_auth_session');
+  } catch (_) {}
 
   await firebase.auth().signOut();
   return { success: true };
 }
 
 function showLoginScreen() {
-  document.getElementById('auth-setup').style.display = 'block';
-  document.getElementById('app-container').style.display = 'none';
+  const authSetup = document.getElementById('auth-setup');
+  const appContainer = document.getElementById('app-container');
+  if (authSetup) authSetup.style.display = 'block';
+  if (appContainer) appContainer.style.display = 'none';
+  if (typeof showLoginForm === 'function') {
+    showLoginForm();
+  }
 }
 
 function showApp() {
@@ -149,7 +214,7 @@ async function handleLogin(e) {
 
   const email = document.getElementById('login-email')?.value.trim();
   const password = document.getElementById('login-password')?.value;
-  const determinante = document.getElementById('login-determinante')?.value.trim();
+  const determinante = document.getElementById('login-determinante')?.value?.trim() || '';
   const loginButton = document.getElementById('btn-login');
 
   if (loginButton) {
@@ -158,7 +223,7 @@ async function handleLogin(e) {
     loginButton.textContent = 'Validando...';
   }
 
-  if (!email || !password || !determinante) {
+  if (!email || !password) {
     showToast('❌ Completa todos los campos', 'error');
     if (loginButton) {
       loginButton.disabled = false;
@@ -187,7 +252,7 @@ async function handleLogin(e) {
 
     console.log('✅ Login exitoso:', result.user.email);
 
-    // Ahora cargamos los datos explícitamente tras pasar la validación del determinante
+    // Ahora cargamos los datos explícitamente tras autenticar
     await loadUserData(result.user.uid);
 
     window.__AGUILA_MANUAL_LOGIN = false; // Limpiar bandera tras éxito
@@ -208,52 +273,153 @@ async function handleLogin(e) {
   }
 }
 
-async function handleRegister() {
+let isRegistering = false;
+
+async function handleRegister(e) {
+  if (e && typeof e.preventDefault === 'function') {
+    e.preventDefault();
+  }
+
+  if (isRegistering) {
+    console.warn('⚠️ Registro ya en curso, ignorando solicitud concurrente.');
+    return;
+  }
+  isRegistering = true;
+
   const email = document.getElementById('register-email')?.value.trim();
   const password = document.getElementById('register-password')?.value;
   const inviteCode = document.getElementById('register-invite-code')?.value.trim();
   const promoterName = document.getElementById('register-promoter-name')?.value.trim();
+  const rawDeterminante = document.getElementById('register-determinante')?.value;
 
   if (!email || !password || !inviteCode || !promoterName) {
+    isRegistering = false;
     showToast('❌ Completa todos los campos', 'error');
     return;
   }
 
+  if (!rawDeterminante || !rawDeterminante.trim()) {
+    isRegistering = false;
+    showToast('❌ Ingresa la determinante de tienda', 'error');
+    return;
+  }
+
+  const determinante = normalizeLoginDeterminante(rawDeterminante);
+
+  if (!/^[A-Z0-9]{3,8}$/.test(determinante)) {
+    isRegistering = false;
+    showToast('❌ La determinante debe tener entre 3 y 8 caracteres alfanuméricos', 'error');
+    return;
+  }
+
   if (password.length < 6) {
+    isRegistering = false;
     showToast('❌ La contraseña debe tener al menos 6 caracteres', 'error');
     return;
+  }
+
+  const registerBtn = document.querySelector('#register-form button[type="submit"]') || document.getElementById('btn-register');
+  if (registerBtn) {
+    registerBtn.disabled = true;
+    registerBtn.dataset.originalText = registerBtn.textContent;
+    registerBtn.textContent = 'Registrando...';
   }
 
   let userCreated = null;
   try {
     await requireQaRuntimeReady();
-    if (window.QA_RUNTIME?.enabled) throw new Error('QA_WRITE_BLOCKED');
-    console.log('📝 Registrando usuario:', email);
-    const userCredential = await firebase.auth().createUserWithEmailAndPassword(email, password);
-    userCreated = userCredential.user;
+    window.QA_RUNTIME?.assertQaIdentity?.(email, determinante);
 
-    await firebase.database().ref('usuarios/' + userCreated.uid).set({
-      email: email,
-      nombrePromotor: promoterName,
-      codigoInvitacion: inviteCode,
-      fechaRegistro: getLocalISOString()
-    });
+    window.__AGUILA_MANUAL_LOGIN = true;
+    console.log('📝 Registrando usuario:', email);
+
+    let authUser = null;
+    if (typeof window.AuthLoginModule?.registerWithDeterminante === 'function') {
+      const regResult = await window.AuthLoginModule.registerWithDeterminante(
+        email,
+        password,
+        inviteCode,
+        promoterName,
+        determinante
+      );
+      if (!regResult.success) {
+        window.__AGUILA_MANUAL_LOGIN = false;
+        showToast('❌ ' + (regResult.error || 'Error al registrar usuario'), 'error');
+        return;
+      }
+      authUser = regResult.user;
+    } else {
+      const userCredential = await firebase.auth().createUserWithEmailAndPassword(email.toLowerCase(), password);
+      userCreated = userCredential.user;
+      authUser = userCreated;
+
+      const fechaRegistro = typeof window.getLocalISOString === 'function'
+        ? window.getLocalISOString()
+        : (typeof getLocalISOString === 'function' ? getLocalISOString() : new Date().toISOString());
+
+      const profileData = {
+        email: email.toLowerCase(),
+        nombrePromotor: promoterName,
+        codigoInvitacion: inviteCode,
+        determinante: determinante,
+        determinantes: {
+          [determinante]: true
+        },
+        fechaRegistro: fechaRegistro
+      };
+
+      await firebase.database().ref('usuarios/' + userCreated.uid).set(profileData);
+
+      saveUserSession(userCreated, profileData, determinante);
+
+      window.PROFILE_STATE = window.PROFILE_STATE || {};
+      window.PROFILE_STATE.determinante = determinante;
+      window.PROFILE_STATE.nombrePromotor = promoterName;
+      window.PROFILE_STATE.userData = {
+        uid: userCreated.uid,
+        email: userCreated.email,
+        determinante: determinante,
+        nombrePromotor: promoterName,
+        fechaRegistro: profileData.fechaRegistro
+      };
+
+      window.INVENTORY_CORE = window.INVENTORY_CORE || {};
+      window.INVENTORY_CORE.determinante = determinante;
+
+      window.inventoryStore = window.inventoryStore || {};
+      window.inventoryStore.determinante = determinante;
+      window.INVENTORY_STATE = window.INVENTORY_STATE || {};
+      window.INVENTORY_STATE.determinante = determinante;
+    }
 
     console.log('✅ Registro exitoso');
-    showToast('✅ Cuenta creada con éxito. Ya puedes iniciar sesión y elegir tu tienda.', 'success');
+    showToast('✅ Registro exitoso. ¡Bienvenido!', 'success');
 
-    setTimeout(() => {
-      document.getElementById('register-form').reset();
-      showLoginForm();
-    }, 1500);
+    document.getElementById('register-form')?.reset();
 
+    await loadUserData(authUser.uid);
+    window.__AGUILA_MANUAL_LOGIN = false;
   } catch (error) {
+    window.__AGUILA_MANUAL_LOGIN = false;
     console.error('❌ Error registro:', error.message || error.code);
-    if (userCreated && error.message && error.message.includes('PERMISSION_DENIED')) {
+    if (userCreated) {
       await userCreated.delete().catch(() => {});
-      showToast('❌ Código de acceso inválido', 'error');
+      try {
+        await firebase.auth().signOut();
+      } catch (_) {}
+      if ((error.message && error.message.includes('PERMISSION_DENIED')) || error.code === 'PERMISSION_DENIED') {
+        showToast('❌ Código de acceso inválido', 'error');
+      } else {
+        showToast('❌ Error al guardar perfil en base de datos', 'error');
+      }
     } else {
-      showToast(getErrorMessage(error.code) || 'Error al registrar usuario', 'error');
+      showToast(getErrorMessage(error.code) || error.message || 'Error al registrar usuario', 'error');
+    }
+  } finally {
+    isRegistering = false;
+    if (registerBtn) {
+      registerBtn.disabled = false;
+      registerBtn.textContent = registerBtn.dataset.originalText || 'Registrar y Entrar';
     }
   }
 }
@@ -299,55 +465,84 @@ async function handleForgotPassword() {
 }
 
 function showLoginForm() {
-  document.getElementById('login-form').classList.remove('hidden');
-  document.getElementById('register-form').classList.add('hidden');
-  document.getElementById('forgot-password-form').classList.add('hidden');
+  document.getElementById('login-form')?.classList.remove('hidden');
+  document.getElementById('register-form')?.classList.add('hidden');
+  document.getElementById('forgot-password-form')?.classList.add('hidden');
 }
 
 function showRegisterForm() {
-  document.getElementById('login-form').classList.add('hidden');
-  document.getElementById('register-form').classList.remove('hidden');
-  document.getElementById('forgot-password-form').classList.add('hidden');
+  document.getElementById('login-form')?.classList.add('hidden');
+  document.getElementById('register-form')?.classList.remove('hidden');
+  document.getElementById('forgot-password-form')?.classList.add('hidden');
 }
 
 function showForgotForm() {
-  document.getElementById('login-form').classList.add('hidden');
-  document.getElementById('register-form').classList.add('hidden');
-  document.getElementById('forgot-password-form').classList.remove('hidden');
+  document.getElementById('login-form')?.classList.add('hidden');
+  document.getElementById('register-form')?.classList.add('hidden');
+  document.getElementById('forgot-password-form')?.classList.remove('hidden');
 }
 
+let activeLoadUserPromise = null;
+
 async function loadUserData(userId) {
-  try {
-    console.log('🔐 [ARCHITECT] Iniciando secuencia de arranque sincronizada...');
+  if (activeLoadUserPromise) {
+    console.warn('⚠️ loadUserData ya en curso, reutilizando promesa.');
+    return activeLoadUserPromise;
+  }
 
-    // ✅ FIX: Inicializar window.inventoryStore ANTES de usarlo
-    window.inventoryStore = window.inventoryStore || {};
+  activeLoadUserPromise = (async () => {
+    try {
+      console.log('🔐 [ARCHITECT] Iniciando secuencia de arranque sincronizada...');
 
-    // 🌙 FIX: Aplicar preferencia de modo oscuro desde localStorage
-    const savedTheme = localStorage.getItem('theme');
-    const darkMode = savedTheme ? savedTheme === 'dark' : localStorage.getItem('darkMode') === 'true';
-    if (typeof window.applyTheme === 'function') {
-      window.applyTheme(darkMode);
-    } else if (darkMode) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('theme', 'dark');
-      localStorage.setItem('darkMode', 'true');
-      console.log('🌙 Modo oscuro activado');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('theme', 'light');
-      localStorage.setItem('darkMode', 'false');
-      console.log('☀️ Modo claro activado');
-    }
+      // ✅ FIX: Inicializar window.inventoryStore ANTES de usarlo
+      window.inventoryStore = window.inventoryStore || {};
 
-    // 1. ESPERAR AL PERFIL (Fuente de la llave de desencriptación)
-    const snapshot = await firebase.database().ref('usuarios/' + userId).once('value');
-    const userData = snapshot.val() || {};
-    const rawDet = userData.determinante ?? userData.determinanteTienda ?? userData.tienda ?? userData.storeId;
+      // 🌙 FIX: Aplicar preferencia de modo oscuro desde localStorage
+      const savedTheme = localStorage.getItem('theme');
+      const darkMode = savedTheme ? savedTheme === 'dark' : localStorage.getItem('darkMode') === 'true';
+      if (typeof window.applyTheme === 'function') {
+        window.applyTheme(darkMode);
+      } else if (darkMode) {
+        document.documentElement.classList.add('dark');
+        localStorage.setItem('theme', 'dark');
+        localStorage.setItem('darkMode', 'true');
+        console.log('🌙 Modo oscuro activado');
+      } else {
+        document.documentElement.classList.remove('dark');
+        localStorage.setItem('theme', 'light');
+        localStorage.setItem('darkMode', 'false');
+        console.log('☀️ Modo claro activado');
+      }
 
-    if (rawDet) {
-      // Forzar que el determinante sea STRING para evitar errores de permisos en Firebase
-      const currentDet = String(rawDet).trim().toUpperCase().replace(/[\s-]+/g, '');
+      // 1. ESPERAR AL PERFIL (Fuente de la llave de desencriptación)
+      const snapshot = await firebase.database().ref('usuarios/' + userId).once('value');
+      const userData = snapshot.val() || {};
+      const mapDeterminantes = userData.determinantes && typeof userData.determinantes === 'object'
+        ? Object.keys(userData.determinantes).filter((key) => userData.determinantes[key])
+        : [];
+      const defaultDet = window.QA_RUNTIME?.enabled
+        ? (window.QA_RUNTIME.state?.determinanteAllowed || '99922')
+        : '';
+      const rawDet = (userData.determinante && String(userData.determinante).trim())
+        || (userData.determinanteTienda && String(userData.determinanteTienda).trim())
+        || (userData.tienda && String(userData.tienda).trim())
+        || (userData.storeId && String(userData.storeId).trim())
+        || mapDeterminantes[0]
+        || defaultDet;
+      const currentDet = rawDet ? String(rawDet).trim().toUpperCase().replace(/[\s-]+/g, '') : '';
+
+      if (!currentDet) {
+        console.warn('⚠️ Perfil sin determinante asignada. Cerrando sesión...');
+        await firebase.auth().signOut().catch(() => {});
+        if (typeof window.clearSession === 'function') {
+          window.clearSession();
+        } else {
+          localStorage.removeItem('aguila_auth_session');
+        }
+        showLoginScreen();
+        showToast('❌ Tu cuenta no tiene una determinante de tienda asignada. Contacta al administrador.', 'error');
+        return;
+      }
 
       // AUTO-CURACIÓN: Si en RTDB estaba como número o bajo clave alterna, normalizarlo en el servidor
       if (typeof userData.determinante !== 'string' || userData.determinante !== currentDet) {
@@ -357,6 +552,12 @@ async function loadUserData(userId) {
         } catch (healErr) {
           console.warn('⚠️ [AUTH] No se pudo auto-curar determinante en RTDB:', healErr.message);
         }
+      }
+
+      if (!userData.determinantes || !userData.determinantes[currentDet]) {
+        try {
+          await firebase.database().ref('usuarios/' + userId + '/determinantes/' + currentDet).set(true);
+        } catch (_) {}
       }
 
       if (window.QA_RUNTIME?.enabled && !window.QA_RUNTIME.isQaDeterminanteAllowed(currentDet)) {
@@ -369,9 +570,8 @@ async function loadUserData(userId) {
 
       window.PROFILE_STATE = window.PROFILE_STATE || {};
       window.PROFILE_STATE.determinante = currentDet;
-      window.PROFILE_STATE.nombrePromotor = userData.nombrePromotor;
+      window.PROFILE_STATE.nombrePromotor = userData.nombrePromotor || '';
 
-      // ✅ FIX: Asegurar inicialización de inventoryStore
       window.inventoryStore = window.inventoryStore || {};
       window.inventoryStore.determinante = currentDet;
       window.INVENTORY_STATE = window.INVENTORY_STATE || {};
@@ -380,12 +580,14 @@ async function loadUserData(userId) {
       window.INVENTORY_CORE.determinante = currentDet;
       window.ANALYTICS_STATE = window.ANALYTICS_STATE || {};
       window.ANALYTICS_STATE.determinante = currentDet;
-      
+
+      saveUserSession({ uid: userId, email: userData.email || currentUser?.email }, userData, currentDet);
+
       console.log('✅ [ARCHITECT] Determinante estandarizado:', currentDet);
-      
+
       // Actualizar UI básica
       const userInfo = document.getElementById('user-info');
-      if (userInfo) userInfo.textContent = `👤 ${userData.email}`;
+      if (userInfo) userInfo.textContent = `👤 ${userData.email || ''}`;
 
       await ensureAuthenticatedAppModules();
 
@@ -393,7 +595,7 @@ async function loadUserData(userId) {
 
       // 🚀 [FAST BOOT] Carga optimizada en paralelo
       console.log('⚡ [ARCHITECT] Iniciando carga paralela optimizada...');
-      
+
       // Lanzar carga de inventario de inmediato (no esperar)
       if (typeof window.loadInventory === 'function') {
         window.loadInventory();
@@ -416,14 +618,16 @@ async function loadUserData(userId) {
           window.loadStats();
         }
       }, 3000);
-      
-    } else {
-      console.warn('⚠️ Perfil incompleto o sin determinante. Redirigiendo a registro.');
-      showApp();
+    } catch (error) {
+      console.error('❌ [ARCHITECT] Error crítico en secuencia de arranque:', error);
+      showToast('Error de sincronización. Reintenta.', 'error');
     }
-  } catch (error) {
-    console.error('❌ [ARCHITECT] Error crítico en secuencia de arranque:', error);
-    showToast('Error de sincronización. Reintenta.', 'error');
+  })();
+
+  try {
+    return await activeLoadUserPromise;
+  } finally {
+    activeLoadUserPromise = null;
   }
 }
 
@@ -493,9 +697,9 @@ async function startAuthStateObserver() {
       console.log('✅ Usuario autenticado:', user.email);
 
       // Si el login es manual, NO cargamos datos automáticamente aquí.
-      // El flujo de handleLogin se encargará de llamar a loadUserData tras validar el determinante.
+      // El flujo de handleLogin se encargará de llamar a loadUserData tras autenticar.
       if (window.__AGUILA_MANUAL_LOGIN) {
-        console.log('ℹ️ Login manual detectado, postergando carga de datos hasta validar determinante.');
+        console.log('ℹ️ Login manual detectado, postergando carga de datos.');
         return;
       }
 
@@ -510,7 +714,7 @@ async function startAuthStateObserver() {
 
 startAuthStateObserver();
 
-document.addEventListener('DOMContentLoaded', () => {
+function initAuthEvents() {
   console.log('📋 Registrando eventos de autenticación');
 
   const loginForm = document.getElementById('login-form');
@@ -522,7 +726,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('register-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    await handleRegister();
+    await handleRegister(e);
   });
 
   document.getElementById('forgot-password-form')?.addEventListener('submit', async (e) => {
@@ -552,10 +756,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btn-logout')?.addEventListener('click', logout);
   document.getElementById('btn-logout-settings')?.addEventListener('click', logout);
-});
+}
 
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initAuthEvents);
+} else {
+  initAuthEvents();
+}
+
+window.handleLogin = handleLogin;
+window.handleRegister = handleRegister;
 window.logout = logout;
 window.showLoginScreen = showLoginScreen;
 window.showApp = showApp;
+window.loadUserData = loadUserData;
 
 console.log('✅ auth.js cargado correctamente');

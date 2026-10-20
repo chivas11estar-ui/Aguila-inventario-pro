@@ -1,6 +1,8 @@
 /**
  * Águila Inventario Pro — Cloud Functions [FIX v2.1]
+ * Copyright © 2026 José A. G. Betancourt
  */
+
 const functions = require('firebase-functions/v1');
 const admin = require('firebase-admin');
 admin.initializeApp();

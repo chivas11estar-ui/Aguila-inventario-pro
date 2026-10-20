@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // Águila Inventario Pro - Módulo: ai-phrases.js (HARDENED v3)
 // Generación de Frases Motivacionales con IA y Capa de Seguridad
 // EVOLUCION: Netlify Function genera la frase en servidor + fallback local
