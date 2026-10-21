@@ -47,7 +47,7 @@
 [[headers]]
   for = "/*"
   [headers.values]
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.gstatic.com https://*.googleapis.com https://*.firebaseapp.com https://*.firebaseio.com https://cdn.jsdelivr.net; connect-src 'self' https: wss:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; frame-src 'self' https://*.firebaseapp.com https://*.firebaseio.com;"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://*.gstatic.com https://*.googleapis.com https://apis.google.com https://*.firebaseapp.com https://*.firebaseio.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; connect-src 'self' blob: https: wss:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://*.gstatic.com; font-src 'self' https://fonts.gstatic.com https://fonts.googleapis.com data:; worker-src 'self' blob:; frame-src 'self' https://*.firebaseapp.com https://*.firebaseio.com https://apis.google.com; manifest-src 'self';"
     X-Frame-Options = "DENY"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
