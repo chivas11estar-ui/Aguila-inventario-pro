@@ -866,8 +866,10 @@
             });
           })
           .catch(err => console.error('⚠️ SW no disponible:', err));
+        const hadController = Boolean(navigator.serviceWorker.controller);
         let refreshing = false;
         navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (!hadController) return;
           if (!refreshing) {
             refreshing = true;
             window.location.reload();
