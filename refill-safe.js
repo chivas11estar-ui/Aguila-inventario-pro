@@ -643,8 +643,17 @@ async function executeRefillOperation(operation) {
     });
 
     try {
-      if (typeof window.loadStats === 'function') await window.loadStats();
-      if (typeof window.loadInventory === 'function') await window.loadInventory();
+      if (window.ANALYTICS_STATE) {
+        window.ANALYTICS_STATE._dirty = true;
+      }
+      if (window.APP_STATE?.activeTab === 'analytics' && typeof window.loadStats === 'function') {
+        await window.loadStats(true);
+      }
+      if (window.INVENTORY_CORE && typeof window.INVENTORY_CORE._unsubscribeInventario === 'function') {
+        if (typeof window.applyFiltersAndRender === 'function') window.applyFiltersAndRender();
+      } else if (typeof window.loadInventory === 'function') {
+        await window.loadInventory();
+      }
     } catch (uiErr) {
       console.warn('⚠️ [refill] Operación exitosa pero falló la recarga de UI:', uiErr.message);
     }

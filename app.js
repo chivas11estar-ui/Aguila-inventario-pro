@@ -95,15 +95,24 @@ window.addEventListener('hashchange', () => {
 function runTabLoader(tabName) {
   if (tabName === 'analytics') {
     const now = Date.now();
-    if (typeof window.loadStats === 'function' && now - lastAnalyticsLoad > 60000) {
+    const isDirty = Boolean(window.ANALYTICS_STATE && window.ANALYTICS_STATE._dirty);
+    if (typeof window.loadStats === 'function' && (isDirty || now - lastAnalyticsLoad > 60000)) {
       lastAnalyticsLoad = now;
-      window.loadStats();
+      window.loadStats(isDirty);
     }
     return;
   }
 
-  if ((tabName === 'inventory' || tabName === 'out-of-stock') && typeof window.loadInventory === 'function') {
-    window.loadInventory();
+  if (tabName === 'inventory' || tabName === 'out-of-stock') {
+    if (window.INVENTORY_CORE && typeof window.INVENTORY_CORE._unsubscribeInventario === 'function') {
+      if (typeof window.applyFiltersAndRender === 'function') {
+        window.applyFiltersAndRender();
+      }
+      return;
+    }
+    if (typeof window.loadInventory === 'function') {
+      window.loadInventory();
+    }
     return;
   }
 

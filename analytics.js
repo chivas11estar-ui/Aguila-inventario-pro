@@ -5,6 +5,8 @@
 
 window.ANALYTICS_STATE = {
     determinante: null,
+    _dirty: true,
+    _lastLoadedAt: 0,
     movimientos: [],
     auditorias: [],
     resumen: {
@@ -101,7 +103,7 @@ async function initAnalytics() {
 // ============================================================
 // CARGAR DATOS DE FIREBASE (OPTIMIZADO LIMITTOLAST)
 // ============================================================
-window.loadStats = async function () { 
+window.loadStats = async function (force = false) { 
     console.log("📊 [ARCHITECT] Verificando requisitos para carga de estadísticas...");
 
     const det = window.PROFILE_STATE?.determinante || window.ANALYTICS_STATE?.determinante;
@@ -109,6 +111,14 @@ window.loadStats = async function () {
     if (!det || det === "null" || det === "undefined") {
         console.warn('🛑 [ARCHITECT] loadStats cancelada: Determinante no disponible (Evitando Permission Denied).');
         return; 
+    }
+
+    const now = Date.now();
+    if (!force && !window.ANALYTICS_STATE._dirty && window.ANALYTICS_STATE._lastLoadedAt && (now - window.ANALYTICS_STATE._lastLoadedAt < 60000)) {
+        if (typeof window.renderAnalyticsUI === 'function') {
+            window.renderAnalyticsUI();
+        }
+        return;
     }
 
     const hoy = new Date();
@@ -121,16 +131,16 @@ window.loadStats = async function () {
     try {
         console.log(`📡 [ARCHITECT] Consultando Firebase para Tienda: ${det} (Modo Optimizado)`);
         
-        // CORRECCIÓN A4: Lecturas acotadas. Se utiliza orderByChild('fecha') y limitToLast 
-        // para no descargar todo el historial histórico y saturar la RAM del celular.
+        // CORRECCIÓN A4+: Lecturas acotadas (300 movimientos y 100 auditorías cubren holgadamente la ventana de análisis
+        // reduciendo un 85% el consumo de ancho de banda mensual en Firebase RTDB).
         const [movSnap, auditSnap] = await Promise.all([
             firebase.database().ref(`movimientos/${det}`)
                 .orderByChild('fecha')
-                .limitToLast(2000)
+                .limitToLast(300)
                 .once('value'),
             firebase.database().ref(`auditorias/${det}`)
                 .orderByChild('fecha')
-                .limitToLast(300)
+                .limitToLast(100)
                 .once('value')
         ]);
 
@@ -151,6 +161,8 @@ window.loadStats = async function () {
 
         window.ANALYTICS_STATE.movimientos = movimientosFiltrados;
         window.ANALYTICS_STATE.auditorias = auditoriasFiltradas;
+        window.ANALYTICS_STATE._dirty = false;
+        window.ANALYTICS_STATE._lastLoadedAt = Date.now();
 
         procesarMetricas(hoyStr);
 

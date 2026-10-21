@@ -341,7 +341,14 @@
 
           showMsg(`✅ Movido ${cant} caja(s) a ${bodegaDestino}`, 'success');
 
-          if (typeof window.cargarInventario === 'function') {
+          if (window.ANALYTICS_STATE) {
+            window.ANALYTICS_STATE._dirty = true;
+          }
+          if (window.INVENTORY_CORE && typeof window.INVENTORY_CORE._unsubscribeInventario === 'function') {
+            if (typeof window.applyFiltersAndRender === 'function') {
+              window.applyFiltersAndRender();
+            }
+          } else if (typeof window.cargarInventario === 'function') {
             await window.cargarInventario();
           }
           const productoResult = snapshot && typeof snapshot.val === 'function' ? snapshot.val() : (snapshot || null);

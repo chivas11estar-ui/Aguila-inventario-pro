@@ -611,13 +611,12 @@ async function loadUserData(userId) {
         }
       }, 1500);
 
-      // Retrasar analíticas 3 segundos para dar prioridad a la interacción
-      setTimeout(() => {
-        if (typeof window.loadStats === 'function') {
-          console.log('📊 [ARCHITECT] Cargando analíticas en segundo plano...');
-          window.loadStats();
-        }
-      }, 3000);
+      // Optimización de ancho de banda Firebase: marcar analíticas como pendientes
+      // para cargarlas bajo demanda únicamente cuando el promotor abra la pestaña "Datos"
+      if (window.ANALYTICS_STATE) {
+        window.ANALYTICS_STATE.determinante = currentDet;
+        window.ANALYTICS_STATE._dirty = true;
+      }
     } catch (error) {
       console.error('❌ [ARCHITECT] Error crítico en secuencia de arranque:', error);
       showToast('Error de sincronización. Reintenta.', 'error');
