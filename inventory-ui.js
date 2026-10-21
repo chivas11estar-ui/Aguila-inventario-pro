@@ -15,7 +15,7 @@ function formatCajas(value) {
 }
 window.formatCajas = formatCajas;
 
-function renderInventoryUI(productos, targetId = 'inventory-list') {
+function renderInventoryUI(productos, targetId = 'inventory-list', options = {}) {
   try {
     const listElement = document.getElementById(targetId);
     if (!listElement) {
@@ -33,14 +33,16 @@ function renderInventoryUI(productos, targetId = 'inventory-list') {
 
       listElement.innerHTML = `
         <p style="color: var(--muted); text-align: center; padding: 40px;">
-          ${window.escapeHtml(emptyMsg)}
+          ${typeof window.escapeHtml === 'function' ? window.escapeHtml(emptyMsg) : emptyMsg}
         </p>
       `;
       return;
     }
 
-    // 1. Agrupar por código de barras
-    const productosAgrupados = window.groupProductsByBarcode(productos);
+    // 1. Agrupar por código de barras (omitir si ya vienen pre-agrupados)
+    const productosAgrupados = options && options.isPreGrouped
+      ? productos
+      : (typeof window.groupProductsByBarcode === 'function' ? window.groupProductsByBarcode(productos) : productos);
 
     // 2. Agrupar por marca
     const productosPorMarca = window.groupProductsByBrand(productosAgrupados);
@@ -181,9 +183,9 @@ function renderProductCard(product, targetId) {
     : `if(typeof showToast==="function") showToast("Sin lote/bodega para mover","info")`;
 
   const tieneMuchasBodegas = bodegas.length > 1;
-  const totalCajas = parseInt(product.totalCajas || product.cajas) || 0;
+  const totalCajas = parseFloat(product.totalCajas || product.cajas) || 0;
   const totalPiezas = parseInt(product.totalPiezas || product.piezas || product.piezasSueltas) || 0;
-  const totalAntiguo = parseInt(product.stockTotal) || 0;
+  const totalAntiguo = parseFloat(product.stockTotal) || 0;
   const isOutOfStock = totalCajas <= 0 && totalPiezas <= 0 && totalAntiguo <= 0;
   
   const productName = product.nombre;
@@ -599,9 +601,160 @@ if (document.readyState === 'loading') {
 }
 
 // ============================================================
+// RENDERIZAR PANEL SUPERIOR DE RESUMEN Y FILTROS (R2)
+// ============================================================
+function renderInventorySummaryUI(resumen, activeStatus = 'todos', activeBodega = 'all') {
+  if (!resumen) return;
+
+  const escape = (s) => (typeof window.escapeHtml === 'function' ? window.escapeHtml(s) : String(s || ''));
+
+  // 1. Renderizar Badge de Tienda / Determinante
+  const storeBadge = document.getElementById('inventory-store-badge');
+  if (storeBadge) {
+    const det = (window.INVENTORY_STATE && window.INVENTORY_STATE.determinante) || 'General';
+    storeBadge.textContent = `Tienda: ${det}`;
+  }
+
+  // 2. Renderizar Tarjetas de Métricas (KPI Grid)
+  const kpiContainer = document.getElementById('inventory-kpi-container');
+  if (kpiContainer) {
+    const caducarTotal = (resumen.proximosCaducar || 0) + (resumen.caducados || 0);
+    const bodegasCount = resumen.bodegas ? Object.keys(resumen.bodegas).length : 0;
+    const totalCajas = typeof formatCajas === 'function' ? formatCajas(resumen.totalCajas) : (resumen.totalCajas || 0);
+
+    kpiContainer.innerHTML = `
+      <div class="inventory-kpi-card ${activeStatus === 'con-existencia' ? 'active' : ''}" data-kpi-filter="con-existencia" role="button" tabindex="0">
+        <div class="kpi-top">
+          <span class="material-icons-round kpi-icon" style="color: var(--success);">check_circle</span>
+          <span class="kpi-badge ok">${totalCajas} caj</span>
+        </div>
+        <div class="kpi-value">${resumen.conExistencia || 0}</div>
+        <div class="kpi-label">Con existencia</div>
+      </div>
+
+      <div class="inventory-kpi-card ${activeStatus === 'agotados' ? 'active' : ''}" data-kpi-filter="agotados" role="button" tabindex="0">
+        <div class="kpi-top">
+          <span class="material-icons-round kpi-icon" style="color: var(--error);">block</span>
+          <span class="kpi-badge alert">0 stock</span>
+        </div>
+        <div class="kpi-value">${resumen.agotados || 0}</div>
+        <div class="kpi-label">Agotados</div>
+      </div>
+
+      <div class="inventory-kpi-card ${activeStatus === 'caducar' ? 'active' : ''}" data-kpi-filter="caducar" role="button" tabindex="0">
+        <div class="kpi-top">
+          <span class="material-icons-round kpi-icon" style="color: var(--warning);">warning</span>
+          ${resumen.caducados > 0 ? `<span class="kpi-badge expired">${resumen.caducados} vencidos</span>` : ''}
+        </div>
+        <div class="kpi-value">${caducarTotal}</div>
+        <div class="kpi-label">Por caducar</div>
+      </div>
+
+      <div class="inventory-kpi-card ${activeStatus === 'todos' ? 'active' : ''}" data-kpi-filter="todos" role="button" tabindex="0">
+        <div class="kpi-top">
+          <span class="material-icons-round kpi-icon" style="color: var(--primary);">inventory_2</span>
+          <span class="kpi-badge total">${bodegasCount} bodegas</span>
+        </div>
+        <div class="kpi-value">${resumen.totalProductos || 0}</div>
+        <div class="kpi-label">Total catálogo</div>
+      </div>
+    `;
+
+    if (typeof kpiContainer.querySelectorAll === 'function') {
+      kpiContainer.querySelectorAll('[data-kpi-filter]').forEach(card => {
+        if (typeof card.addEventListener === 'function') {
+          card.addEventListener('click', () => {
+            const targetFilter = card.getAttribute('data-kpi-filter');
+            if (typeof window.setInventoryStatusFilter === 'function') {
+              window.setInventoryStatusFilter(targetFilter);
+            }
+          });
+        }
+      });
+    }
+  }
+
+  // 3. Renderizar Selector de Bodegas (Scroll de Píldoras)
+  const warehousePills = document.getElementById('inventory-warehouse-pills');
+  if (warehousePills) {
+    const isAll = !activeBodega || activeBodega === 'all';
+    const totalCajas = typeof formatCajas === 'function' ? formatCajas(resumen.totalCajas) : (resumen.totalCajas || 0);
+
+    let pillsHtml = `
+      <button type="button" class="inventory-pill ${isAll ? 'active' : ''}" data-bodega="all">
+        🏢 Todas <span class="pill-badge">${totalCajas} caj</span>
+      </button>
+    `;
+
+    const bodegasArr = resumen.bodegas ? Object.values(resumen.bodegas) : [];
+    bodegasArr
+      .sort((a, b) => (b.cajas || 0) - (a.cajas || 0))
+      .forEach(b => {
+        const isSelected = !isAll && String(activeBodega).toLowerCase() === String(b.nombre).toLowerCase();
+        const bCajas = typeof formatCajas === 'function' ? formatCajas(b.cajas) : (b.cajas || 0);
+        pillsHtml += `
+          <button type="button" class="inventory-pill ${isSelected ? 'active' : ''}" data-bodega="${escape(b.nombre)}">
+            📍 ${escape(b.nombre)} <span class="pill-badge">${bCajas} caj</span>
+          </button>
+        `;
+      });
+
+    warehousePills.innerHTML = pillsHtml;
+
+    if (typeof warehousePills.querySelectorAll === 'function') {
+      warehousePills.querySelectorAll('[data-bodega]').forEach(btn => {
+        if (typeof btn.addEventListener === 'function') {
+          btn.addEventListener('click', () => {
+            const b = btn.getAttribute('data-bodega');
+            const nextBodega = (!isAll && String(activeBodega).toLowerCase() === String(b).toLowerCase()) ? 'all' : b;
+            if (typeof window.setInventoryBodegaFilter === 'function') {
+              window.setInventoryBodegaFilter(nextBodega);
+            }
+          });
+        }
+      });
+    }
+  }
+
+  // 4. Renderizar Filtros Rápidos por Estado (Scroll de Píldoras)
+  const statusPills = document.getElementById('inventory-status-pills');
+  if (statusPills) {
+    const caducarTotal = (resumen.proximosCaducar || 0) + (resumen.caducados || 0);
+    statusPills.innerHTML = `
+      <button type="button" class="inventory-pill ${activeStatus === 'todos' ? 'active' : ''}" data-status="todos">
+        📋 Todos (${resumen.totalProductos || 0})
+      </button>
+      <button type="button" class="inventory-pill ${activeStatus === 'con-existencia' ? 'active' : ''}" data-status="con-existencia">
+        ✅ Con existencia (${resumen.conExistencia || 0})
+      </button>
+      <button type="button" class="inventory-pill ${activeStatus === 'agotados' ? 'active' : ''}" data-status="agotados">
+        🚫 Agotados (${resumen.agotados || 0})
+      </button>
+      <button type="button" class="inventory-pill ${activeStatus === 'caducar' ? 'active' : ''}" data-status="caducar">
+        ⚠️ Próximos a caducar (${caducarTotal})
+      </button>
+    `;
+
+    if (typeof statusPills.querySelectorAll === 'function') {
+      statusPills.querySelectorAll('[data-status]').forEach(btn => {
+        if (typeof btn.addEventListener === 'function') {
+          btn.addEventListener('click', () => {
+            const st = btn.getAttribute('data-status');
+            if (typeof window.setInventoryStatusFilter === 'function') {
+              window.setInventoryStatusFilter(st);
+            }
+          });
+        }
+      });
+    }
+  }
+}
+
+// ============================================================
 // EXPONER FUNCIONES PÚBLICAS
 // ============================================================
 window.renderInventoryUI = renderInventoryUI;
+window.renderInventorySummaryUI = renderInventorySummaryUI;
 window.setupSearchBar = setupSearchBar;
 
 console.log('✅ inventory-ui.js V3 (Pro Multi-Container) cargado');

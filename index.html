@@ -45,7 +45,7 @@
     })();
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Sistema de inventario profesional para promotores de PepsiCo">
+  <meta name="description" content="Sistema de inventario profesional para promotores de tienda">
   <meta name="author" content="José A. G. Betancourt">
   <meta name="theme-color" content="#0021e4">
   <link rel="canonical" href="https://aguilainventario.netlify.app/">
@@ -323,7 +323,7 @@
 
       <div class="form-group">
         <label for="create-product-name">Nombre del Producto *</label>
-        <input id="create-product-name" type="text" placeholder="Ej: Pepsi 1L" required />
+        <input id="create-product-name" type="text" placeholder="Ej: Galletas 180g" required />
       </div>
 
       <div class="form-group">
@@ -492,10 +492,29 @@
         <!-- TAB: INVENTARIO -->
         <div id="tab-inventory" class="tab-content active">
           <div class="card">
-            <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-              <h2>📦 Inventario por Marca</h2>
+            <div style="display:flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+              <h2>📦 Inventario de Tienda</h2>
+              <span id="inventory-store-badge" class="aguila-store-pill"></span>
             </div>
             <div id="inventory-search-container" aria-label="Buscar en inventario"></div>
+
+            <!-- R2 (a): KPIs / Contadores Rápidos -->
+            <div id="inventory-kpi-container" class="inventory-kpi-grid" aria-label="Resumen de inventario"></div>
+
+            <!-- R2 (b): Selector / Desglose por Bodega -->
+            <div class="inventory-section-header">
+              <span class="material-icons-round" style="font-size:16px; color:var(--primary);">warehouse</span>
+              <span style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.04em; color:var(--muted);">Bodegas / Ubicaciones</span>
+            </div>
+            <div id="inventory-warehouse-pills" class="inventory-pills-scroll" role="tablist" aria-label="Filtrar por bodega"></div>
+
+            <!-- R2 (c): Filtros Rápidos por Estado -->
+            <div class="inventory-section-header" style="margin-top:10px;">
+              <span class="material-icons-round" style="font-size:16px; color:var(--primary);">filter_alt</span>
+              <span style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.04em; color:var(--muted);">Estado de Mercancía</span>
+            </div>
+            <div id="inventory-status-pills" class="inventory-pills-scroll" role="tablist" aria-label="Filtrar por estado"></div>
+
             <div id="inventory-list" style="margin-top:20px;">
               <p style="color:var(--muted);">Cargando inventario...</p>
             </div>
@@ -528,7 +547,7 @@
 
               <div class="form-group">
                 <label for="add-product-name" style="font-weight: 700;">Nombre del Producto</label>
-                <input id="add-product-name" type="text" placeholder="Ej: Pepsi 1L" required />
+                <input id="add-product-name" type="text" placeholder="Ej: Galletas 180g" required />
               </div>
 
               <div class="form-group">

@@ -9,11 +9,36 @@ window.INVENTORY_STATE = {
   productosFiltrados: [],
   marcasExpandidas: {},
   searchTerm: '',
+  filtroEstado: 'todos',
+  filtroBodega: 'all',
+  resumen: {
+    totalProductos: 0,
+    conExistencia: 0,
+    agotados: 0,
+    proximosCaducar: 0,
+    caducados: 0,
+    totalCajas: 0,
+    bodegas: {}
+  },
   determinante: null,
   isLoading: false,
   isRenderingInventory: false,
   ...(window.INVENTORY_STATE || {})
 };
+
+if (!window.INVENTORY_STATE.filtroEstado) window.INVENTORY_STATE.filtroEstado = 'todos';
+if (!window.INVENTORY_STATE.filtroBodega) window.INVENTORY_STATE.filtroBodega = 'all';
+if (!window.INVENTORY_STATE.resumen) {
+  window.INVENTORY_STATE.resumen = {
+    totalProductos: 0,
+    conExistencia: 0,
+    agotados: 0,
+    proximosCaducar: 0,
+    caducados: 0,
+    totalCajas: 0,
+    bodegas: {}
+  };
+}
 
 const BRAND_EXPIRY_CONFIG = {
   'Sabritas': 30,
@@ -136,10 +161,10 @@ async function loadInventory() {
 function groupProductsByBarcode(productos) {
   const agrupados = {};
 
-  productos.forEach(prod => {
+  (productos || []).forEach(prod => {
     const codigo = prod.codigoBarras || prod.id;
-    const cajasProducto = parseFloat(prod.stockTotal) || parseFloat(prod.cajas) || 0;
-    const rawUbicacion = prod.ubicacion || 'General';
+    const cajasProducto = parseFloat(prod.stockTotal !== undefined ? prod.stockTotal : (prod.totalCajas !== undefined ? prod.totalCajas : prod.cajas)) || 0;
+    const rawUbicacion = prod.ubicacion || prod.bodega || 'General';
     const ubicacionNormalizada = (typeof window.normalizarNombreBodega === 'function')
       ? window.normalizarNombreBodega(rawUbicacion)
       : rawUbicacion.trim();
@@ -299,56 +324,198 @@ function calculateExpiryInfo(product, brandConfig) {
 }
 
 // ============================================================
+// CALCULAR RESUMEN DE INVENTARIO (R2.a, R2.b)
+// ============================================================
+function calculateInventorySummary(groupedProducts, brandConfig) {
+  const cfg = brandConfig || (typeof BRAND_EXPIRY_CONFIG !== 'undefined' ? BRAND_EXPIRY_CONFIG : (window.BRAND_EXPIRY_CONFIG || {}));
+  let conExistencia = 0;
+  let agotados = 0;
+  let proximosCaducar = 0;
+  let caducados = 0;
+  let totalCajas = 0;
+  const bodegasMap = {};
+
+  const now = Date.now();
+  const ONE_DAY_MS = 1000 * 60 * 60 * 24;
+
+  const prods = Array.isArray(groupedProducts) ? groupedProducts : [];
+
+  prods.forEach(prod => {
+    const stock = parseFloat(prod.totalCajas !== undefined ? prod.totalCajas : (prod.stockTotal !== undefined ? prod.stockTotal : prod.cajas)) || 0;
+    if (stock > 0) {
+      conExistencia++;
+      totalCajas += stock;
+    } else {
+      agotados++;
+    }
+
+    const alertThreshold = cfg[prod.marca] || cfg['default'] || 60;
+    let minDays = Infinity;
+    let hasNearExpiry = false;
+    let hasExpired = false;
+
+    const bodegasList = Array.isArray(prod.bodegas) && prod.bodegas.length > 0
+      ? prod.bodegas
+      : (prod.ubicacion || prod.bodega ? [{ ubicacion: prod.ubicacion || prod.bodega, cajas: stock, fechaCaducidad: prod.fechaCaducidad }] : []);
+
+    bodegasList.forEach(b => {
+      const rawUbi = b.ubicacion || b.bodega || 'General';
+      const bName = (typeof window.normalizarNombreBodega === 'function')
+        ? window.normalizarNombreBodega(rawUbi)
+        : rawUbi.trim();
+
+      if (!bodegasMap[bName]) {
+        bodegasMap[bName] = { nombre: bName, cajas: 0, productosCount: 0 };
+      }
+      const bCajas = parseFloat(b.cajas !== undefined ? b.cajas : b.stock) || 0;
+      if (bCajas > 0) {
+        bodegasMap[bName].cajas = parseFloat((bodegasMap[bName].cajas + bCajas).toFixed(2));
+        bodegasMap[bName].productosCount++;
+      }
+
+      const lotesList = Array.isArray(b.lotes) && b.lotes.length > 0
+        ? b.lotes
+        : [{ fechaCaducidad: b.fechaCaducidad || prod.fechaCaducidad, cajas: bCajas }];
+
+      lotesList.forEach(l => {
+        const lCajas = parseFloat(l.cajas !== undefined ? l.cajas : (l.stock !== undefined ? l.stock : stock)) || 0;
+        if (l.fechaCaducidad && (stock > 0 || lCajas > 0)) {
+          const d = new Date(l.fechaCaducidad);
+          if (!isNaN(d.getTime())) {
+            const days = Math.ceil((d.getTime() - now) / ONE_DAY_MS);
+            if (days < minDays) minDays = days;
+            if (days <= 0) hasExpired = true;
+            else if (days <= alertThreshold) hasNearExpiry = true;
+          }
+        }
+      });
+    });
+
+    prod._minDaysToExpiry = minDays;
+    prod._hasExpired = hasExpired;
+    prod._hasNearExpiry = hasNearExpiry;
+
+    if (hasExpired) caducados++;
+    if (hasNearExpiry && !hasExpired) proximosCaducar++;
+  });
+
+  return {
+    totalProductos: prods.length,
+    conExistencia,
+    agotados,
+    proximosCaducar,
+    caducados,
+    totalCajas: parseFloat(totalCajas.toFixed(2)),
+    bodegas: bodegasMap
+  };
+}
+
+// ============================================================
+// FILTROS RÁPIDOS POR ESTADO Y POR BODEGA (R2.c)
+// ============================================================
+function setInventoryStatusFilter(status) {
+  const validos = ['todos', 'con-existencia', 'agotados', 'caducar'];
+  if (!validos.includes(status)) return;
+  window.INVENTORY_STATE = window.INVENTORY_STATE || {};
+  window.INVENTORY_STATE.filtroEstado = status;
+  if (typeof applyFiltersAndRender === 'function') {
+    applyFiltersAndRender();
+  }
+}
+
+function setInventoryBodegaFilter(bodega) {
+  window.INVENTORY_STATE = window.INVENTORY_STATE || {};
+  window.INVENTORY_STATE.filtroBodega = bodega || 'all';
+  if (typeof applyFiltersAndRender === 'function') {
+    applyFiltersAndRender();
+  }
+}
+
+// ============================================================
 // APLICAR FILTROS Y RENDERIZAR
 // ============================================================
 function applyFiltersAndRender() {
   try {
     window.INVENTORY_STATE = window.INVENTORY_STATE || {};
-    window.INVENTORY_STATE.productos = Array.isArray(window.INVENTORY_STATE.productos)
+    const rawProducts = Array.isArray(window.INVENTORY_STATE.productos)
       ? window.INVENTORY_STATE.productos : [];
     window.INVENTORY_STATE.marcasExpandidas = window.INVENTORY_STATE.marcasExpandidas || {};
+
+    // Paso 1: Agrupar el catálogo de la tienda por código de barras
+    const allGrouped = (rawProducts.length > 0 && Array.isArray(rawProducts[0].bodegas) && rawProducts[0].totalCajas !== undefined)
+      ? rawProducts
+      : (typeof groupProductsByBarcode === 'function' ? groupProductsByBarcode(rawProducts) : rawProducts);
+
+    // Paso 2: Calcular el resumen global para los indicadores
+    const resumen = calculateInventorySummary(allGrouped, BRAND_EXPIRY_CONFIG);
+    window.INVENTORY_STATE.resumen = resumen;
+
+    // Paso 3: Aplicar filtros combinados (Bodega, Estado y Búsqueda)
+    const filtroBodega = window.INVENTORY_STATE.filtroBodega || 'all';
+    const filtroEstado = window.INVENTORY_STATE.filtroEstado || 'todos';
     const searchTerm = String(window.INVENTORY_STATE.searchTerm || '').trim().toLowerCase();
     window.INVENTORY_STATE.searchTerm = searchTerm;
 
-    if (searchTerm.length > 0) {
-      window.INVENTORY_STATE.productosFiltrados = window.INVENTORY_STATE.productos.filter(p => {
-        const nameMatch = p.nombre && p.nombre.toLowerCase().includes(searchTerm);
-        const brandMatch = p.marca && p.marca.toLowerCase().includes(searchTerm);
-        const fullBarcodeMatch = p.codigoBarras && p.codigoBarras.toLowerCase().includes(searchTerm);
+    const filtrados = allGrouped.filter(prod => {
+      // (a) Filtro por Bodega
+      if (filtroBodega !== 'all') {
+        const pertenece = (prod.bodegas || []).some(b => {
+          const ubi = (typeof window.normalizarNombreBodega === 'function')
+            ? window.normalizarNombreBodega(b.ubicacion || b.bodega)
+            : (b.ubicacion || b.bodega || '').trim();
+          const matchUbi = ubi.toLowerCase() === filtroBodega.toLowerCase();
+          const bCajas = parseFloat(b.cajas !== undefined ? b.cajas : b.stock) || 0;
+          return matchUbi && (filtroEstado === 'agotados' ? true : bCajas > 0);
+        });
+        if (!pertenece) return false;
+      }
 
+      // (b) Filtro por Estado
+      const stock = parseFloat(prod.totalCajas !== undefined ? prod.totalCajas : (prod.stockTotal !== undefined ? prod.stockTotal : prod.cajas)) || 0;
+      if (filtroEstado === 'con-existencia' && stock <= 0) return false;
+      if (filtroEstado === 'agotados' && stock > 0) return false;
+      if (filtroEstado === 'caducar' && (stock <= 0 || (!prod._hasNearExpiry && !prod._hasExpired))) return false;
+
+      // (c) Filtro por Búsqueda (nombre, marca o sufijo numérico de código de barras)
+      if (searchTerm.length > 0) {
+        const nameMatch = prod.nombre && prod.nombre.toLowerCase().includes(searchTerm);
+        const brandMatch = prod.marca && prod.marca.toLowerCase().includes(searchTerm);
+        const codeMatch = prod.codigoBarras && prod.codigoBarras.toLowerCase().includes(searchTerm);
         let suffixMatch = false;
         if (searchTerm.length >= 4 && /^\d+$/.test(searchTerm)) {
-            suffixMatch = p.codigoBarras && p.codigoBarras.endsWith(searchTerm);
+          suffixMatch = prod.codigoBarras && prod.codigoBarras.endsWith(searchTerm);
         }
+        if (!nameMatch && !brandMatch && !codeMatch && !suffixMatch) return false;
+      }
 
-        return nameMatch || brandMatch || fullBarcodeMatch || suffixMatch;
+      return true;
+    });
+
+    window.INVENTORY_STATE.productosFiltrados = filtrados;
+
+    // Expandir marcas automáticamente al filtrar o buscar
+    if (searchTerm || filtroEstado !== 'todos' || filtroBodega !== 'all') {
+      filtrados.forEach(p => {
+        window.INVENTORY_STATE.marcasExpandidas[p.marca || 'Otra'] = true;
       });
-    } else {
-      window.INVENTORY_STATE.productosFiltrados = [...window.INVENTORY_STATE.productos];
     }
 
-    if (searchTerm) {
-      window.INVENTORY_STATE.productosFiltrados.forEach(product => {
-        window.INVENTORY_STATE.marcasExpandidas[product.marca || 'Otra'] = true;
-      });
+    // Paso 4: Renderizar UI de KPIs y Controles de Filtro
+    if (typeof window.renderInventorySummaryUI === 'function') {
+      window.renderInventorySummaryUI(resumen, filtroEstado, filtroBodega);
     }
 
-  const stockTotalsByProduct = buildStockTotalsByProduct(window.INVENTORY_STATE.productos);
+    // Paso 5: Renderizar Listado de Productos
+    const productsOutOfStock = allGrouped.filter(p => {
+      const s = parseFloat(p.totalCajas !== undefined ? p.totalCajas : (p.stockTotal !== undefined ? p.stockTotal : p.cajas)) || 0;
+      return s <= 0;
+    });
 
-  const productsWithStock = window.INVENTORY_STATE.productosFiltrados.filter(p => {
-    return getProductStockQuantity(p) > 0;
-  });
-
-  const productsOutOfStock = window.INVENTORY_STATE.productosFiltrados.filter(p => {
-    const key = getProductStockKey(p);
-    return key && (stockTotalsByProduct[key] || 0) <= 0;
-  });
-
-    console.log(`📊 Stock: ${productsWithStock.length} | Agotados: ${productsOutOfStock.length}`);
+    console.log(`📊 Stock: ${filtrados.length} | Agotados: ${productsOutOfStock.length}`);
 
     if (typeof window.renderInventoryUI === 'function') {
-      window.renderInventoryUI(productsWithStock, 'inventory-list');
-      window.renderInventoryUI(productsOutOfStock, 'out-of-stock-list');
+      window.renderInventoryUI(filtrados, 'inventory-list', { isPreGrouped: true });
+      window.renderInventoryUI(productsOutOfStock, 'out-of-stock-list', { isPreGrouped: true });
     } else {
       console.warn('⚠️ renderInventoryUI no está disponible');
     }
@@ -503,6 +670,9 @@ window.toggleBrandState = toggleBrandState;
 window.editarProducto = editarProducto;
 window.handleAddProduct = handleAddProduct;
 window.applyFiltersAndRender = applyFiltersAndRender;
+window.calculateInventorySummary = calculateInventorySummary;
+window.setInventoryStatusFilter = setInventoryStatusFilter;
+window.setInventoryBodegaFilter = setInventoryBodegaFilter;
 window.groupProductsByBarcode = groupProductsByBarcode;
 window.groupProductsByBrand = groupProductsByBrand;
 window.calculateBrandTotals = calculateBrandTotals;

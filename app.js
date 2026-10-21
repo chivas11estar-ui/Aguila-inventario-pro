@@ -32,11 +32,28 @@ function updateOfflineStatus() {
   btn.title = isOnline ? 'En linea' : 'Sin conexion (Modo Offline)';
 }
 
-function switchTab(tabName, updateHash = true) {
+function switchTab(tabName, updateHash = true, isEdit = false) {
   if (!tabName) return;
 
   const selectedTab = document.getElementById(`tab-${tabName}`);
   if (!selectedTab) return;
+
+  if (tabName === 'add' && !isEdit) {
+    window.EDITING_PRODUCT_ID = null;
+    const addForm = document.getElementById('add-product-form');
+    if (addForm) addForm.reset();
+    const submitBtn = document.querySelector('#add-product-form button[type="submit"]');
+    if (submitBtn) {
+      submitBtn.textContent = '✅ Guardar Producto';
+      submitBtn.style.background = '';
+    }
+    const formTitle = document.querySelector('#tab-add h2');
+    if (formTitle) {
+      formTitle.textContent = '➕ Agregar Producto';
+    }
+  } else if (tabName !== 'add') {
+    window.EDITING_PRODUCT_ID = null;
+  }
 
   window.APP_STATE = window.APP_STATE || {};
   window.APP_STATE.activeTab = tabName;

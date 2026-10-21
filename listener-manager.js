@@ -7,15 +7,37 @@
 
 'use strict';
 
+function createListenersStore() {
+  const store = {};
+  Object.defineProperty(store, 'clear', {
+    value: function() {
+      for (const k of Object.keys(store)) {
+        delete store[k];
+      }
+    },
+    enumerable: false,
+    configurable: true,
+    writable: true
+  });
+  return store;
+}
+
 // ============================================================
 // SISTEMA CENTRALIZADO DE LISTENERS
 // ============================================================
-window.LISTENERS_MANAGER = {
-  _listeners: {},
-  _isDestroyed: false,
+class ListenersManager {
+  constructor() {
+    this._listeners = createListenersStore();
+    this._domains = new Map();
+    this._isDestroyed = false;
+  }
 
   // Registrar un nuevo listener
-  register(name, unsubscribeFn) {
+  register(name, unsubscribeFn, domain = 'global') {
+    if (this._isDestroyed) {
+      this._isDestroyed = false;
+    }
+
     if (this._listeners[name]) {
       console.warn(`⚠️ [LISTENERS] Ya existe listener "${name}". Desuscribiendo anterior...`);
       this.unsubscribe(name);
@@ -24,11 +46,18 @@ window.LISTENERS_MANAGER = {
     this._listeners[name] = {
       unsubscribe: unsubscribeFn,
       createdAt: new Date().toISOString(),
-      active: true
+      active: true,
+      domain: domain
     };
 
+    if (!this._domains.has(domain)) {
+      this._domains.set(domain, new Set());
+    }
+    this._domains.get(domain).add(name);
+
     console.log(`✅ [LISTENERS] Registrado: ${name}`);
-  },
+    return this;
+  }
 
   // Desuscribir un listener específico
   unsubscribe(name) {
@@ -43,6 +72,9 @@ window.LISTENERS_MANAGER = {
         listener.unsubscribe();
         listener.active = false;
       }
+      if (listener.domain && this._domains.has(listener.domain)) {
+        this._domains.get(listener.domain).delete(name);
+      }
       delete this._listeners[name];
       console.log(`✅ [LISTENERS] Desuscrito: ${name}`);
       return true;
@@ -50,7 +82,19 @@ window.LISTENERS_MANAGER = {
       console.error(`❌ [LISTENERS] Error desuscribiendo ${name}:`, error);
       return false;
     }
-  },
+  }
+
+  // Desuscribir listeners por dominio
+  unsubscribeDomain(domain) {
+    if (!this._domains.has(domain)) return 0;
+    const names = Array.from(this._domains.get(domain));
+    let count = 0;
+    names.forEach(name => {
+      if (this.unsubscribe(name)) count++;
+    });
+    this._domains.delete(domain);
+    return count;
+  }
 
   // Desuscribir TODOS los listeners
   unsubscribeAll() {
@@ -67,9 +111,11 @@ window.LISTENERS_MANAGER = {
       }
     });
 
-    this._listeners = {};
+    this._listeners.clear();
+    this._domains.clear();
     console.log(`✅ [LISTENERS] Todos los listeners limpiados`);
-  },
+    return this;
+  }
 
   // Obtener estado de listeners (para debugging)
   getStatus() {
@@ -81,17 +127,30 @@ window.LISTENERS_MANAGER = {
       total: Object.keys(this._listeners).length,
       active: activeListeners.length,
       names: activeListeners,
-      details: this._listeners
+      details: { ...this._listeners }
     };
-  },
+  }
 
   // Destroy: para usar al cerrar sesión
   destroy() {
     this._isDestroyed = true;
     this.unsubscribeAll();
     console.log(`✅ [LISTENERS] Gestor destruido - sesión cerrada`);
+    return this;
   }
-};
+
+  // Reset: para re-habilitar el gestor en logins posteriores sin recargar la página
+  reset() {
+    this._isDestroyed = false;
+    this._listeners.clear();
+    this._domains.clear();
+    console.log(`✅ [LISTENERS] Gestor reinicializado`);
+    return this;
+  }
+}
+
+window.ListenersManager = ListenersManager;
+window.LISTENERS_MANAGER = new ListenersManager();
 
 // ============================================================
 // AUTOLIMPIEZA AL DESCONECTARSE

@@ -2910,3 +2910,209 @@ html {
     color: #e2e8f0 !important;
     border: 1px solid rgba(148, 163, 184, 0.3) !important;
 }
+
+/* ============================================================
+   REQUERIMIENTO R2: CONTADORES Y FILTROS EN VISTA DE MERCANCÍA
+   Optimizado para celular y alto contraste (WCAG AAA)
+   ============================================================ */
+
+.aguila-store-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  border-radius: 9999px;
+  background: var(--surface-dim, #f1f5f9);
+  border: 1.5px solid var(--border, #cbd5e1);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--primary, #0021e4);
+}
+
+.inventory-section-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 2px 6px;
+}
+
+/* Grid de KPIs 2x2 en móvil, 4 columnas en desktop */
+.inventory-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin: 14px 0 16px;
+}
+
+@media (min-width: 640px) {
+  .inventory-kpi-grid {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+  }
+}
+
+.inventory-kpi-card {
+  background: var(--surface-dim, #f8fafc);
+  border: 1.5px solid var(--border, #e2e8f0);
+  border-radius: 16px;
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.inventory-kpi-card:active {
+  transform: scale(0.96);
+}
+
+.inventory-kpi-card.active {
+  border-color: var(--primary, #0021e4);
+  background: var(--card-bg, #ffffff);
+  box-shadow: 0 0 0 2px var(--primary, #0021e4), var(--shadow-md, 0 4px 6px -1px rgba(0, 0, 0, 0.1));
+}
+
+.inventory-kpi-card .kpi-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.inventory-kpi-card .kpi-icon {
+  font-size: 20px;
+}
+
+.inventory-kpi-card .kpi-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 6px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.inventory-kpi-card .kpi-badge.ok {
+  background: rgba(16, 185, 129, 0.15);
+  color: var(--success, #10b981);
+}
+
+.inventory-kpi-card .kpi-badge.alert {
+  background: rgba(220, 38, 38, 0.15);
+  color: var(--error, #dc2626);
+}
+
+.inventory-kpi-card .kpi-badge.expired {
+  background: var(--error, #dc2626);
+  color: #ffffff;
+}
+
+.inventory-kpi-card .kpi-badge.total {
+  background: rgba(0, 33, 228, 0.12);
+  color: var(--primary, #0021e4);
+}
+
+.inventory-kpi-card .kpi-value {
+  font-size: 24px;
+  font-weight: 900;
+  color: var(--text, #1e293b);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+.inventory-kpi-card .kpi-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted, #64748b);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-top: 4px;
+}
+
+/* Scroll horizontal de píldoras / chips táctiles */
+.inventory-pills-scroll {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 2px 6px;
+  scrollbar-width: none;
+}
+
+.inventory-pills-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.inventory-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--border, #e2e8f0);
+  background: var(--surface-dim, #f8fafc);
+  color: var(--text, #1e293b);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  user-select: none;
+}
+
+.inventory-pill:active {
+  transform: scale(0.95);
+}
+
+.inventory-pill.active {
+  background: var(--primary, #0021e4) !important;
+  color: #ffffff !important;
+  border-color: var(--primary, #0021e4) !important;
+  box-shadow: 0 4px 10px rgba(0, 33, 228, 0.25);
+}
+
+.inventory-pill .pill-badge {
+  font-size: 11px;
+  opacity: 0.85;
+  font-weight: 800;
+}
+
+/* Soporte para Modo Oscuro (WCAG AAA) */
+:root.dark .inventory-kpi-card {
+  background: #111a2e !important;
+  border-color: #2e3d5b !important;
+}
+
+:root.dark .inventory-kpi-card.active {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 0 2px #38bdf8, var(--shadow-md, 0 4px 6px -1px rgba(0, 0, 0, 0.3)) !important;
+  background: #16223b !important;
+}
+
+:root.dark .inventory-kpi-card .kpi-value {
+  color: #ffffff !important;
+}
+
+:root.dark .inventory-kpi-card .kpi-label {
+  color: #cbd5e1 !important;
+}
+
+:root.dark .inventory-pill {
+  background: #131b2e !important;
+  border-color: #2e3d5b !important;
+  color: #ffffff !important;
+}
+
+:root.dark .inventory-pill.active {
+  background: #38bdf8 !important;
+  color: #090d16 !important;
+  border-color: #38bdf8 !important;
+  box-shadow: 0 4px 12px rgba(56, 189, 248, 0.35) !important;
+}
+

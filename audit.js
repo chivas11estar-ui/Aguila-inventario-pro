@@ -68,6 +68,13 @@ function initAuditBindings() {
     }
   }, 10000);
 
+  window.cleanupAudit = function() {
+    if (window.__auditHydrateInterval) {
+      clearInterval(window.__auditHydrateInterval);
+      window.__auditHydrateInterval = null;
+    }
+  };
+
   document.addEventListener('click', (e) => {
     const tabBtn = e.target.closest('[data-tab="audit"]');
     if (tabBtn) {
@@ -379,6 +386,10 @@ async function registrarConteo() {
   }
 
   const det = getStoreId();
+  if (!det || String(det).trim() === '') {
+    if (typeof showToast === 'function') showToast('⚠️ No se identificó la determinante de tienda activa', 'error');
+    return;
+  }
   const usuario = firebase.auth().currentUser?.email || 'sistema';
   const codigo = sanitizeBarcode(currentAuditProduct.codigoBarras);
 
@@ -605,6 +616,10 @@ async function saveQuickAudit() {
   }
 
   const det = getStoreId();
+  if (!det || String(det).trim() === '') {
+    if (typeof showToast === 'function') showToast('⚠️ No se identificó la determinante de tienda activa', 'error');
+    return;
+  }
   const usuario = firebase.auth().currentUser?.email || 'sistema';
   const RECEPTION = window.INVENTORY_CORE?.RECEPTION_WAREHOUSE || "📥 Recepción";
 
