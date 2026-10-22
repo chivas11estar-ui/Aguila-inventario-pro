@@ -73,7 +73,14 @@ function getLocalDayEnd(date = new Date()) {
  * @returns {string} Fecha en formato "YYYY-MM-DD" en zona horaria local
  */
 function isoToLocalDate(isoString) {
+    if (!isoString) return '';
+    if (typeof isoString === 'boolean') return '';
+    if (typeof isoString === 'number' && (isoString <= 0 || !Number.isFinite(isoString))) return '';
+    if (typeof isoString === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(isoString.trim())) {
+        return isoString.trim();
+    }
     const date = new Date(isoString);
+    if (Number.isNaN(date.getTime())) return '';
     return getLocalDateString(date);
 }
 

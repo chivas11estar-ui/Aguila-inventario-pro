@@ -172,7 +172,8 @@ function renderBrandSection(marca, productos, targetId) {
 function renderProductCard(product, targetId) {
   const bodegas = Array.isArray(product.bodegas) ? product.bodegas : [];
   const firstBodega = bodegas[0] || null;
-  const productCodeArg = window.escapeHtml(`'${window.escapeJsStr(product.codigoBarras || '')}'`);
+  const rawCode = product.codigoBarras || product.codigo || product.id || '';
+  const productCodeArg = window.escapeHtml(`'${window.escapeJsStr(rawCode)}'`);
   const firstBodegaIdArg = window.escapeHtml(`'${window.escapeJsStr(firstBodega?.id || '')}'`);
 
   const editAction = bodegas.length === 1 && firstBodega?.id
@@ -205,11 +206,13 @@ function renderProductCard(product, targetId) {
   // Metadata Avanzada
   let analytics = { daily: 0, weekly: 0, monthly: 0 };
   const analyticsData = window.ANALYTICS_STATE?.resumen?.analyticsPerProduct || {};
-  const productCodeKey = String(product.codigoBarras || '').trim().toLowerCase();
+  const productCode = rawCode;
+  const productCodeKey = String(productCode).trim().toLowerCase();
   const productNameKey = String(productName || '').trim().toLowerCase();
-  analytics = analyticsData[productCodeKey] || analyticsData[productNameKey] || analyticsData[productName] || analytics;
+  analytics = (productCode && analyticsData[productCode]) || (productCodeKey && analyticsData[productCodeKey]) || (productName && analyticsData[productName]) || (productNameKey && analyticsData[productNameKey]) || analytics;
 
-  const diasInventario = analytics.daily > 0 ? Math.ceil(totalPiezas / analytics.daily) : 0;
+  const dailyDisplay = Math.round((Number(analytics.daily) || 0) * 10) / 10;
+  const diasInventario = dailyDisplay > 0 ? Math.ceil(totalPiezas / dailyDisplay) : 0;
 
   // Lógica de Colores de Estado (Indigo Horizon)
   let statusBorder = 'var(--border)';
@@ -217,7 +220,7 @@ function renderProductCard(product, targetId) {
   
   if (isOutOfStock) {
     statusBorder = 'var(--error)';
-  } else if (analytics.daily > 0) {
+  } else if (dailyDisplay > 0) {
     if (diasInventario <= 2) {
       statusBorder = 'var(--primary)'; // Pick urgente
       statusIcon = '<span class="aguila-status-badge pick" style="margin-left:8px;">Pick</span>';
@@ -233,7 +236,7 @@ function renderProductCard(product, targetId) {
     <div
       data-product-item
       data-product-name="${window.escapeHtml(productName)}"
-      data-product-code="${window.escapeHtml(product.codigoBarras)}"
+      data-product-code="${window.escapeHtml(rawCode)}"
       class="product-card aguila-product-card"
       style="border-left: 6px solid ${statusBorder};"
     >
@@ -245,7 +248,7 @@ function renderProductCard(product, targetId) {
           <div style="font-size: 13px; color: var(--muted); font-weight: 600; line-height: 1.4;">
             <div style="display: flex; align-items: center; gap: 6px;">
               <span class="material-icons-round" style="font-size: 15px; color: var(--primary);">qr_code_2</span>
-              <span style="color: var(--text); font-weight: 700;">${window.escapeHtml(product.codigoBarras || 'N/A')}</span>
+              <span style="color: var(--text); font-weight: 700;">${window.escapeHtml(rawCode || 'N/A')}</span>
             </div>
             <div style="display: flex; align-items: center; gap: 6px; margin-top: 2px;">
               <span class="material-icons-round" style="font-size: 15px; color: var(--primary);">layers</span>
@@ -256,15 +259,15 @@ function renderProductCard(product, targetId) {
             <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-top:12px;">
               <div style="background:var(--surface-dim); padding:8px 6px; border-radius:12px; text-align:center; border: 1.5px solid var(--border); box-shadow: var(--shadow-sm);">
                 <div style="font-size:10px; color:var(--primary); font-weight:900; text-transform:uppercase; letter-spacing:0.04em;">Día</div>
-                <div style="font-size:16px; font-weight:900; color:var(--text); margin-top:2px;">${analytics.daily}</div>
+                <div style="font-size:16px; font-weight:900; color:var(--text); margin-top:2px;">${dailyDisplay}</div>
               </div>
               <div style="background:var(--surface-dim); padding:8px 6px; border-radius:12px; text-align:center; border: 1.5px solid var(--border); box-shadow: var(--shadow-sm);">
                 <div style="font-size:10px; color:var(--secondary); font-weight:900; text-transform:uppercase; letter-spacing:0.04em;">Sem</div>
-                <div style="font-size:16px; font-weight:900; color:var(--text); margin-top:2px;">${analytics.weekly}</div>
+                <div style="font-size:16px; font-weight:900; color:var(--text); margin-top:2px;">${Math.round(Number(analytics.weekly) || 0)}</div>
               </div>
               <div style="background:var(--surface-dim); padding:8px 6px; border-radius:12px; text-align:center; border: 1.5px solid var(--border); box-shadow: var(--shadow-sm);">
                 <div style="font-size:10px; color:#ec4899; font-weight:900; text-transform:uppercase; letter-spacing:0.04em;">Mes</div>
-                <div style="font-size:16px; font-weight:900; color:var(--text); margin-top:2px;">${analytics.monthly}</div>
+                <div style="font-size:16px; font-weight:900; color:var(--text); margin-top:2px;">${Math.round(Number(analytics.monthly) || 0)}</div>
               </div>
             </div>
 
@@ -285,8 +288,8 @@ function renderProductCard(product, targetId) {
       <div style="margin-top: 16px;">
         <!-- Detalle Bodegas -->
         ${tieneMuchasBodegas 
-          ? renderMultipleWarehouses(product, analytics.daily) 
-          : renderSingleWarehouse(product, analytics.daily)
+          ? renderMultipleWarehouses(product, dailyDisplay) 
+          : renderSingleWarehouse(product, dailyDisplay)
         }
 
         <!-- Con varios lotes, cada fila muestra sus propias acciones. -->
@@ -335,8 +338,9 @@ function renderProductCard(product, targetId) {
 // RENDERIZAR MÚLTIPLES BODEGAS
 // ============================================================
 function renderMultipleWarehouses(product, salesAvg = 0) {
-  const productCodeArg = window.escapeHtml(`'${window.escapeJsStr(product.codigoBarras || '')}'`);
+  const productCodeArg = window.escapeHtml(`'${window.escapeJsStr(product.codigoBarras || product.codigo || product.id || '')}'`);
   const activeBodegas = product.bodegas.filter(b => b.cajas > 0);
+  const formattedSalesAvg = Math.round((Number(salesAvg) || 0) * 10) / 10;
   return `
     <details class="bodega-details" style="background: var(--surface-dim); border-radius: 12px; border: 1.5px solid var(--border); overflow: hidden;">
       <summary style="cursor: pointer; font-weight: 800; color: var(--primary); padding: 12px 14px; font-size: 13px; display: flex; align-items: center; gap: 8px;">
@@ -357,7 +361,7 @@ function renderMultipleWarehouses(product, salesAvg = 0) {
                 <span style="font-weight: 800; color: var(--text); font-size: 14px;">${window.escapeHtml(bodega.ubicacion)}</span>
                 <span style="font-weight: 900; color: var(--primary); font-size: 15px;">${formatCajas(bodega.cajas)} <small style="font-weight:700; color:var(--muted);">caj</small></span>
               </div>
-              <div style="font-size: 12px; color: var(--primary); font-weight: 700;">📈 Promedio: ${salesAvg} pzas/día</div>
+              <div style="font-size: 12px; color: var(--primary); font-weight: 700;">📈 Promedio: ${formattedSalesAvg} pzs/día</div>
               ${bodegaDays !== null ? `
                 <div style="font-size: 12px; color: ${bodegaDays <= 30 ? 'var(--error)' : 'var(--muted)'}; font-weight: 700; margin-top: 2px;">
                   📅 Cad. próxima: <strong style="color:var(--text);">${window.escapeHtml(bodega.fechaCaducidad)}</strong> (${bodegaDays} días)
@@ -406,11 +410,12 @@ function renderMultipleWarehouses(product, salesAvg = 0) {
 function renderSingleWarehouse(product, salesAvg = 0) {
   const bodegas = Array.isArray(product.bodegas) ? product.bodegas : [];
   const bodega = bodegas[0];
+  const formattedSalesAvg = Math.round((Number(salesAvg) || 0) * 10) / 10;
   if (!bodega) {
     return `
       <div class="aguila-lote-card" style="background: var(--surface-dim); border: 1.5px solid var(--border); border-radius: 13px; padding: 12px 14px;">
         <div style="font-size: 13px; color: var(--muted); font-weight: 700;">Sin bodega/lote asociado</div>
-        <div style="font-size: 12px; color: var(--primary); font-weight: 700; margin-top: 4px;">Promedio de venta: ${salesAvg} pzas/día</div>
+        <div style="font-size: 12px; color: var(--primary); font-weight: 700; margin-top: 4px;">Promedio de venta: ${formattedSalesAvg} pzs/día</div>
       </div>
     `;
   }
@@ -427,7 +432,7 @@ function renderSingleWarehouse(product, salesAvg = 0) {
           <span><strong>Bodega:</strong> ${window.escapeHtml(bodega.ubicacion)}</span>
         </span>
       </div>
-      <div style="font-size: 12px; color: var(--primary); font-weight: 700;">📈 Promedio de venta: ${salesAvg} pzas/día</div>
+      <div style="font-size: 12px; color: var(--primary); font-weight: 700;">📈 Promedio de venta: ${formattedSalesAvg} pzs/día</div>
       ${bodega.fechaCaducidad ? `
         <div style="font-size: 12px; color: ${bodegaDays <= 30 ? 'var(--error)' : 'var(--muted)'}; font-weight: 700;">
           📅 Caducidad: <strong style="color:var(--text);">${window.escapeHtml(bodega.fechaCaducidad)}</strong> (${bodegaDays || '?'} días)
@@ -446,7 +451,7 @@ window.editarProducto = async function(productId, codigoBarras = null) {
   const productos = (window.INVENTORY_STATE && window.INVENTORY_STATE.productos) || [];
   const safeCode = String(codigoBarras || '').trim();
   const product = safeCode
-    ? productos.find(p => String(p.codigoBarras || '').trim() === safeCode && (p.id === productId || p.loteId === productId))
+    ? productos.find(p => String(p.codigoBarras || p.codigo || p.id || '').trim() === safeCode && (p.id === productId || p.loteId === productId))
     : productos.find(p => p.id === productId || p.loteId === productId);
 
   if (!product) {
@@ -457,7 +462,7 @@ window.editarProducto = async function(productId, codigoBarras = null) {
   if (typeof window.switchTab === 'function') window.switchTab('add');
 
   setTimeout(() => {
-    document.getElementById('add-barcode').value = product.codigoBarras || '';
+    document.getElementById('add-barcode').value = product.codigoBarras || product.codigo || product.id || '';
     document.getElementById('add-product-name').value = product.nombre || '';
     document.getElementById('add-brand').value = product.marca || '';
     document.getElementById('add-pieces-per-box').value = product.piezasPorCaja || '';

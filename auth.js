@@ -601,6 +601,11 @@ async function loadUserData(userId) {
         window.loadInventory();
       }
 
+      // Carga inicial única acotada de estadísticas (R1) para que las tarjetas de Stock cuenten con promedios
+      if (typeof window.loadStats === 'function') {
+        window.loadStats();
+      }
+
       // Sincronizar catálogo maestro oficial y conectar listener multi-tienda en segundo plano
       setTimeout(() => {
         if (typeof window.sincronizarCatalogoBaseEnFirebase === 'function') {
@@ -610,13 +615,6 @@ async function loadUserData(userId) {
           window.iniciarSincronizacionEnTiempoRealCatalogo();
         }
       }, 1500);
-
-      // Optimización de ancho de banda Firebase: marcar analíticas como pendientes
-      // para cargarlas bajo demanda únicamente cuando el promotor abra la pestaña "Datos"
-      if (window.ANALYTICS_STATE) {
-        window.ANALYTICS_STATE.determinante = currentDet;
-        window.ANALYTICS_STATE._dirty = true;
-      }
     } catch (error) {
       console.error('❌ [ARCHITECT] Error crítico en secuencia de arranque:', error);
       showToast('Error de sincronización. Reintenta.', 'error');

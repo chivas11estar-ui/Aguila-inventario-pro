@@ -94,11 +94,11 @@ window.addEventListener('hashchange', () => {
 
 function runTabLoader(tabName) {
   if (tabName === 'analytics') {
-    const now = Date.now();
     const isDirty = Boolean(window.ANALYTICS_STATE && window.ANALYTICS_STATE._dirty);
-    if (typeof window.loadStats === 'function' && (isDirty || now - lastAnalyticsLoad > 60000)) {
-      lastAnalyticsLoad = now;
+    if (typeof window.loadStats === 'function') {
       window.loadStats(isDirty);
+    } else if (typeof window.renderAnalyticsUI === 'function') {
+      window.renderAnalyticsUI();
     }
     return;
   }

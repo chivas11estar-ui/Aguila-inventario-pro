@@ -43,14 +43,14 @@ async function reserveRefillOperation(det, operationId, data) {
         operationId,
         tipo: 'operacion_pendiente',
         estadoOperacion: 'pending',
-        productoNombre: data.productoNombre,
-        productoCodigo: data.productoCodigo,
-        marca: data.marca,
-        piezasPorCaja: data.piezasPorCaja,
-        cajasSolicitadas: data.cajasSolicitadas,
-        piezasSolicitadas: data.piezasSolicitadas,
-        fecha: data.fecha,
-        usuario: data.usuario
+        productoNombre: data.productoNombre || '',
+        productoCodigo: data.productoCodigo || '',
+        marca: data.marca || 'Otra',
+        piezasPorCaja: parseInt(data.piezasPorCaja, 10) || 1,
+        cajasSolicitadas: Number(data.cajasSolicitadas) || 0,
+        piezasSolicitadas: Number(data.piezasSolicitadas) || 0,
+        fecha: data.fecha || firebase.database.ServerValue.TIMESTAMP,
+        usuario: data.usuario || 'sistema'
       };
     }, (error, committed) => {
       if (error) return reject(error);
@@ -63,6 +63,7 @@ async function cancelPendingRefillOperation(det, operationId) {
   await getRefillMovementRef(det, operationId).update({
     tipo: 'cancelado',
     estadoOperacion: 'cancelled',
+    fecha: firebase.database.ServerValue.TIMESTAMP,
     canceladoEn: firebase.database.ServerValue.TIMESTAMP
   });
 }
@@ -82,7 +83,8 @@ async function markRefillReconciliationRequired(det, operationId, error) {
       tipo: 'fallido',
       estadoOperacion: 'stock_confirmado_movimiento_pendiente',
       errorMovimiento: String(error?.message || error || 'unknown'),
-      requiereReconciliacion: true
+      requiereReconciliacion: true,
+      fecha: firebase.database.ServerValue.TIMESTAMP
     });
   } catch (markError) {
     console.error('❌ No se pudo marcar reconciliación para ' + operationId +
@@ -552,8 +554,8 @@ async function executeRefillOperation(operation) {
   const usuario = firebase.auth().currentUser?.email || 'sistema';
   const fecha = firebase.database.ServerValue.TIMESTAMP;
   const reserved = await reserveRefillOperation(det, operationId, {
-    productoNombre: product.nombre,
-    productoCodigo: product.codigoBarras,
+    productoNombre: product.nombre || '',
+    productoCodigo: product.codigoBarras || product.codigo || '',
     marca: product.marca || 'Otra',
     piezasPorCaja: ppc,
     cajasSolicitadas: totalCajas,
@@ -575,6 +577,8 @@ async function executeRefillOperation(operation) {
     let origenStock = 'bodega';
     let stockBodegaDescontado = true;
 
+    const targetCode = product.codigoBarras || product.codigo || product.id || '';
+
     if (mode === 'entry' || mode === 'reception') {
       const RECEPTION = window.INVENTORY_CORE?.RECEPTION_WAREHOUSE || "📥 Recepción";
       const rawWarehouse = mode === 'reception' ? RECEPTION : (warehouse || 'General');
@@ -587,7 +591,7 @@ async function executeRefillOperation(operation) {
 
       const saveFn = window.guardarProducto || (typeof guardarProducto === "function" ? guardarProducto : null);
       const arrival = await saveFn({
-        codigoBarras: product.codigoBarras,
+        codigoBarras: targetCode,
         nombre: prodNombre,
         marca: prodMarca,
         piezasPorCaja: ppc,
@@ -608,13 +612,13 @@ async function executeRefillOperation(operation) {
       stockMutationConfirmed = true;
     } else if (selectedLoteId) {
       const modFn = window.modificarStock || (typeof modificarStock === "function" ? modificarStock : null);
-      await modFn(product.codigoBarras, totalCajas, 'restar', selectedLoteId);
+      await modFn(targetCode, totalCajas, 'restar', selectedLoteId);
       result = { detalle: [{ loteId: selectedLoteId, bodega: warehouse, tomado: totalCajas }] };
       movementType = 'salida';
       stockMutationConfirmed = true;
     } else {
       const multiFn = window.modificarStockMultiLote || (typeof modificarStockMultiLote === "function" ? modificarStockMultiLote : null);
-      result = await multiFn(product.codigoBarras, totalCajas);
+      result = await multiFn(targetCode, totalCajas);
       movementType = 'salida';
       stockMutationConfirmed = true;
     }
@@ -629,8 +633,8 @@ async function executeRefillOperation(operation) {
 
     await confirmRefillOperation(det, operationId, {
       tipo: movementType,
-      productoNombre: product.nombre,
-      productoCodigo: product.codigoBarras,
+      productoNombre: product.nombre || '',
+      productoCodigo: targetCode,
       marca: product.marca || 'Otra',
       piezasPorCaja: ppc,
       cajasMovidas: cajasConfirmadas,
@@ -643,12 +647,46 @@ async function executeRefillOperation(operation) {
     });
 
     try {
-      if (window.ANALYTICS_STATE) {
-        window.ANALYTICS_STATE._dirty = true;
+      const confirmedMov = {
+        tipo: movementType,
+        productoNombre: product.nombre || '',
+        productoCodigo: targetCode,
+        codigoBarra: targetCode,
+        marca: product.marca || 'Otra',
+        piezasPorCaja: ppc,
+        cajasMovidas: cajasConfirmadas,
+        piezasMovidas: Math.round(cajasConfirmadas * ppc),
+        bodegasafectadas: bodegasAfectadas,
+        origenStock,
+        stockBodegaDescontado,
+        fecha: Date.now(),
+        timestamp: Date.now(),
+        usuario,
+        operationId,
+        estadoOperacion: 'confirmed'
+      };
+
+      if (typeof window.registrarMovimientoEnMemoria === 'function') {
+        window.registrarMovimientoEnMemoria(confirmedMov);
+      } else if (window.ANALYTICS_STATE) {
+        if (!Array.isArray(window.ANALYTICS_STATE.movimientos)) {
+          window.ANALYTICS_STATE.movimientos = [];
+        }
+        window.ANALYTICS_STATE.movimientos.push(confirmedMov);
+        window.ANALYTICS_STATE._dirty = false;
+        window.ANALYTICS_STATE._lastLoadedAt = Date.now();
+        if (typeof window.recalcularMetricasLocales === 'function') {
+          window.recalcularMetricasLocales();
+        } else if (typeof window.procesarMetricas === 'function') {
+          const hoyStr = typeof getLocalDateString === 'function' ? getLocalDateString(new Date()) : new Date().toISOString().slice(0, 10);
+          window.procesarMetricas(hoyStr);
+        }
       }
-      if (window.APP_STATE?.activeTab === 'analytics' && typeof window.loadStats === 'function') {
-        await window.loadStats(true);
+
+      if (window.APP_STATE?.activeTab === 'analytics' && typeof window.renderAnalyticsUI === 'function') {
+        window.renderAnalyticsUI();
       }
+
       if (window.INVENTORY_CORE && typeof window.INVENTORY_CORE._unsubscribeInventario === 'function') {
         if (typeof window.applyFiltersAndRender === 'function') window.applyFiltersAndRender();
       } else if (typeof window.loadInventory === 'function') {

@@ -1,4 +1,4 @@
-﻿// ============================================
+// ============================================
 // ARCHIVO: analytics-ui.js (COMPLETO Y CORREGIDO)
 // ============================================
 
@@ -84,10 +84,15 @@ function createTopByBrandSection(refillAverages) {
 
     // Agrupar por marca usando datos de movimientos y cruce con inventario
     const movimientos = window.ANALYTICS_STATE?.movimientos || [];
-    const last30DateKeys = getRecentAnalyticsDateKeys(30);
+    const baseDate = new Date();
+    const hace30Base = new Date(baseDate);
+    hace30Base.setDate(hace30Base.getDate() - 29);
+    const hace30BaseStr = typeof window.getLocalDateString === 'function' ? window.getLocalDateString(hace30Base) : (typeof getLocalDateString === 'function' ? getLocalDateString(hace30Base) : hace30Base.toISOString().slice(0, 10));
+    const last30DateKeys = getRecentAnalyticsDateKeys(30, baseDate);
 
     const movimientos30Dias = movimientos.filter((m) => {
-        return last30DateKeys.has(getAnalyticsMovementDateKey(m));
+        const dKey = getAnalyticsMovementDateKey(m);
+        return last30DateKeys.has(dKey) || (dKey && dKey >= hace30BaseStr);
     });
     const productosPorMarca = {};
 
@@ -95,7 +100,21 @@ function createTopByBrandSection(refillAverages) {
         if (m.tipo !== 'salida' && m.tipo !== 'entrada_directa_anaquel') return;
         
         // Intentar obtener datos mas recientes del inventario cargado (que ya vienen desencriptados)
-        const productInInventory = window.INVENTORY_STATE?.productos?.find(p => p.codigoBarras === m.productoCodigo);
+        const mCode = String(m.productoCodigo || m.codigoBarra || '').trim().toLowerCase();
+        let mName = String(m.productoNombre || '').trim();
+        if (typeof window.decryptData === 'function') {
+            mName = window.decryptData(mName) || mName;
+        }
+        const mNameLower = mName.toLowerCase();
+        const productInInventory = window.INVENTORY_STATE?.productos?.find(p => {
+            const pCode = String(p.codigoBarras || p.codigo || p.id || '').trim().toLowerCase();
+            let pName = String(p.nombre || '').trim();
+            if (typeof window.decryptData === 'function') {
+                pName = window.decryptData(pName) || pName;
+            }
+            const pNameLower = pName.toLowerCase();
+            return (mCode && pCode && pCode === mCode) || (mNameLower && pNameLower && pNameLower === mNameLower);
+        });
         
         // RECUPERAR Y DESENCRIPTAR (Fallback a datos de movimiento si no esta en inventario local)
         let marca = productInInventory ? productInInventory.marca : m.marca || 'SIN MARCA';
@@ -111,14 +130,41 @@ function createTopByBrandSection(refillAverages) {
             productosPorMarca[marca] = {};
         }
         
-        if (!productosPorMarca[marca][producto]) {
-            productosPorMarca[marca][producto] = {
+        const codigo = m.productoCodigo || m.codigoBarra || (productInInventory ? (productInInventory.codigoBarras || productInInventory.codigo || productInInventory.id) : '');
+        const prodKey = String(codigo || producto).trim().toLowerCase();
+
+        if (!productosPorMarca[marca][prodKey]) {
+            productosPorMarca[marca][prodKey] = {
                 nombre: producto,
-                piezas: 0
+                codigo: codigo,
+                piezas: 0,
+                earliestDateKey: null
             };
         }
         
-        productosPorMarca[marca][producto].piezas += parseInt(m.piezasMovidas) || 0;
+        const parsedPieces = parseInt(m.piezasMovidas, 10);
+        const pieces = (!Number.isNaN(parsedPieces) && parsedPieces > 0)
+            ? parsedPieces
+            : Math.round((parseFloat(m.cajasMovidas) || 0) * (parseInt(m.piezasPorCaja, 10) || 1));
+        productosPorMarca[marca][prodKey].piezas += pieces;
+        const movDateKey = getAnalyticsMovementDateKey(m);
+        if (movDateKey) {
+            if (!productosPorMarca[marca][prodKey].earliestDateKey || movDateKey < productosPorMarca[marca][prodKey].earliestDateKey) {
+                productosPorMarca[marca][prodKey].earliestDateKey = movDateKey;
+            }
+        }
+    });
+
+    const analytics = window.ANALYTICS_STATE?.resumen?.analyticsPerProduct || {};
+    const hoyStr = typeof window.getLocalDateString === 'function' ? window.getLocalDateString(new Date()) : new Date().toISOString().slice(0, 10);
+    const calcDaysFn = window.calculateActiveCalendarDays || ((first, today) => {
+        if (!first || !today) return 1;
+        if (first > today) return 1;
+        const parts1 = String(first).split('-').map(Number);
+        const parts2 = String(today).split('-').map(Number);
+        if (parts1.length !== 3 || parts2.length !== 3 || parts1.some(isNaN) || parts2.some(isNaN)) return 1;
+        const diff = Math.round((Date.UTC(parts2[0], parts2[1] - 1, parts2[2]) - Date.UTC(parts1[0], parts1[1] - 1, parts1[2])) / (24 * 60 * 60 * 1000));
+        return Math.min(30, Math.max(1, diff + 1));
     });
 
     // Generar HTML para cada marca
@@ -127,7 +173,20 @@ function createTopByBrandSection(refillAverages) {
 
     for (const brandName in productosPorMarca) {
         const productos = Object.values(productosPorMarca[brandName])
-            .sort((a, b) => b.piezas - a.piezas)
+            .map(p => {
+                const codeKey = String(p.codigo || '').trim().toLowerCase();
+                const nameKey = String(p.nombre || '').trim().toLowerCase();
+                const stats = (codeKey && analytics[codeKey]) || (nameKey && analytics[nameKey]) || (p.nombre && analytics[p.nombre]);
+                let daily;
+                if (stats && (stats.daily !== undefined && stats.daily !== null)) {
+                    daily = Math.round((Number(stats.daily) || 0) * 10) / 10;
+                } else {
+                    const activeDays = calcDaysFn(p.earliestDateKey, hoyStr);
+                    daily = p.piezas > 0 ? Math.round(((p.piezas || 0) / activeDays) * 10) / 10 : 0;
+                }
+                return { ...p, daily };
+            })
+            .sort((a, b) => b.daily - a.daily || b.piezas - a.piezas)
             .slice(0, 3);
 
         if (productos.length > 0) {
@@ -135,10 +194,9 @@ function createTopByBrandSection(refillAverages) {
                 <div class="brand-group">
                     <h3>${window.escapeHtml(brandName)}</h3>
                     ${productos.map((p, index) => {
-                        const pzsPorDia = Math.round((p.piezas || 0) / 30);
                         return `
                             <div>
-                                ${medals[index]} ${window.escapeHtml(p.nombre)} - <strong>${pzsPorDia} pzs/dia</strong>
+                                ${medals[index]} ${window.escapeHtml(p.nombre)} - <strong>${p.daily} pzs/dia</strong>
                             </div>
                         `;
                     }).join('')}
@@ -191,64 +249,7 @@ window.openProductScanner = function() {
     }
 };
 
-/**
- * Busca un producto
- */
-window.searchProduct = function() {
-    const query = document.getElementById('search-input').value.trim().toLowerCase();
-    
-    if (!query) {
-        window.showToast && window.showToast('Escribe algo para buscar', 'warning');
-        return;
-    }
 
-    const movimientos = window.ANALYTICS_STATE?.movimientos || [];
-    
-    if (movimientos.length === 0) {
-        window.showToast && window.showToast('No hay datos disponibles', 'error');
-        renderSearchResult(null);
-        return;
-    }
-
-    // Buscar producto en texto plano
-    const productInfo = movimientos.find(m => {
-        const nombre = (m.productoNombre || "").toLowerCase();
-        const codigo = String(m.productoCodigo || m.codigoBarra || '').toLowerCase();
-        return nombre.includes(query) || codigo.includes(query);
-    });
-
-    if (!productInfo) {
-        renderSearchResult(null);
-        return;
-    }
-
-    const productName = productInfo.productoNombre;
-    const brandName = productInfo.marca;
-
-    // Calcular metricas con ventana movil de 30 dias naturales
-    const last30DateKeys = getRecentAnalyticsDateKeys(30);
-
-    const movimientosProducto = movimientos.filter(m =>
-        (m.productoCodigo || m.codigoBarra) === (productInfo.productoCodigo || productInfo.codigoBarra) &&
-        (m.tipo === 'salida' || m.tipo === 'entrada_directa_anaquel') &&
-        last30DateKeys.has(getAnalyticsMovementDateKey(m))
-    );
-
-    const totalPiezas = movimientosProducto.reduce((sum, m) => 
-        sum + (parseInt(m.piezasMovidas) || 0), 0
-    );
-
-    const piezasPorDia = Math.round(totalPiezas / 30);
-    const promedioMensual = totalPiezas;
-
-    renderSearchResult({
-        nombre: productName,
-        marca: brandName || 'N/A',
-        codigo: productInfo.productoCodigo || productInfo.codigoBarra,
-        piezasPorDia: piezasPorDia,
-        promedioMensual: promedioMensual
-    });
-};
 
 /**
  * Renderiza resultado de busqueda
@@ -303,19 +304,23 @@ window.searchProduct = function() {
 
     const productFromInventory = inventario.find(p => {
         const nombre = String(p.nombre || '').toLowerCase();
-        const codigo = String(p.codigoBarras || '').toLowerCase();
-        return nombre.includes(query) || codigo.includes(query);
+        const codigo = String(p.codigoBarras || p.codigo || p.id || '').toLowerCase();
+        return (nombre && nombre.includes(query)) || (codigo && codigo.includes(query));
     });
 
     const productFromMovement = movimientos.find(m => {
-        const nombre = String(m.productoNombre || '').toLowerCase();
-        const codigo = String(m.productoCodigo || m.codigoBarra || '').toLowerCase();
-        return nombre.includes(query) || codigo.includes(query);
+        let nombre = String(m.productoNombre || '').trim();
+        let codigo = String(m.productoCodigo || m.codigoBarra || '').trim().toLowerCase();
+        if (typeof window.decryptData === 'function') {
+            nombre = window.decryptData(nombre) || nombre;
+        }
+        const nombreLower = nombre.toLowerCase();
+        return (nombreLower && nombreLower.includes(query)) || (codigo && codigo.includes(query));
     });
 
     const productInfo = productFromInventory || (productFromMovement ? {
-        nombre: productFromMovement.productoNombre,
-        marca: productFromMovement.marca,
+        nombre: (typeof window.decryptData === 'function' ? window.decryptData(productFromMovement.productoNombre) : productFromMovement.productoNombre) || productFromMovement.productoNombre,
+        marca: (typeof window.decryptData === 'function' ? window.decryptData(productFromMovement.marca) : productFromMovement.marca) || productFromMovement.marca,
         codigoBarras: productFromMovement.productoCodigo || productFromMovement.codigoBarra
     } : null);
 
@@ -329,7 +334,7 @@ window.searchProduct = function() {
     const analytics = window.ANALYTICS_STATE?.resumen?.analyticsPerProduct || {};
     const codeKey = String(productCode).trim().toLowerCase();
     const nameKey = String(productName).trim().toLowerCase();
-    const stats = analytics[codeKey] || analytics[nameKey] || calculateProductStatsFromMovements(productCode, productName, movimientos);
+    const stats = (codeKey && analytics[codeKey]) || (nameKey && analytics[nameKey]) || calculateProductStatsFromMovements(productCode, productName, movimientos);
 
     renderSearchResult({
         nombre: productName,
@@ -347,7 +352,7 @@ function getAnalyticsLocalDateKey(fecha) {
     if (typeof window.isoToLocalDate === 'function') return window.isoToLocalDate(fecha);
     const d = new Date(fecha);
     if (Number.isNaN(d.getTime())) return '';
-    return d.toISOString().slice(0, 10);
+    return typeof window.getLocalDateString === 'function' ? window.getLocalDateString(d) : (typeof getLocalDateString === 'function' ? getLocalDateString(d) : d.toISOString().slice(0, 10));
 }
 
 function getAnalyticsMovementDateValue(m) {
@@ -373,22 +378,67 @@ function getRecentAnalyticsDateKeys(days, baseDate = new Date()) {
 }
 
 function calculateProductStatsFromMovements(productCode, productName, movimientos) {
-    const last30DateKeys = getRecentAnalyticsDateKeys(30);
+    const baseDate = new Date();
+    const hace30Base = new Date(baseDate);
+    hace30Base.setDate(hace30Base.getDate() - 29);
+    const hace30BaseStr = typeof window.getLocalDateString === 'function' ? window.getLocalDateString(hace30Base) : (typeof getLocalDateString === 'function' ? getLocalDateString(hace30Base) : hace30Base.toISOString().slice(0, 10));
+    const last30DateKeys = getRecentAnalyticsDateKeys(30, baseDate);
     const code = String(productCode || '').trim().toLowerCase();
     const name = String(productName || '').trim().toLowerCase();
 
-    const productMovs = movimientos.filter(m => {
+    const productMovs = (movimientos || []).filter(m => {
         const movCode = String(m.productoCodigo || m.codigoBarra || '').trim().toLowerCase();
-        const movName = String(m.productoNombre || '').trim().toLowerCase();
+        let movName = String(m.productoNombre || '').trim();
+        if (typeof window.decryptData === 'function') {
+            movName = window.decryptData(movName) || movName;
+        }
+        const movNameLower = movName.toLowerCase();
         const isRefill = m.tipo === 'salida' || m.tipo === 'entrada_directa_anaquel';
-        return isRefill && (movCode === code || movName === name);
+        if (!isRefill) return false;
+        const matchCode = Boolean(code && movCode === code);
+        const matchName = Boolean(name && movNameLower === name);
+        return matchCode || matchName;
     });
 
-    const monthly = productMovs
-        .filter(m => last30DateKeys.has(getAnalyticsMovementDateKey(m)))
-        .reduce((sum, m) => sum + (parseInt(m.piezasMovidas) || 0), 0);
-    const daily = Math.round(monthly / 30);
-    const weekly = Math.round((monthly / 30) * 7);
+    const windowMovs = productMovs.filter(m => {
+        const dKey = getAnalyticsMovementDateKey(m);
+        return last30DateKeys.has(dKey) || (dKey && dKey >= hace30BaseStr);
+    });
+    const monthly = windowMovs.reduce((sum, m) => {
+        const parsedPieces = parseInt(m.piezasMovidas, 10);
+        const pieces = (!Number.isNaN(parsedPieces) && parsedPieces > 0)
+            ? parsedPieces
+            : Math.round((parseFloat(m.cajasMovidas) || 0) * (parseInt(m.piezasPorCaja, 10) || 1));
+        return sum + pieces;
+    }, 0);
 
-    return { daily, weekly, monthly };
+    let earliestDateKey = null;
+    windowMovs.forEach(m => {
+        const dKey = getAnalyticsMovementDateKey(m);
+        if (dKey && (!earliestDateKey || dKey < earliestDateKey)) {
+            earliestDateKey = dKey;
+        }
+    });
+
+    const hoyStr = typeof window.getLocalDateString === 'function' ? window.getLocalDateString(new Date()) : new Date().toISOString().slice(0, 10);
+    const calcDaysFn = window.calculateActiveCalendarDays || ((first, today) => {
+        if (!first || !today) return 1;
+        if (first > today) return 1;
+        const parts1 = String(first).split('-').map(Number);
+        const parts2 = String(today).split('-').map(Number);
+        if (parts1.length !== 3 || parts2.length !== 3 || parts1.some(isNaN) || parts2.some(isNaN)) return 1;
+        const diff = Math.round((Date.UTC(parts2[0], parts2[1] - 1, parts2[2]) - Date.UTC(parts1[0], parts1[1] - 1, parts1[2])) / (24 * 60 * 60 * 1000));
+        if (Number.isNaN(diff)) return 1;
+        return Math.min(30, Math.max(1, diff + 1));
+    });
+
+    const activeDays = calcDaysFn(earliestDateKey, hoyStr);
+    const daily = monthly > 0 ? Math.round((monthly / activeDays) * 10) / 10 : 0;
+    const weekly = Math.round(daily * 7);
+
+    return { daily, weekly, monthly, activeDays };
 }
+
+window.calculateProductStatsFromMovements = calculateProductStatsFromMovements;
+window.createTopByBrandSection = createTopByBrandSection;
+window.renderSearchResult = renderSearchResult;

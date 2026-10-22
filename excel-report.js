@@ -228,7 +228,7 @@
           alignment: { horizontal: c.al, vertical: 'middle', indent: c.al === 'left' ? 1 : 0, wrapText: false },
           border: { bottom: side(C.line) }
         };
-        if (c.num) base.numFmt = '#,##0';
+        if (c.num) base.numFmt = c.k === 'ventaDiaria' ? '#,##0.0' : '#,##0';
         if (c.k === 'producto') base.font = font({ bold: true });
         if (c.k === 'observaciones') base.fill = fill(C.note);
         if (['fecha', 'determinante', 'promotor', 'ubicaciones'].includes(c.k)) base.font = font({ color: { argb: C.gray } });
@@ -275,7 +275,7 @@
       if (i === 0) v = 'TOTAL (según filtros activos)';
       if (['stockCajas', 'stockPiezas', 'ventaDiaria', 'ventaSemanal', 'ventaMensual', 'rellenoHoyCajas', 'rellenoHoyPiezas'].includes(c.k)) {
         v = { formula: `SUBTOTAL(109,${rango(c.k)})`, result: sum(c.k) };
-        e.numFmt = '#,##0';
+        e.numFmt = c.k === 'ventaDiaria' ? '#,##0.0' : '#,##0';
       }
       celda(wsInv, tot, i + 1, v, e);
     });
@@ -568,7 +568,7 @@
         celda(wsPri, rn, 4, r.estadoN, { font: font({ bold: true, color: { argb: e.fg } }), fill: fill(e.bg), alignment: { horizontal: 'center', vertical: 'middle' }, border: bb });
         celda(wsPri, rn, 5, r.diasInventario, { font: font({ bold: true, color: { argb: e.fg } }), fill: fill(z), alignment: { horizontal: 'center', vertical: 'middle' }, border: bb, numFmt: '0' });
         celda(wsPri, rn, 6, Number(r.stockPiezas) || 0, { font: font({}), fill: fill(z), alignment: { horizontal: 'center', vertical: 'middle' }, border: bb, numFmt: '#,##0' });
-        celda(wsPri, rn, 7, Number(r.ventaDiaria) || 0, { font: font({}), fill: fill(z), alignment: { horizontal: 'center', vertical: 'middle' }, border: bb, numFmt: '#,##0' });
+        celda(wsPri, rn, 7, Number(r.ventaDiaria) || 0, { font: font({}), fill: fill(z), alignment: { horizontal: 'center', vertical: 'middle' }, border: bb, numFmt: '#,##0.0' });
         celda(wsPri, rn, 8, r.accion, { font: font({ bold: true }), fill: fill(z), alignment: { horizontal: 'left', vertical: 'middle', indent: 1 }, border: bb });
         const seg = celda(wsPri, rn, 9, 'Pendiente', { font: font({ color: { argb: C.gray } }), fill: fill(z), alignment: { horizontal: 'center', vertical: 'middle' }, border: bb });
         seg.dataValidation = { type: 'list', allowBlank: true, formulae: ['"Pendiente,Hecho"'] };

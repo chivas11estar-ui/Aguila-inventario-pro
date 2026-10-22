@@ -184,7 +184,7 @@
     const det = await getDeterminante();
     if (!det) throw new Error('Sin determinante');
 
-    const safeCode = safeBarcode(producto?.codigoBarras);
+    const safeCode = safeBarcode(producto?.codigoBarras || producto?.codigo || producto?.id);
     if (!safeCode) throw new Error('Código de barras inválido');
 
     if (!loteOrigen || typeof loteOrigen !== 'object') {
@@ -325,6 +325,7 @@
           // Registrar en historial (fuera de la transacción pero esperado)
           try {
             await firebase.database().ref('movimientos/' + det).push({
+              fecha: firebase.database.ServerValue.TIMESTAMP,
               timestamp: firebase.database.ServerValue.TIMESTAMP,
               tipo: 'movimiento_bodega',
               codigoBarras: safeCode,
@@ -341,8 +342,29 @@
 
           showMsg(`✅ Movido ${cant} caja(s) a ${bodegaDestino}`, 'success');
 
-          if (window.ANALYTICS_STATE) {
-            window.ANALYTICS_STATE._dirty = true;
+          const transferMov = {
+            fecha: Date.now(),
+            timestamp: Date.now(),
+            tipo: 'movimiento_bodega',
+            codigoBarras: safeCode,
+            productoCodigo: safeCode,
+            nombre: producto.nombre || '',
+            bodegaOrigen: orgBodega,
+            bodegaDestino: bodegaDestino,
+            cajasMovidas: cant,
+            usuario: (firebase.auth().currentUser && firebase.auth().currentUser.email) || 'sistema'
+          };
+          if (typeof window.registrarMovimientoEnMemoria === 'function') {
+            window.registrarMovimientoEnMemoria(transferMov);
+          } else if (window.ANALYTICS_STATE) {
+            window.ANALYTICS_STATE._dirty = false;
+            window.ANALYTICS_STATE._lastLoadedAt = Date.now();
+            if (Array.isArray(window.ANALYTICS_STATE.movimientos)) {
+              window.ANALYTICS_STATE.movimientos.push(transferMov);
+              if (window.ANALYTICS_STATE.movimientos.length > 300) {
+                window.ANALYTICS_STATE.movimientos = window.ANALYTICS_STATE.movimientos.slice(-300);
+              }
+            }
           }
           if (window.INVENTORY_CORE && typeof window.INVENTORY_CORE._unsubscribeInventario === 'function') {
             if (typeof window.applyFiltersAndRender === 'function') {
@@ -410,13 +432,13 @@
       const productos = (window.INVENTORY_STATE && window.INVENTORY_STATE.productos) || [];
       const safeCode = String(codigoBarras || '').trim();
       const item = safeCode
-        ? productos.find(p => String(p.codigoBarras || '').trim() === safeCode && (p.id === productId || p.loteId === productId))
+        ? productos.find(p => String(p.codigoBarras || p.codigo || p.id || '').trim() === safeCode && (p.id === productId || p.loteId === productId))
         : productos.find(p => p.id === productId || p.loteId === productId);
       if (!item) {
         showMsg('❌ Lote no encontrado en estado local', 'error');
         return;
       }
-      return window.moverLote(item.codigoBarras, item.loteId || item.id);
+      return window.moverLote(item.codigoBarras || item.codigo || item.id, item.loteId || item.id);
     } catch (e) {
       console.error('[lote-mover] moverProducto error:', e);
       showMsg('❌ ' + e.message, 'error');
