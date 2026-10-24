@@ -1,6 +1,5 @@
 // ============================================================
 // Águila Inventario Pro - Módulo: inventory.js
-// Fase 2 - INICIALIZACIÓN CORREGIDA Y OPTIMIZADA (A4)
 // Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
@@ -185,11 +184,13 @@ function groupProductsByBarcode(productos) {
     const prodEntry = agrupados[codigo];
     const bKey = ubicacionNormalizada.toLowerCase();
 
+    const hasValidCad = prod.fechaCaducidad && prod.fechaCaducidad !== 'sin-fecha';
+
     if (!prodEntry._bodegasMap[bKey]) {
       const nuevaBodega = {
         ubicacion: ubicacionNormalizada,
         cajas: 0,
-        fechaCaducidad: prod.fechaCaducidad || '',
+        fechaCaducidad: (cajasProducto > 0 && hasValidCad) ? prod.fechaCaducidad : '',
         id: prod.id,
         loteId: prod.loteId || prod.id,
         lotes: []
@@ -207,9 +208,13 @@ function groupProductsByBarcode(productos) {
       fechaCaducidad: prod.fechaCaducidad || ''
     });
 
-    if (prod.fechaCaducidad) {
-      if (!bodegaTarget.fechaCaducidad || new Date(prod.fechaCaducidad) < new Date(bodegaTarget.fechaCaducidad)) {
-        bodegaTarget.fechaCaducidad = prod.fechaCaducidad;
+    if (cajasProducto > 0) {
+      bodegaTarget.id = prod.id;
+      bodegaTarget.loteId = prod.loteId || prod.id;
+      if (hasValidCad) {
+        if (!bodegaTarget.fechaCaducidad || bodegaTarget.fechaCaducidad === 'sin-fecha' || new Date(prod.fechaCaducidad) < new Date(bodegaTarget.fechaCaducidad)) {
+          bodegaTarget.fechaCaducidad = prod.fechaCaducidad;
+        }
       }
     }
 
@@ -283,44 +288,72 @@ function buildStockTotalsByProduct(productos) {
 // CALCULAR DÍAS HASTA CADUCIDAD
 // ============================================================
 function calculateExpiryInfo(product, brandConfig) {
+  if (!product) return { text: '', color: '', days: Infinity };
+
+  const totalCajas = parseFloat(product.totalCajas !== undefined ? product.totalCajas : (product.stockTotal !== undefined ? product.stockTotal : product.cajas)) || 0;
+  if (totalCajas <= 0) {
+    return { text: '', color: '', days: Infinity };
+  }
+
+  const cfg = brandConfig || (typeof BRAND_EXPIRY_CONFIG !== 'undefined' ? BRAND_EXPIRY_CONFIG : (window.BRAND_EXPIRY_CONFIG || {}));
+  const alertThreshold = (cfg && (cfg[product.marca] || cfg['default'])) || 60;
   let minDaysToExpiry = Infinity;
-  let expiryTag = '';
+  const now = Date.now();
+  const ONE_DAY_MS = 1000 * 60 * 60 * 24;
 
-  product.bodegas.forEach(bodega => {
-    if (bodega.fechaCaducidad) {
-      const expiryDate = new Date(bodega.fechaCaducidad);
-      const timeToExpiry = expiryDate.getTime() - new Date().getTime();
-      const daysToExpiry = Math.ceil(timeToExpiry / (1000 * 60 * 60 * 24));
+  const bodegas = Array.isArray(product.bodegas) ? product.bodegas : [];
+  bodegas.forEach(bodega => {
+    const bCajas = parseFloat(bodega.cajas !== undefined ? bodega.cajas : bodega.stock) || 0;
+    if (bCajas <= 0) return;
 
-      if (daysToExpiry < minDaysToExpiry) {
-        minDaysToExpiry = daysToExpiry;
+    const lotesList = Array.isArray(bodega.lotes) && bodega.lotes.length > 0
+      ? bodega.lotes
+      : [{ fechaCaducidad: bodega.fechaCaducidad, cajas: bCajas }];
+
+    lotesList.forEach(lote => {
+      const lCajas = parseFloat(lote.cajas !== undefined ? lote.cajas : (lote.stock !== undefined ? lote.stock : bCajas)) || 0;
+      if (lCajas <= 0 || !lote.fechaCaducidad || lote.fechaCaducidad === 'sin-fecha') return;
+
+      const expiryDate = new Date(lote.fechaCaducidad);
+      if (!isNaN(expiryDate.getTime())) {
+        const daysToExpiry = Math.ceil((expiryDate.getTime() - now) / ONE_DAY_MS);
+        if (daysToExpiry < minDaysToExpiry) {
+          minDaysToExpiry = daysToExpiry;
+        }
       }
-    }
+    });
   });
 
-  const alertThreshold = brandConfig[product.marca] || brandConfig['default'];
+  if (bodegas.length === 0 && product.fechaCaducidad && product.fechaCaducidad !== 'sin-fecha') {
+    const expiryDate = new Date(product.fechaCaducidad);
+    if (!isNaN(expiryDate.getTime())) {
+      minDaysToExpiry = Math.ceil((expiryDate.getTime() - now) / ONE_DAY_MS);
+    }
+  }
+
+  if (minDaysToExpiry === Infinity) {
+    return { text: '', color: '', days: Infinity };
+  }
 
   if (minDaysToExpiry <= 0) {
-    expiryTag = {
+    return {
       text: '🔴 VENCIDO',
       color: '#ef4444',
       days: minDaysToExpiry
     };
   } else if (minDaysToExpiry <= alertThreshold) {
-    expiryTag = {
+    return {
       text: `🟡 VENCE EN ${minDaysToExpiry} DÍAS`,
       color: '#f59e0b',
       days: minDaysToExpiry
     };
-  } else if (minDaysToExpiry !== Infinity) {
-    expiryTag = {
+  } else {
+    return {
       text: `✅ ${minDaysToExpiry} días`,
       color: '#10b981',
       days: minDaysToExpiry
     };
   }
-
-  return expiryTag;
 }
 
 // ============================================================
@@ -349,16 +382,43 @@ function calculateInventorySummary(groupedProducts, brandConfig) {
       agotados++;
     }
 
-    const alertThreshold = cfg[prod.marca] || cfg['default'] || 60;
+    const alertThreshold = (cfg && (cfg[prod.marca] || cfg['default'])) || 60;
     let minDays = Infinity;
     let hasNearExpiry = false;
     let hasExpired = false;
 
-    const bodegasList = Array.isArray(prod.bodegas) && prod.bodegas.length > 0
+    if (stock > 0) {
+      const bodegasList = Array.isArray(prod.bodegas) && prod.bodegas.length > 0
+        ? prod.bodegas
+        : (prod.ubicacion || prod.bodega ? [{ ubicacion: prod.ubicacion || prod.bodega, cajas: stock, fechaCaducidad: prod.fechaCaducidad }] : []);
+
+      bodegasList.forEach(b => {
+        const bCajas = parseFloat(b.cajas !== undefined ? b.cajas : b.stock) || 0;
+        if (bCajas <= 0) return;
+
+        const lotesList = Array.isArray(b.lotes) && b.lotes.length > 0
+          ? b.lotes
+          : [{ fechaCaducidad: b.fechaCaducidad || prod.fechaCaducidad, cajas: bCajas }];
+
+        lotesList.forEach(l => {
+          const lCajas = parseFloat(l.cajas !== undefined ? l.cajas : (l.stock !== undefined ? l.stock : bCajas)) || 0;
+          if (bCajas > 0 && lCajas > 0 && l.fechaCaducidad && l.fechaCaducidad !== 'sin-fecha') {
+            const d = new Date(l.fechaCaducidad);
+            if (!isNaN(d.getTime())) {
+              const days = Math.ceil((d.getTime() - now) / ONE_DAY_MS);
+              if (days < minDays) minDays = days;
+              if (days <= 0) hasExpired = true;
+              else if (days <= alertThreshold) hasNearExpiry = true;
+            }
+          }
+        });
+      });
+    }
+
+    const bodegasListMap = Array.isArray(prod.bodegas) && prod.bodegas.length > 0
       ? prod.bodegas
       : (prod.ubicacion || prod.bodega ? [{ ubicacion: prod.ubicacion || prod.bodega, cajas: stock, fechaCaducidad: prod.fechaCaducidad }] : []);
-
-    bodegasList.forEach(b => {
+    bodegasListMap.forEach(b => {
       const rawUbi = b.ubicacion || b.bodega || 'General';
       const bName = (typeof window.normalizarNombreBodega === 'function')
         ? window.normalizarNombreBodega(rawUbi)
@@ -372,31 +432,16 @@ function calculateInventorySummary(groupedProducts, brandConfig) {
         bodegasMap[bName].cajas = parseFloat((bodegasMap[bName].cajas + bCajas).toFixed(2));
         bodegasMap[bName].productosCount++;
       }
-
-      const lotesList = Array.isArray(b.lotes) && b.lotes.length > 0
-        ? b.lotes
-        : [{ fechaCaducidad: b.fechaCaducidad || prod.fechaCaducidad, cajas: bCajas }];
-
-      lotesList.forEach(l => {
-        const lCajas = parseFloat(l.cajas !== undefined ? l.cajas : (l.stock !== undefined ? l.stock : stock)) || 0;
-        if (l.fechaCaducidad && (stock > 0 || lCajas > 0)) {
-          const d = new Date(l.fechaCaducidad);
-          if (!isNaN(d.getTime())) {
-            const days = Math.ceil((d.getTime() - now) / ONE_DAY_MS);
-            if (days < minDays) minDays = days;
-            if (days <= 0) hasExpired = true;
-            else if (days <= alertThreshold) hasNearExpiry = true;
-          }
-        }
-      });
     });
 
     prod._minDaysToExpiry = minDays;
     prod._hasExpired = hasExpired;
     prod._hasNearExpiry = hasNearExpiry;
 
-    if (hasExpired) caducados++;
-    if (hasNearExpiry && !hasExpired) proximosCaducar++;
+    if (stock > 0) {
+      if (hasExpired) caducados++;
+      else if (hasNearExpiry && !hasExpired) proximosCaducar++;
+    }
   });
 
   return {

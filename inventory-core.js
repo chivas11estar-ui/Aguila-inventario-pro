@@ -1,7 +1,5 @@
 // ============================================================
-// Águila Inventario Pro - inventory-core.js (V3 - Multi-Lote)
-// Soporta el mismo producto en múltiples bodegas y fechas
-// OPTIMIZADO: Lecturas bajo demanda y Búsqueda Offline
+// Águila Inventario Pro - Módulo: inventory-core.js
 // Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
@@ -531,18 +529,40 @@ async function guardarProducto(formData) {
       const syncedLotes = {};
       Object.entries(currentLotes).forEach(([k, v]) => {
         if (v && typeof v === 'object' && k !== targetLoteKey) {
+          const s = parseFloat(v.stock) || 0;
+          if (s > 0) {
             syncedLotes[k] = { ...v };
+          }
         }
       });
-      syncedLotes[targetLoteKey] = {
-        ...currentLote,
-        bodega,
-        fechaCaducidad,
-        stock: stockFinal,
-        actualizado: ahora
-      };
+      if (stockFinal > 0) {
+        syncedLotes[targetLoteKey] = {
+          ...currentLote,
+          bodega,
+          fechaCaducidad,
+          stock: stockFinal,
+          actualizado: ahora
+        };
+      }
 
       const totals = computeProductTotals(syncedLotes, piezasPorCaja);
+
+      let activeCaducidad = '';
+      Object.values(syncedLotes).forEach(lot => {
+        if (lot && (parseFloat(lot.stock) || 0) > 0 && lot.fechaCaducidad && lot.fechaCaducidad !== 'sin-fecha') {
+          const d = new Date(lot.fechaCaducidad);
+          if (!isNaN(d.getTime())) {
+            if (!activeCaducidad) {
+              activeCaducidad = lot.fechaCaducidad;
+            } else {
+              const prevD = new Date(activeCaducidad);
+              if (d < prevD) {
+                activeCaducidad = lot.fechaCaducidad;
+              }
+            }
+          }
+        }
+      });
 
       return {
         ...current,
@@ -552,6 +572,7 @@ async function guardarProducto(formData) {
         piezasPorCaja,
         actualizadoPor: usuario,
         fechaActualizacion: ahora,
+        fechaCaducidad: activeCaducidad,
         stockTotal: totals.stockTotal,
         totalCajas: totals.totalCajas,
         totalPiezas: totals.totalPiezas,
@@ -1102,7 +1123,10 @@ async function handleAddProductV2(event) {
 
     Object.assign(formData, validateProductInput(formData));
 
-    const editingLoteId = window.EDITING_PRODUCT_ID || null;
+    const editingLoteId = (window.EDITING_LOTE_ID && String(window.EDITING_LOTE_ID).trim()) ||
+      (document.getElementById('add-lote-id')?.value && String(document.getElementById('add-lote-id').value).trim()) ||
+      (window.EDITING_PRODUCT_ID && String(window.EDITING_PRODUCT_ID).trim()) ||
+      null;
     let isEditApplied = false;
 
     if (editingLoteId) {
@@ -1119,24 +1143,111 @@ async function handleAddProductV2(event) {
       let loteFound = false;
       await new Promise((resolve, reject) => {
         productRef.transaction((currentProduct) => {
-          const current = currentProduct;
-          const currentLotes = current && current.lotes ? JSON.parse(JSON.stringify(current.lotes)) : {};
-
-          if (!currentLotes[editingLoteId]) {
+          const current = currentProduct && typeof currentProduct === 'object' ? currentProduct : null;
+          if (!current) {
             loteFound = false;
             return undefined;
           }
-          loteFound = true;
 
-          currentLotes[editingLoteId] = {
-            ...currentLotes[editingLoteId],
-            bodega: (formData.ubicacion || formData.bodega || '').trim() || 'General',
-            fechaCaducidad: formData.fechaCaducidad,
-            stock: formData.cajas,
-            actualizado: ahora
-          };
+          let currentLotes = current.lotes && typeof current.lotes === 'object'
+            ? JSON.parse(JSON.stringify(current.lotes))
+            : {};
+          const isLegacy = !current.lotes || Object.keys(currentLotes).length === 0;
 
-          const totals = computeProductTotals(currentLotes, formData.piezasPorCaja);
+          const newBodega = normalizarNombreBodega(formData.ubicacion || formData.bodega || 'General');
+          const newCad = (formData.fechaCaducidad && formData.fechaCaducidad !== 'sin-fecha')
+            ? String(formData.fechaCaducidad).trim()
+            : 'sin-fecha';
+          const targetKey = generarLoteId(newBodega, newCad);
+
+          if (isLegacy) {
+            loteFound = true;
+            currentLotes = {};
+            if (formData.cajas > 0) {
+              currentLotes[targetKey] = {
+                bodega: newBodega,
+                fechaCaducidad: newCad,
+                stock: formData.cajas,
+                actualizado: ahora,
+                creadoEn: current.creadoEn || ahora
+              };
+            }
+          } else {
+            let sourceLoteKey = editingLoteId;
+            if (!currentLotes[sourceLoteKey]) {
+              const matchedKey = Object.keys(currentLotes).find(k =>
+                k === editingLoteId ||
+                k.toLowerCase() === editingLoteId.toLowerCase()
+              );
+              if (matchedKey) {
+                sourceLoteKey = matchedKey;
+              } else if (Object.keys(currentLotes).length === 1) {
+                sourceLoteKey = Object.keys(currentLotes)[0];
+              }
+            }
+
+            if (!currentLotes[sourceLoteKey]) {
+              loteFound = false;
+              return undefined;
+            }
+            loteFound = true;
+
+            const baseLote = currentLotes[sourceLoteKey] || {};
+            const updatedLote = {
+              ...baseLote,
+              bodega: newBodega,
+              fechaCaducidad: newCad,
+              stock: formData.cajas,
+              actualizado: ahora
+            };
+
+            if (targetKey !== sourceLoteKey) {
+              delete currentLotes[sourceLoteKey];
+              if (currentLotes[targetKey]) {
+                const existingStock = parseFloat(currentLotes[targetKey].stock) || 0;
+                currentLotes[targetKey] = {
+                  ...currentLotes[targetKey],
+                  stock: parseFloat((existingStock + formData.cajas).toFixed(2)),
+                  actualizado: ahora
+                };
+              } else {
+                currentLotes[targetKey] = updatedLote;
+              }
+            } else {
+              currentLotes[targetKey] = updatedLote;
+            }
+          }
+
+          // Prune dead zombie lots where stock <= 0
+          const cleanedLotes = {};
+          Object.entries(currentLotes).forEach(([k, v]) => {
+            if (v && typeof v === 'object') {
+              const s = parseFloat(v.stock) || 0;
+              if (s > 0) {
+                cleanedLotes[k] = v;
+              }
+            }
+          });
+
+          const totals = computeProductTotals(cleanedLotes, formData.piezasPorCaja);
+
+          // Update product-level fechaCaducidad from active lots
+          let activeCaducidad = '';
+          Object.values(cleanedLotes).forEach(lot => {
+            if (lot && (parseFloat(lot.stock) || 0) > 0 && lot.fechaCaducidad && lot.fechaCaducidad !== 'sin-fecha') {
+              const d = new Date(lot.fechaCaducidad);
+              if (!isNaN(d.getTime())) {
+                if (!activeCaducidad) {
+                  activeCaducidad = lot.fechaCaducidad;
+                } else {
+                  const prevD = new Date(activeCaducidad);
+                  if (d < prevD) {
+                    activeCaducidad = lot.fechaCaducidad;
+                  }
+                }
+              }
+            }
+          });
 
           return {
             ...current,
@@ -1146,11 +1257,12 @@ async function handleAddProductV2(event) {
             piezasPorCaja: formData.piezasPorCaja,
             actualizadoPor: usuario,
             fechaActualizacion: ahora,
+            fechaCaducidad: activeCaducidad,
             stockTotal: totals.stockTotal,
             totalCajas: totals.totalCajas,
             totalPiezas: totals.totalPiezas,
             stock: totals.stock,
-            lotes: currentLotes
+            lotes: cleanedLotes
           };
         }, (error, committed) => {
           if (error) return reject(error);
@@ -1176,7 +1288,10 @@ async function handleAddProductV2(event) {
       showToast(`✅ ${formData.nombre} guardado en ${rawUbicacion}`, 'success');
     }
 
+    window.EDITING_LOTE_ID = null;
     window.EDITING_PRODUCT_ID = null;
+    const hiddenLoteInput = document.getElementById('add-lote-id');
+    if (hiddenLoteInput) hiddenLoteInput.value = '';
     document.getElementById('add-product-form')?.reset();
     const submitBtn = document.querySelector('#add-product-form button[type="submit"]');
     if (submitBtn) {
@@ -1189,7 +1304,10 @@ async function handleAddProductV2(event) {
     }
     if (typeof window.switchTab === 'function') window.switchTab('inventory');
   } catch (error) {
+    window.EDITING_LOTE_ID = null;
     window.EDITING_PRODUCT_ID = null;
+    const hiddenLoteInput = document.getElementById('add-lote-id');
+    if (hiddenLoteInput) hiddenLoteInput.value = '';
     showToast('❌ ' + error.message, 'error');
   }
 }

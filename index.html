@@ -355,6 +355,27 @@
     </div>
   </div>
 
+  <!-- ============================================================
+       MODAL SELECTOR DE LOTE A EDITAR (R2)
+       ============================================================ -->
+  <div id="modal-select-lote" class="modal-overlay hidden"
+    style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 2000; align-items: center; justify-content: center;">
+    <div class="modal-content card" style="max-width: 480px; width: 90%; max-height: 85vh; overflow-y: auto; padding: 22px; position: relative; border-radius: 14px; box-shadow: 0 10px 25px rgba(0,0,0,0.25);">
+      <button
+        type="button"
+        style="position: absolute; top: 12px; right: 12px; background: none; border: none; font-size: 22px; cursor: pointer; color: var(--muted);"
+        onclick="if(window.cerrarSelectorLoteEdicion) window.cerrarSelectorLoteEdicion(); else document.getElementById('modal-select-lote').style.display='none';">✕</button>
+
+      <h3 id="modal-select-lote-title" style="color: var(--primary); margin: 0 0 6px 0; font-size: 1.15em; font-weight: 800;">✏️ Seleccionar Lote a Editar</h3>
+      <p id="modal-select-lote-subtitle" style="margin: 0 0 16px 0; color: var(--muted); font-size: 13px; font-weight: 600;"></p>
+
+      <div id="modal-select-lote-items" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px;"></div>
+
+      <button type="button" class="secondary" style="width: 100%; padding: 10px; font-weight: 700;"
+        onclick="if(window.cerrarSelectorLoteEdicion) window.cerrarSelectorLoteEdicion(); else document.getElementById('modal-select-lote').style.display='none';">✕ Cancelar</button>
+    </div>
+  </div>
+
   <main id="main-app">
 
     <!-- ============================================================
@@ -497,19 +518,16 @@
             <!-- R2 (a): KPIs / Contadores Rápidos -->
             <div id="inventory-kpi-container" class="inventory-kpi-grid" aria-label="Resumen de inventario"></div>
 
-            <!-- R2 (b): Selector / Desglose por Bodega -->
+            <!-- R3: Selector Desplegable de Bodega -->
             <div class="inventory-section-header">
               <span class="material-icons-round" style="font-size:16px; color:var(--primary);">warehouse</span>
               <span style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.04em; color:var(--muted);">Bodegas / Ubicaciones</span>
             </div>
-            <div id="inventory-warehouse-pills" class="inventory-pills-scroll" role="tablist" aria-label="Filtrar por bodega"></div>
+            <select id="inventory-warehouse-select" class="form-control" style="font-weight:700; border-radius:10px; padding:10px 14px; background:var(--surface); border:1px solid var(--border); width:100%; font-size:14px; margin-top:6px;" aria-label="Filtrar por bodega"></select>
+            <div id="inventory-warehouse-pills" style="display:none;" aria-hidden="true"></div>
 
-            <!-- R2 (c): Filtros Rápidos por Estado -->
-            <div class="inventory-section-header" style="margin-top:10px;">
-              <span class="material-icons-round" style="font-size:16px; color:var(--primary);">filter_alt</span>
-              <span style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.04em; color:var(--muted);">Estado de Mercancía</span>
-            </div>
-            <div id="inventory-status-pills" class="inventory-pills-scroll" role="tablist" aria-label="Filtrar por estado"></div>
+            <!-- R4: Barra duplicada de estado oculta para compatibilidad manteniendo 4 KPIs activos -->
+            <div id="inventory-status-pills" style="display:none;" aria-hidden="true"></div>
 
             <div id="inventory-list" style="margin-top:20px;">
               <p style="color:var(--muted);">Cargando inventario...</p>
@@ -532,6 +550,7 @@
           <div class="card" style="border-top: 4px solid var(--success);">
             <h2 style="color: var(--primary); font-weight: 800;">➕ Agregar Producto</h2>
             <form id="add-product-form" style="margin-top:20px;">
+              <input type="hidden" id="add-lote-id" value="">
               <div class="form-group">
                 <label for="add-barcode" style="font-weight: 700;">Código de Barras</label>
                 <div style="display:flex;gap:8px;">

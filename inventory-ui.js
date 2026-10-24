@@ -1,7 +1,5 @@
 // ============================================================
 // Águila Inventario Pro - Módulo: inventory-ui.js
-// Fase 2 - Módulo 2.1: Inventario Inteligente por Marca
-// RENDER HTML - Versión Pro Multi-Tab (Stock y Agotados)
 // Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
@@ -14,6 +12,122 @@ function formatCajas(value) {
   return Number.isFinite(n) ? Number(n.toFixed(2)) : 0;
 }
 window.formatCajas = formatCajas;
+
+// Helpers para resolución y gestión de lotes (R2)
+function findGroupedProduct(codigoBarras) {
+  const safeCode = String(codigoBarras || '').trim().toLowerCase();
+  if (!safeCode) return null;
+  const productos = (window.INVENTORY_STATE && window.INVENTORY_STATE.productos) || [];
+
+  let match = productos.find(p => {
+    const c = String(p.codigoBarras || p.codigo || p.id || '').trim().toLowerCase();
+    return c === safeCode;
+  });
+  if (match && Array.isArray(match.bodegas) && match.bodegas.length > 0) {
+    return match;
+  }
+
+  const filtrados = (window.INVENTORY_STATE && window.INVENTORY_STATE.productosFiltrados) || [];
+  match = filtrados.find(p => {
+    const c = String(p.codigoBarras || p.codigo || p.id || '').trim().toLowerCase();
+    return c === safeCode;
+  });
+  if (match && Array.isArray(match.bodegas) && match.bodegas.length > 0) {
+    return match;
+  }
+
+  if (typeof window.groupProductsByBarcode === 'function') {
+    const grouped = window.groupProductsByBarcode(productos);
+    match = grouped.find(p => {
+      const c = String(p.codigoBarras || p.codigo || p.id || '').trim().toLowerCase();
+      return c === safeCode;
+    });
+    if (match) return match;
+  }
+
+  return match || null;
+}
+window.findGroupedProduct = findGroupedProduct;
+
+function obtenerLotesActivosProducto(product) {
+  const lotes = [];
+  if (!product) return lotes;
+  const bodegas = Array.isArray(product.bodegas) ? product.bodegas : [];
+  bodegas.forEach(b => {
+    if (Array.isArray(b.lotes) && b.lotes.length > 0) {
+      b.lotes.forEach(l => {
+        const cajas = parseFloat(l.cajas != null ? l.cajas : l.stock) || 0;
+        if (cajas > 0) {
+          const ubi = b.ubicacion || b.bodega || l.ubicacion || l.bodega || 'General';
+          const fecha = l.fechaCaducidad || '';
+          const lId = l.id || l.loteId || `${ubi}_${fecha || 'sin-fecha'}`;
+          lotes.push({
+            id: lId,
+            loteId: lId,
+            cajas: cajas,
+            piezas: parseInt(l.piezas != null ? l.piezas : l.piezasSueltas) || 0,
+            fechaCaducidad: fecha,
+            ubicacion: ubi
+          });
+        }
+      });
+    } else {
+      const cajas = parseFloat(b.cajas != null ? b.cajas : b.stock) || 0;
+      if (cajas > 0) {
+        const ubi = b.ubicacion || b.bodega || 'General';
+        const fecha = b.fechaCaducidad || '';
+        const bId = b.id || b.loteId || `${ubi}_${fecha || 'sin-fecha'}`;
+        lotes.push({
+          id: bId,
+          loteId: bId,
+          cajas: cajas,
+          piezas: parseInt(b.piezas != null ? b.piezas : b.piezasSueltas) || 0,
+          fechaCaducidad: fecha,
+          ubicacion: ubi
+        });
+      }
+    }
+  });
+  return lotes;
+}
+window.obtenerLotesActivosProducto = obtenerLotesActivosProducto;
+
+function obtenerTodosLosLotesProducto(product) {
+  const lotes = [];
+  if (!product) return lotes;
+  const bodegas = Array.isArray(product.bodegas) ? product.bodegas : [];
+  bodegas.forEach(b => {
+    if (Array.isArray(b.lotes) && b.lotes.length > 0) {
+      b.lotes.forEach(l => {
+        const ubi = b.ubicacion || b.bodega || l.ubicacion || l.bodega || 'General';
+        const fecha = l.fechaCaducidad || '';
+        const lId = l.id || l.loteId || `${ubi}_${fecha || 'sin-fecha'}`;
+        lotes.push({
+          id: lId,
+          loteId: lId,
+          cajas: parseFloat(l.cajas != null ? l.cajas : l.stock) || 0,
+          piezas: parseInt(l.piezas != null ? l.piezas : l.piezasSueltas) || 0,
+          fechaCaducidad: fecha,
+          ubicacion: ubi
+        });
+      });
+    } else {
+      const ubi = b.ubicacion || b.bodega || 'General';
+      const fecha = b.fechaCaducidad || '';
+      const bId = b.id || b.loteId || `${ubi}_${fecha || 'sin-fecha'}`;
+      lotes.push({
+        id: bId,
+        loteId: bId,
+        cajas: parseFloat(b.cajas != null ? b.cajas : b.stock) || 0,
+        piezas: parseInt(b.piezas != null ? b.piezas : b.piezasSueltas) || 0,
+        fechaCaducidad: fecha,
+        ubicacion: ubi
+      });
+    }
+  });
+  return lotes;
+}
+window.obtenerTodosLosLotesProducto = obtenerTodosLosLotesProducto;
 
 function renderInventoryUI(productos, targetId = 'inventory-list', options = {}) {
   try {
@@ -176,9 +290,20 @@ function renderProductCard(product, targetId) {
   const productCodeArg = window.escapeHtml(`'${window.escapeJsStr(rawCode)}'`);
   const firstBodegaIdArg = window.escapeHtml(`'${window.escapeJsStr(firstBodega?.id || '')}'`);
 
-  const editAction = bodegas.length === 1 && firstBodega?.id
-    ? `window.editarProducto(${firstBodegaIdArg}, ${productCodeArg})`
-    : `if(typeof showToast==="function") showToast("Sin lote/bodega para editar","info")`;
+  const activeLots = typeof obtenerLotesActivosProducto === 'function' ? obtenerLotesActivosProducto(product) : [];
+  let editAction = '';
+  if (activeLots.length > 1) {
+    editAction = `event.stopPropagation(); window.abrirSelectorLoteEdicion(${productCodeArg})`;
+  } else if (activeLots.length === 1) {
+    const singleLoteId = activeLots[0].loteId || activeLots[0].id || '';
+    const singleLoteIdArg = window.escapeHtml(`'${window.escapeJsStr(singleLoteId)}'`);
+    editAction = `event.stopPropagation(); window.editarProducto(${singleLoteIdArg}, ${productCodeArg})`;
+  } else if (firstBodega?.id) {
+    editAction = `event.stopPropagation(); window.editarProducto(${firstBodegaIdArg}, ${productCodeArg})`;
+  } else {
+    editAction = `if(typeof showToast==="function") showToast("Sin lote/bodega para editar","info")`;
+  }
+
   const moveAction = bodegas.length === 1 && firstBodega?.id
     ? `event.stopPropagation(); window.moverProducto && window.moverProducto(${firstBodegaIdArg}, ${productCodeArg})`
     : `if(typeof showToast==="function") showToast("Sin lote/bodega para mover","info")`;
@@ -292,10 +417,10 @@ function renderProductCard(product, targetId) {
           : renderSingleWarehouse(product, dailyDisplay)
         }
 
-        <!-- Con varios lotes, cada fila muestra sus propias acciones. -->
-        ${!tieneMuchasBodegas ? `
+        <!-- Acciones de Edición y Stock -->
         <div style="margin-top: 16px; display: flex; gap: 10px;">
           <button 
+            type="button"
             onclick='${editAction}'
             class="secondary"
             style="flex: 1; padding: 10px; font-size: 13px; margin: 0; background: var(--surface-container); color: var(--text);"
@@ -306,6 +431,7 @@ function renderProductCard(product, targetId) {
           
           ${isOutOfStock ? `
             <button 
+              type="button"
               data-resurtir
               class="primary"
               style="flex: 1.5; padding: 10px; font-size: 13px; margin: 0; background: var(--success);"
@@ -315,6 +441,7 @@ function renderProductCard(product, targetId) {
             </button>
           ` : `
             <button 
+              type="button"
               onclick='${moveAction}'
               class="primary"
               style="flex: 1.5; padding: 10px; font-size: 13px; margin: 0;"
@@ -324,11 +451,11 @@ function renderProductCard(product, targetId) {
             </button>
           `}
         </div>
-        ` : `
+        ${tieneMuchasBodegas ? `
           <div style="margin-top: 10px; color: var(--muted); font-size: 11px; font-weight: 700; text-align: center;">
             Elige Editar o Mover en el lote correspondiente
           </div>
-        `}
+        ` : ''}
       </div>
     </div>
   `;
@@ -337,9 +464,20 @@ function renderProductCard(product, targetId) {
 // ============================================================
 // RENDERIZAR MÚLTIPLES BODEGAS
 // ============================================================
-function renderMultipleWarehouses(product, salesAvg = 0) {
-  const productCodeArg = window.escapeHtml(`'${window.escapeJsStr(product.codigoBarras || product.codigo || product.id || '')}'`);
-  const activeBodegas = product.bodegas.filter(b => b.cajas > 0);
+function renderMultipleWarehouses(productOrBodegas, salesAvgOrProductCode = 0) {
+  let product, bodegas, rawCode, salesAvg;
+  if (Array.isArray(productOrBodegas)) {
+    bodegas = productOrBodegas;
+    rawCode = typeof salesAvgOrProductCode === 'string' ? salesAvgOrProductCode : '';
+    salesAvg = 0;
+  } else {
+    product = productOrBodegas || {};
+    bodegas = Array.isArray(product.bodegas) ? product.bodegas : [];
+    rawCode = product.codigoBarras || product.codigo || product.id || '';
+    salesAvg = typeof salesAvgOrProductCode === 'number' ? salesAvgOrProductCode : 0;
+  }
+  const productCodeArg = window.escapeHtml(`'${window.escapeJsStr(rawCode)}'`);
+  const activeBodegas = bodegas.filter(b => (b.cajas != null ? b.cajas : b.stock) > 0);
   const formattedSalesAvg = Math.round((Number(salesAvg) || 0) * 10) / 10;
   return `
     <details class="bodega-details" style="background: var(--surface-dim); border-radius: 12px; border: 1.5px solid var(--border); overflow: hidden;">
@@ -349,17 +487,20 @@ function renderMultipleWarehouses(product, salesAvg = 0) {
       </summary>
       <ul style="list-style: none; padding: 0 12px 12px 12px; margin: 0; display: flex; flex-direction: column; gap: 8px;">
         ${activeBodegas.map(bodega => {
-          const loteIdArg = window.escapeHtml(`'${window.escapeJsStr(bodega.id || '')}'`);
+          const ubi = bodega.ubicacion || bodega.bodega || 'General';
+          const defaultLoteId = bodega.id || bodega.loteId || `${ubi}_${bodega.fechaCaducidad || 'sin-fecha'}`;
+          const loteIdArg = window.escapeHtml(`'${window.escapeJsStr(defaultLoteId)}'`);
           const bodegaExpiry = bodega.fechaCaducidad ? new Date(bodega.fechaCaducidad) : null;
-          const bodegaDays = bodegaExpiry 
+          const bodegaDays = (bodegaExpiry && !isNaN(bodegaExpiry.getTime()))
             ? Math.ceil((bodegaExpiry.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24))
             : null;
+          const bodegaBoxes = formatCajas(bodega.cajas != null ? bodega.cajas : bodega.stock);
 
           return `
             <li style="padding: 12px; background: var(--card-bg); border-radius: 10px; border: 1.5px solid var(--border); display: flex; flex-direction: column; gap: 4px; box-shadow: var(--shadow-sm);">
               <div style="display: flex; justify-content: space-between; align-items: center;">
-                <span style="font-weight: 800; color: var(--text); font-size: 14px;">${window.escapeHtml(bodega.ubicacion)}</span>
-                <span style="font-weight: 900; color: var(--primary); font-size: 15px;">${formatCajas(bodega.cajas)} <small style="font-weight:700; color:var(--muted);">caj</small></span>
+                <span style="font-weight: 800; color: var(--text); font-size: 14px;">${window.escapeHtml(ubi)}</span>
+                <span style="font-weight: 900; color: var(--primary); font-size: 15px;">${bodegaBoxes} <small style="font-weight:700; color:var(--muted);">caj</small></span>
               </div>
               <div style="font-size: 12px; color: var(--primary); font-weight: 700;">📈 Promedio: ${formattedSalesAvg} pzs/día</div>
               ${bodegaDays !== null ? `
@@ -368,12 +509,21 @@ function renderMultipleWarehouses(product, salesAvg = 0) {
                 </div>
               ` : ''}
               ${Array.isArray(bodega.lotes) && bodega.lotes.length > 1 ? `
-                <div style="font-size: 11px; color: var(--text); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 6px;">
-                  ${bodega.lotes.map(l => `
-                    <span style="background: var(--surface-container); border: 1px solid var(--border); padding: 3px 8px; border-radius: 6px; font-weight: 700;">
-                      ${formatCajas(l.cajas)} caj (${l.fechaCaducidad || 'Sin fecha'})
-                    </span>
-                  `).join('')}
+                <div style="font-size: 11px; color: var(--text); margin-top: 6px; display: flex; flex-direction: column; gap: 6px;">
+                  ${bodega.lotes.map(l => {
+                    const lId = l.id || l.loteId || `${ubi}_${l.fechaCaducidad || 'sin-fecha'}`;
+                    const lIdArg = window.escapeHtml(`'${window.escapeJsStr(lId)}'`);
+                    const lCajas = formatCajas(l.cajas != null ? l.cajas : l.stock);
+                    const lFecha = l.fechaCaducidad || 'Sin fecha';
+                    return `
+                      <div style="display:flex; justify-content:space-between; align-items:center; background: var(--surface-container); border: 1px solid var(--border); padding: 4px 8px; border-radius: 6px;">
+                        <span style="font-weight: 700;">
+                          ${lCajas} caj (${window.escapeHtml(lFecha)})
+                        </span>
+                        <button type="button" class="secondary" style="padding:2px 8px; font-size:11px; min-height:auto; margin:0;" onclick='event.stopPropagation(); window.editarProducto(${lIdArg}, ${productCodeArg})'>✏️ Editar</button>
+                      </div>
+                    `;
+                  }).join('')}
                 </div>
               ` : ''}
               <div style="display:flex; gap:8px; margin-top:8px;">
@@ -445,30 +595,166 @@ function renderSingleWarehouse(product, salesAvg = 0) {
 // ============================================================
 // EDITAR PRODUCTO (GLOBAL WINDOW)
 // ============================================================
-window.editarProducto = async function(productId, codigoBarras = null) {
-  console.log('✏️ Editando producto:', productId);
+window.editarProducto = async function(loteId, codigoBarras = null) {
+  console.log('✏️ Editando producto/lote:', loteId, codigoBarras);
+
+  const safeCodeInput = String(codigoBarras || '').trim();
+  const safeLoteInput = String(loteId || '').trim();
 
   const productos = (window.INVENTORY_STATE && window.INVENTORY_STATE.productos) || [];
-  const safeCode = String(codigoBarras || '').trim();
-  const product = safeCode
-    ? productos.find(p => String(p.codigoBarras || p.codigo || p.id || '').trim() === safeCode && (p.id === productId || p.loteId === productId))
-    : productos.find(p => p.id === productId || p.loteId === productId);
+  const filtrados = (window.INVENTORY_STATE && window.INVENTORY_STATE.productosFiltrados) || [];
 
-  if (!product) {
+  let product = null;
+  let targetLoteId = safeLoteInput;
+  let targetBarcode = safeCodeInput;
+
+  // 1. Si sólo se pasó un argumento y coincide con un código de barras
+  if (!targetBarcode && targetLoteId) {
+    const byCode = productos.find(p => String(p.codigoBarras || p.codigo || '').trim() === targetLoteId)
+      || filtrados.find(p => String(p.codigoBarras || p.codigo || '').trim() === targetLoteId);
+    if (byCode) {
+      targetBarcode = targetLoteId;
+      targetLoteId = '';
+    }
+  }
+
+  // 2. Si se especificó targetLoteId, buscar el lote puntual directamente en productos planos
+  let targetLot = null;
+  let targetBodegaName = '';
+  if (targetLoteId) {
+    const directLot = productos.find(p => p.id === targetLoteId || p.loteId === targetLoteId)
+      || filtrados.find(p => p.id === targetLoteId || p.loteId === targetLoteId);
+    if (directLot) {
+      targetLot = directLot;
+      targetBodegaName = directLot.ubicacion || directLot.bodega || '';
+      if (!targetBarcode) {
+        targetBarcode = String(directLot.codigoBarras || directLot.codigo || directLot.id || '').trim();
+      }
+    }
+  }
+
+  // 3. Resolver el producto agrupado completo para obtener metadatos consistentes y bodegas
+  if (targetBarcode) {
+    if (typeof findGroupedProduct === 'function') {
+      product = findGroupedProduct(targetBarcode);
+    } else if (typeof window.findGroupedProduct === 'function') {
+      product = window.findGroupedProduct(targetBarcode);
+    }
+  }
+
+  if (!product && targetBarcode) {
+    if (typeof window.groupProductsByBarcode === 'function') {
+      const grouped = window.groupProductsByBarcode(productos);
+      product = grouped.find(p => String(p.codigoBarras || p.codigo || p.id || '').trim() === targetBarcode);
+    }
+    if (!product) {
+      product = productos.find(p => String(p.codigoBarras || p.codigo || p.id || '').trim() === targetBarcode)
+        || filtrados.find(p => String(p.codigoBarras || p.codigo || p.id || '').trim() === targetBarcode);
+    }
+  }
+
+  // 4. Si aún no hay producto pero hay targetLoteId
+  if (!product && targetLoteId) {
+    product = productos.find(p => p.id === targetLoteId || p.loteId === targetLoteId)
+      || filtrados.find(p => p.id === targetLoteId || p.loteId === targetLoteId);
+  }
+
+  if (!product && !targetLot) {
     if (typeof showToast === 'function') showToast('❌ Producto no encontrado', 'error');
     return;
   }
 
-  if (typeof window.switchTab === 'function') window.switchTab('add');
+  if (!targetBarcode) {
+    targetBarcode = String(product?.codigoBarras || product?.codigo || product?.id || targetLot?.codigoBarras || '').trim();
+  }
 
-  setTimeout(() => {
-    document.getElementById('add-barcode').value = product.codigoBarras || product.codigo || product.id || '';
-    document.getElementById('add-product-name').value = product.nombre || '';
-    document.getElementById('add-brand').value = product.marca || '';
-    document.getElementById('add-pieces-per-box').value = product.piezasPorCaja || '';
-    document.getElementById('add-warehouse').value = product.ubicacion || '';
-    document.getElementById('add-expiry-date').value = product.fechaCaducidad || '';
-    document.getElementById('add-boxes').value = product.stockTotal || product.cajas || '';
+  // 5. Encontrar lotes activos del producto si no se especificó un lote puntual
+  const activeLots = (product && typeof obtenerLotesActivosProducto === 'function') ? obtenerLotesActivosProducto(product) : [];
+  if (!targetLoteId) {
+    if (activeLots.length > 1) {
+      if (typeof window.abrirSelectorLoteEdicion === 'function') {
+        window.abrirSelectorLoteEdicion(targetBarcode);
+        return;
+      }
+    } else if (activeLots.length === 1) {
+      targetLoteId = activeLots[0].loteId || activeLots[0].id || '';
+    } else {
+      targetLoteId = product?.bodegas?.[0]?.id || product?.id || '';
+    }
+  }
+
+  // 6. Si targetLot no se encontró en el paso 2, buscar dentro de product.bodegas / product.lotes
+  if (!targetLot && product) {
+    if (Array.isArray(product.bodegas)) {
+      for (const b of product.bodegas) {
+        if (b.id === targetLoteId || b.loteId === targetLoteId) {
+          targetLot = b;
+          targetBodegaName = b.ubicacion || b.bodega || '';
+          break;
+        }
+        if (Array.isArray(b.lotes)) {
+          const found = b.lotes.find(l => (l.id === targetLoteId || l.loteId === targetLoteId));
+          if (found) {
+            targetLot = found;
+            targetBodegaName = b.ubicacion || b.bodega || '';
+            break;
+          }
+        }
+      }
+    }
+    if (!targetLot && product.lotes && typeof product.lotes === 'object' && product.lotes[targetLoteId]) {
+      targetLot = product.lotes[targetLoteId];
+      targetBodegaName = targetLot.bodega || targetLot.ubicacion || '';
+    }
+  }
+
+  // 7. Normalizar valores para el formulario de edición
+  const preBarcode = targetBarcode;
+  const preName = product?.nombre || targetLot?.nombre || '';
+  const preBrand = product?.marca || targetLot?.marca || '';
+  const prePiezas = (product?.piezasPorCaja !== undefined && product?.piezasPorCaja !== '')
+    ? product.piezasPorCaja
+    : (targetLot?.piezasPorCaja || '');
+  const preWarehouse = targetBodegaName || targetLot?.ubicacion || targetLot?.bodega || product?.ubicacion || product?.bodega || 'General';
+
+  const rawDate = targetLot?.fechaCaducidad != null ? targetLot.fechaCaducidad : (product?.fechaCaducidad || '');
+  const isDateValid = rawDate && rawDate !== 'sin-fecha' && !isNaN(new Date(rawDate).getTime());
+  const preDate = isDateValid ? String(rawDate).split('T')[0] : '';
+
+  const rawBoxes = targetLot?.cajas != null
+    ? targetLot.cajas
+    : (targetLot?.stock != null
+      ? targetLot.stock
+      : (targetLot?.stockTotal != null
+        ? targetLot.stockTotal
+        : (product?.cajas != null ? product.cajas : (product?.totalCajas != null ? product.totalCajas : product?.stockTotal))));
+  const preBoxes = (rawBoxes !== undefined && rawBoxes !== null && rawBoxes !== '') ? rawBoxes : 0;
+
+  const finalLoteId = targetLoteId || targetLot?.loteId || targetLot?.id || product?.id || targetBarcode;
+
+  // Cambiar a pestaña 'add' con isEdit = true para no reiniciar campos
+  if (typeof window.switchTab === 'function') {
+    window.switchTab('add', true, true);
+  }
+
+  const applyFormPopulation = () => {
+    const elBarcode = document.getElementById('add-barcode');
+    const elName = document.getElementById('add-product-name');
+    const elBrand = document.getElementById('add-brand');
+    const elPiezas = document.getElementById('add-pieces-per-box');
+    const elWarehouse = document.getElementById('add-warehouse');
+    const elDate = document.getElementById('add-expiry-date');
+    const elBoxes = document.getElementById('add-boxes');
+    const elLoteId = document.getElementById('add-lote-id');
+
+    if (elBarcode) elBarcode.value = preBarcode;
+    if (elName) elName.value = preName;
+    if (elBrand) elBrand.value = preBrand;
+    if (elPiezas) elPiezas.value = prePiezas;
+    if (elWarehouse) elWarehouse.value = preWarehouse;
+    if (elDate) elDate.value = preDate;
+    if (elBoxes) elBoxes.value = preBoxes;
+    if (elLoteId) elLoteId.value = finalLoteId;
 
     const formTitle = document.querySelector('#tab-add h2');
     if (formTitle) formTitle.textContent = '✏️ Editar Producto';
@@ -479,9 +765,128 @@ window.editarProducto = async function(productId, codigoBarras = null) {
       submitBtn.style.background = '#f59e0b';
     }
 
-    window.EDITING_PRODUCT_ID = product.loteId || product.id || productId;
-    if (typeof showToast === 'function') showToast('✏️ Editando: ' + product.nombre, 'info');
-  }, 100);
+    window.EDITING_PRODUCT_ID = finalLoteId;
+    window.EDITING_LOTE_ID = finalLoteId;
+  };
+
+  applyFormPopulation();
+  setTimeout(applyFormPopulation, 50);
+
+  if (typeof showToast === 'function') {
+    showToast('✏️ Editando: ' + (product.nombre || 'Producto'), 'info');
+  }
+};
+
+// ============================================================
+// SELECTOR MODAL INTELIGENTE DE LOTES (R2)
+// ============================================================
+window.abrirSelectorLoteEdicion = function(codigoBarras) {
+  const safeCode = String(codigoBarras || '').trim();
+  console.log('📦 Abriendo selector inteligente de lotes para:', safeCode);
+
+  const product = (typeof findGroupedProduct === 'function') ? findGroupedProduct(safeCode) : null;
+  if (!product) {
+    if (typeof showToast === 'function') showToast('❌ Producto no encontrado', 'error');
+    return;
+  }
+
+  let activeLots = (typeof obtenerLotesActivosProducto === 'function') ? obtenerLotesActivosProducto(product) : [];
+  if (activeLots.length === 0) {
+    activeLots = (typeof obtenerTodosLosLotesProducto === 'function') ? obtenerTodosLosLotesProducto(product) : [];
+  }
+
+  if (activeLots.length <= 1) {
+    const singleLoteId = activeLots[0]?.loteId || activeLots[0]?.id || product.id || safeCode;
+    window.editarProducto(singleLoteId, safeCode);
+    return;
+  }
+
+  let modal = document.getElementById('modal-select-lote');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'modal-select-lote';
+    modal.className = 'modal-overlay hidden';
+    modal.style.cssText = 'display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:2000; align-items:center; justify-content:center;';
+    modal.innerHTML = `
+      <div class="modal-content card" style="max-width: 480px; width: 90%; max-height: 85vh; overflow-y: auto; padding: 22px; position: relative; border-radius: 14px; box-shadow: 0 10px 25px rgba(0,0,0,0.25);">
+        <button type="button" style="position: absolute; top: 12px; right: 12px; background: none; border: none; font-size: 22px; cursor: pointer; color: var(--muted);" onclick="window.cerrarSelectorLoteEdicion()">✕</button>
+        <h3 id="modal-select-lote-title" style="color: var(--primary); margin: 0 0 6px 0; font-size: 1.15em; font-weight: 800;">✏️ Seleccionar Lote a Editar</h3>
+        <p id="modal-select-lote-subtitle" style="margin: 0 0 16px 0; color: var(--muted); font-size: 13px; font-weight: 600;"></p>
+        <div id="modal-select-lote-items" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px;"></div>
+        <button type="button" class="secondary" style="width: 100%; padding: 10px; font-weight: 700;" onclick="window.cerrarSelectorLoteEdicion()">✕ Cancelar</button>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
+
+  const titleEl = document.getElementById('modal-select-lote-title');
+  if (titleEl) titleEl.textContent = '✏️ Seleccionar Lote a Editar';
+
+  const subEl = document.getElementById('modal-select-lote-subtitle');
+  if (subEl) {
+    const totalCajasDisplay = typeof formatCajas === 'function' ? formatCajas(product.totalCajas || product.cajas) : (product.totalCajas || 0);
+    subEl.textContent = `${product.nombre || 'Producto'} · Código: ${safeCode} · Total: ${totalCajasDisplay} caj`;
+  }
+
+  const itemsContainer = document.getElementById('modal-select-lote-items');
+  if (itemsContainer) {
+    itemsContainer.innerHTML = '';
+    activeLots.forEach((lot) => {
+      const lotDiv = document.createElement('div');
+      lotDiv.className = 'modal-select-lote-card';
+      lotDiv.style.cssText = 'display:flex; justify-content:space-between; align-items:center; background:var(--surface-container); border:1.5px solid var(--border); border-radius:10px; padding:12px; gap:12px; box-shadow:var(--shadow-sm); cursor:pointer;';
+
+      const cajasFormatted = typeof formatCajas === 'function' ? formatCajas(lot.cajas) : lot.cajas;
+      let fechaText = '📅 Sin fecha de caducidad';
+      if (lot.fechaCaducidad && lot.fechaCaducidad !== 'sin-fecha') {
+        const expDate = new Date(lot.fechaCaducidad);
+        const days = !isNaN(expDate.getTime()) ? Math.ceil((expDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24)) : null;
+        fechaText = days !== null
+          ? `📅 Vence: ${lot.fechaCaducidad} (${days} días)`
+          : `📅 Vence: ${lot.fechaCaducidad}`;
+      }
+
+      const icon = String(lot.ubicacion).includes('📥') ? '' : '🏢 ';
+
+      lotDiv.innerHTML = `
+        <div style="flex:1;">
+          <div style="font-weight:800; font-size:14px; color:var(--text);">${icon}${typeof window.escapeHtml === 'function' ? window.escapeHtml(lot.ubicacion) : lot.ubicacion}</div>
+          <div style="font-size:12px; font-weight:700; color:var(--primary); margin-top:2px;">${cajasFormatted} caj</div>
+          <div style="font-size:11px; font-weight:600; color:var(--muted); margin-top:2px;">${window.escapeHtml ? window.escapeHtml(fechaText) : fechaText}</div>
+        </div>
+        <button type="button" class="primary" style="padding:8px 14px; font-size:12px; font-weight:800; border-radius:8px; white-space:nowrap; margin:0;">
+          ✏️ Editar este
+        </button>
+      `;
+
+      const editBtn = lotDiv.querySelector('button');
+      if (editBtn) {
+        editBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          window.cerrarSelectorLoteEdicion();
+          window.editarProducto(lot.loteId || lot.id, safeCode);
+        });
+      }
+
+      lotDiv.addEventListener('click', () => {
+        window.cerrarSelectorLoteEdicion();
+        window.editarProducto(lot.loteId || lot.id, safeCode);
+      });
+
+      itemsContainer.appendChild(lotDiv);
+    });
+  }
+
+  modal.classList.remove('hidden');
+  modal.style.display = 'flex';
+};
+
+window.cerrarSelectorLoteEdicion = function() {
+  const modal = document.getElementById('modal-select-lote');
+  if (modal) {
+    modal.style.display = 'none';
+    modal.classList.add('hidden');
+  }
 };
 
 // ============================================================
@@ -679,7 +1084,79 @@ function renderInventorySummaryUI(resumen, activeStatus = 'todos', activeBodega 
     }
   }
 
-  // 3. Renderizar Selector de Bodegas (Scroll de Píldoras)
+  // 3. Renderizar Selector Desplegable de Bodegas (R3)
+  const warehouseSelect = document.getElementById('inventory-warehouse-select');
+  if (warehouseSelect) {
+    const isAll = !activeBodega || activeBodega === 'all';
+    const totalCajas = typeof formatCajas === 'function' ? formatCajas(resumen.totalCajas) : (resumen.totalCajas || 0);
+
+    const standardList = window.BODEGAS_ESTANDAR_TODAS || [
+      'Galleta 1', 'Galleta 2', 'Galleta 3', 'Galleta 4',
+      'Botana 1', 'Botana 2', 'Botana 3', 'Botana 4',
+      'Avena', 'Cereal',
+      'Dulces 1', 'Dulces 2',
+      'General', '📥 Recepción'
+    ];
+
+    let selectHtml = `<option value="all">🏢 Todas las bodegas (${totalCajas} caj)</option>`;
+    const renderedBodegas = new Set();
+
+    standardList.forEach(bName => {
+      renderedBodegas.add(bName.toLowerCase());
+      let bCajas = 0;
+      if (resumen.bodegas) {
+        if (resumen.bodegas[bName]) {
+          bCajas = resumen.bodegas[bName].cajas || 0;
+        } else {
+          const match = Object.values(resumen.bodegas).find(b => b.nombre && b.nombre.toLowerCase() === bName.toLowerCase());
+          if (match) bCajas = match.cajas || 0;
+        }
+      }
+      const formattedBoxes = typeof formatCajas === 'function' ? formatCajas(bCajas) : bCajas;
+      const icon = bName.includes('📥') ? '' : '📍 ';
+      selectHtml += `<option value="${escape(bName)}">${icon}${escape(bName)} (${formattedBoxes} caj)</option>`;
+    });
+
+    if (resumen.bodegas) {
+      Object.values(resumen.bodegas).forEach(b => {
+        if (b.nombre && !renderedBodegas.has(b.nombre.toLowerCase())) {
+          renderedBodegas.add(b.nombre.toLowerCase());
+          const bCajas = typeof formatCajas === 'function' ? formatCajas(b.cajas) : (b.cajas || 0);
+          selectHtml += `<option value="${escape(b.nombre)}">📍 ${escape(b.nombre)} (${bCajas} caj)</option>`;
+        }
+      });
+    }
+
+    warehouseSelect.innerHTML = selectHtml;
+
+    const normalizedActive = String(activeBodega || 'all').toLowerCase();
+    if (warehouseSelect.options && warehouseSelect.options.length) {
+      let matched = false;
+      for (let i = 0; i < warehouseSelect.options.length; i++) {
+        const opt = warehouseSelect.options[i];
+        if (opt.value.toLowerCase() === normalizedActive) {
+          warehouseSelect.selectedIndex = i;
+          opt.selected = true;
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) {
+        warehouseSelect.value = 'all';
+      }
+    } else {
+      warehouseSelect.value = activeBodega || 'all';
+    }
+
+    warehouseSelect.onchange = function(e) {
+      const val = (e && e.target ? e.target.value : this.value) || 'all';
+      if (typeof window.setInventoryBodegaFilter === 'function') {
+        window.setInventoryBodegaFilter(val);
+      }
+    };
+  }
+
+  // 4. Renderizar Selector de Bodegas Legacy (Scroll de Píldoras - preservado para pruebas)
   const warehousePills = document.getElementById('inventory-warehouse-pills');
   if (warehousePills) {
     const isAll = !activeBodega || activeBodega === 'all';
@@ -721,7 +1198,7 @@ function renderInventorySummaryUI(resumen, activeStatus = 'todos', activeBodega 
     }
   }
 
-  // 4. Renderizar Filtros Rápidos por Estado (Scroll de Píldoras)
+  // 5. Renderizar Filtros Rápidos por Estado Legacy (Scroll de Píldoras - preservado para pruebas)
   const statusPills = document.getElementById('inventory-status-pills');
   if (statusPills) {
     const caducarTotal = (resumen.proximosCaducar || 0) + (resumen.caducados || 0);
@@ -761,5 +1238,10 @@ function renderInventorySummaryUI(resumen, activeStatus = 'todos', activeBodega 
 window.renderInventoryUI = renderInventoryUI;
 window.renderInventorySummaryUI = renderInventorySummaryUI;
 window.setupSearchBar = setupSearchBar;
+window.editarProducto = window.editarProducto;
+window.abrirSelectorLoteEdicion = window.abrirSelectorLoteEdicion;
+window.cerrarSelectorLoteEdicion = window.cerrarSelectorLoteEdicion;
+window.renderProductCard = renderProductCard;
+window.renderMultipleWarehouses = renderMultipleWarehouses;
 
 console.log('✅ inventory-ui.js V3 (Pro Multi-Container) cargado');
