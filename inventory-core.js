@@ -210,6 +210,147 @@ if (window.INVENTORY_CORE) {
 }
 
 // ============================================================
+// 3.1 SINCRONIZACIÓN EN MEMORIA Y RECONCILIACIÓN (R1)
+// ============================================================
+function sincronizarProductoEnMemoria(codigoBarras, productoData) {
+  if (!codigoBarras) return;
+  const safeCode = (typeof sanitizeBarcode === 'function' ? sanitizeBarcode(codigoBarras) : null)
+    || String(codigoBarras || '').trim().replace(/[.#$\[\]/]/g, '_');
+  if (!safeCode) return;
+
+  window.INVENTORY_STATE = window.INVENTORY_STATE || {};
+  if (!Array.isArray(window.INVENTORY_STATE.productos)) {
+    window.INVENTORY_STATE.productos = [];
+  }
+
+  // 1. Registrar timestamp y datos en el registro de mutaciones locales para reconciliación anti-stale
+  window.INVENTORY_STATE._lastLocalMutations = window.INVENTORY_STATE._lastLocalMutations || {};
+  window.INVENTORY_STATE._lastLocalMutations[safeCode] = {
+    timestamp: Date.now(),
+    data: (productoData && typeof productoData === 'object') ? JSON.parse(JSON.stringify(productoData)) : null
+  };
+
+  // 2. Estampado de última sincronización para prevenir re-entrancia y doble conteo
+  window.INVENTORY_STATE.__lastSyncedBarcode = safeCode;
+  window.INVENTORY_STATE.__lastSyncedAt = Date.now();
+
+  // 3. Remover entradas previas del producto
+  const targetLower = safeCode.toLowerCase();
+  window.INVENTORY_STATE.productos = window.INVENTORY_STATE.productos.filter(p => {
+    const pCode = String(p.codigoBarras || p.codigo || p.id || '').trim().replace(/[.#$\[\]/]/g, '_').toLowerCase();
+    return pCode !== targetLower;
+  });
+
+  // 4. Aplanar lotes confirmados
+  const newLots = [];
+  if (productoData && typeof productoData === 'object') {
+    const nombre = productoData.nombre || 'Sin nombre';
+    const marca = productoData.marca || 'Otra';
+    const piezasPorCaja = parseInt(productoData.piezasPorCaja, 10) || 0;
+    const lotesMap = productoData.lotes && typeof productoData.lotes === 'object' ? productoData.lotes : null;
+
+    if (lotesMap && Object.keys(lotesMap).length > 0) {
+      const activeLots = Object.entries(lotesMap).filter(([_, l]) => l && (parseFloat(l.stock) || 0) > 0);
+      if (activeLots.length > 0) {
+        activeLots.forEach(([loteId, lote]) => {
+          const rawUbi = lote.bodega || lote.ubicacion || 'General';
+          const bName = (typeof window.normalizarNombreBodega === 'function')
+            ? window.normalizarNombreBodega(rawUbi)
+            : (typeof normalizarNombreBodega === 'function' ? normalizarNombreBodega(rawUbi) : rawUbi.trim());
+          const stock = parseFloat(lote.stock) || 0;
+          const cad = (lote.fechaCaducidad && lote.fechaCaducidad !== 'sin-fecha')
+            ? String(lote.fechaCaducidad).trim()
+            : '';
+
+          newLots.push({
+            id: loteId,
+            loteId: loteId,
+            codigoBarras: safeCode,
+            nombre,
+            marca,
+            piezasPorCaja,
+            ubicacion: bName,
+            bodega: bName,
+            fechaCaducidad: cad,
+            stockTotal: stock,
+            cajas: stock,
+            totalCajas: stock,
+            stock: stock,
+            _version: 'v3'
+          });
+        });
+      }
+    } else {
+      const rawStock = parseFloat(productoData.stockTotal ?? productoData.cajas ?? productoData.totalCajas ?? productoData.stock ?? 0) || 0;
+      if (rawStock > 0) {
+        const rawUbi = productoData.ubicacion || productoData.bodega || 'General';
+        const bName = (typeof window.normalizarNombreBodega === 'function')
+          ? window.normalizarNombreBodega(rawUbi)
+          : (typeof normalizarNombreBodega === 'function' ? normalizarNombreBodega(rawUbi) : rawUbi.trim());
+        const cad = (productoData.fechaCaducidad && productoData.fechaCaducidad !== 'sin-fecha')
+          ? String(productoData.fechaCaducidad).trim()
+          : '';
+
+        newLots.push({
+          id: safeCode,
+          loteId: safeCode,
+          codigoBarras: safeCode,
+          nombre,
+          marca,
+          piezasPorCaja,
+          ubicacion: bName,
+          bodega: bName,
+          fechaCaducidad: cad,
+          stockTotal: rawStock,
+          cajas: rawStock,
+          totalCajas: rawStock,
+          stock: rawStock,
+          _version: 'v2'
+        });
+      }
+    }
+
+    // 5. Manejar productos con 0 stock (agotados): insertar placeholder para conservar visibilidad en catálogo y resumen
+    if (newLots.length === 0) {
+      const rawUbi = productoData.ubicacion || productoData.bodega || 'General';
+      const bName = (typeof window.normalizarNombreBodega === 'function')
+        ? window.normalizarNombreBodega(rawUbi)
+        : (typeof normalizarNombreBodega === 'function' ? normalizarNombreBodega(rawUbi) : rawUbi.trim());
+
+      newLots.push({
+        id: safeCode,
+        loteId: safeCode,
+        codigoBarras: safeCode,
+        nombre,
+        marca,
+        piezasPorCaja,
+        ubicacion: bName,
+        bodega: bName,
+        fechaCaducidad: '',
+        stockTotal: 0,
+        cajas: 0,
+        totalCajas: 0,
+        stock: 0,
+        _version: lotesMap ? 'v3' : 'v2'
+      });
+    }
+  }
+
+  // 6. Incorporar lotes actualizados al arreglo en memoria
+  window.INVENTORY_STATE.productos.push(...newLots);
+
+  // 7. Refrescar interfaz de inmediato (0ms latencia)
+  if (typeof window.applyFiltersAndRender === 'function') {
+    window.applyFiltersAndRender();
+  }
+}
+
+window.sincronizarProductoEnMemoria = sincronizarProductoEnMemoria;
+if (window.INVENTORY_CORE) {
+  window.INVENTORY_CORE.sincronizarProductoEnMemoria = sincronizarProductoEnMemoria;
+}
+
+// ============================================================
 // 4. REFERENCIA AL PRODUCTO
 // ============================================================
 function getProductRef(determinante, codigoBarras) {
@@ -485,6 +626,7 @@ async function guardarProducto(formData) {
 
   const productRef = firebase.database().ref('productos/' + det + '/' + safeCode);
   let savedLoteId = loteId;
+  let lastComputedProduct = null;
 
   await new Promise((resolve, reject) => {
     productRef.transaction((currentProduct) => {
@@ -564,7 +706,7 @@ async function guardarProducto(formData) {
         }
       });
 
-      return {
+      lastComputedProduct = {
         ...current,
         nombre: formData.nombre.trim(),
         marca: formData.marca,
@@ -579,9 +721,14 @@ async function guardarProducto(formData) {
         stock: totals.stock,
         lotes: syncedLotes
       };
-    }, (error, committed) => {
+      return lastComputedProduct;
+    }, (error, committed, snapshot) => {
       if (error) return reject(error);
       if (!committed) return reject(new Error('LLEGADA_NO_CONFIRMADA'));
+      const committedVal = (snapshot && typeof snapshot.val === 'function' ? snapshot.val() : null) || lastComputedProduct;
+      if (committedVal && typeof sincronizarProductoEnMemoria === 'function') {
+        sincronizarProductoEnMemoria(safeCode, committedVal);
+      }
       resolve();
     });
   });
@@ -679,9 +826,11 @@ async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) 
       } else if (!committed) {
         reject(new Error('STOCK_INSUFICIENTE'));
       } else {
-        const nuevoValor = snapshot.val();
-        
-        const returnStock = loteId === 'legacy' ? nuevoValor.stockTotal : (nuevoValor.lotes[loteId] ? nuevoValor.lotes[loteId].stock : 0);
+        const nuevoValor = snapshot && typeof snapshot.val === 'function' ? snapshot.val() : null;
+        if (nuevoValor && typeof sincronizarProductoEnMemoria === 'function') {
+          sincronizarProductoEnMemoria(safeCode, nuevoValor);
+        }
+        const returnStock = loteId === 'legacy' ? (nuevoValor ? nuevoValor.stockTotal : 0) : (nuevoValor && nuevoValor.lotes && nuevoValor.lotes[loteId] ? nuevoValor.lotes[loteId].stock : 0);
         resolve(returnStock);
       }
     });
@@ -772,6 +921,10 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
       if (error) return reject(error);
       if (!committed) {
         return reject(new Error('Stock total insuficiente. Disponible: ' + stockDisponible + ', Requerido: ' + cantidadSolicitada));
+      }
+      const nuevoValor = snapshot && typeof snapshot.val === 'function' ? snapshot.val() : null;
+      if (nuevoValor && typeof sincronizarProductoEnMemoria === 'function') {
+        sincronizarProductoEnMemoria(safeCode, nuevoValor);
       }
       resolve(snapshot);
     });
@@ -1038,30 +1191,127 @@ async function cargarInventario() {
     clearTimeout(timeoutId);
 
     const productsObject = snapshot.val();
+    const recentMutations = window.INVENTORY_STATE._lastLocalMutations || {};
+    const now = Date.now();
+
+    // Limpiar mutaciones locales viejas (> 8000ms)
+    Object.keys(recentMutations).forEach(code => {
+      if (now - recentMutations[code].timestamp >= 8000) {
+        delete recentMutations[code];
+      }
+    });
+
     if (!productsObject) {
-      window.INVENTORY_STATE.productos = [];
-      if (typeof applyFiltersAndRender === 'function') applyFiltersAndRender();
-      window.INVENTORY_STATE.isRenderingInventory = false;
-      return;
+      const activeLocalCodes = Object.keys(recentMutations).filter(code => (now - recentMutations[code].timestamp) < 8000);
+      if (activeLocalCodes.length === 0) {
+        window.INVENTORY_STATE.productos = [];
+        if (typeof applyFiltersAndRender === 'function') applyFiltersAndRender();
+        window.INVENTORY_STATE.isRenderingInventory = false;
+        return;
+      }
     }
 
-    const productosExpandidos = [];
-    Object.keys(productsObject).forEach(codigoBarras => {
-      const prod = productsObject[codigoBarras];
+    const mergedProducts = productsObject ? { ...productsObject } : {};
 
-      if (prod.lotes) {
-        Object.entries(prod.lotes).forEach(([loteId, lote]) => {
-          productosExpandidos.push({
-            id: loteId, codigoBarras, nombre: prod.nombre || 'Sin nombre', marca: prod.marca || 'Otra',
-            piezasPorCaja: prod.piezasPorCaja || 0, ubicacion: lote.bodega || 'General',
-            fechaCaducidad: lote.fechaCaducidad || '', stockTotal: parseFloat(lote.stock) || 0, loteId, _version: 'v3'
-          });
-        });
+    // Reconciliar contra mutaciones locales recientes (< 8000ms)
+    Object.keys(recentMutations).forEach(code => {
+      const localMut = recentMutations[code];
+      if (!localMut || !localMut.data) return;
+
+      const remoteProd = mergedProducts[code];
+      if (!remoteProd) {
+        mergedProducts[code] = localMut.data;
       } else {
+        const remoteTime = Number(remoteProd.fechaActualizacion) || 0;
+        if (remoteTime < localMut.timestamp) {
+          mergedProducts[code] = localMut.data;
+        } else {
+          delete recentMutations[code];
+        }
+      }
+    });
+
+    const productosExpandidos = [];
+    Object.keys(mergedProducts).forEach(codigoBarras => {
+      const prod = mergedProducts[codigoBarras];
+      if (!prod || typeof prod !== 'object') return;
+
+      if (prod.lotes && typeof prod.lotes === 'object') {
+        const activeLots = Object.entries(prod.lotes).filter(([_, l]) => l && (parseFloat(l.stock) || 0) > 0);
+        if (activeLots.length > 0) {
+          activeLots.forEach(([loteId, lote]) => {
+            const rawUbi = lote.bodega || lote.ubicacion || 'General';
+            const bName = (typeof window.normalizarNombreBodega === 'function')
+              ? window.normalizarNombreBodega(rawUbi)
+              : (typeof normalizarNombreBodega === 'function' ? normalizarNombreBodega(rawUbi) : rawUbi.trim());
+            const s = parseFloat(lote.stock) || 0;
+            const cad = (lote.fechaCaducidad && lote.fechaCaducidad !== 'sin-fecha')
+              ? String(lote.fechaCaducidad).trim()
+              : '';
+
+            productosExpandidos.push({
+              id: loteId,
+              loteId,
+              codigoBarras,
+              nombre: prod.nombre || 'Sin nombre',
+              marca: prod.marca || 'Otra',
+              piezasPorCaja: prod.piezasPorCaja || 0,
+              ubicacion: bName,
+              bodega: bName,
+              fechaCaducidad: cad,
+              stockTotal: s,
+              cajas: s,
+              totalCajas: s,
+              stock: s,
+              _version: 'v3'
+            });
+          });
+        } else {
+          const rawUbi = prod.ubicacion || prod.bodega || 'General';
+          const bName = (typeof window.normalizarNombreBodega === 'function')
+            ? window.normalizarNombreBodega(rawUbi)
+            : (typeof normalizarNombreBodega === 'function' ? normalizarNombreBodega(rawUbi) : rawUbi.trim());
+          productosExpandidos.push({
+            id: codigoBarras,
+            loteId: codigoBarras,
+            codigoBarras,
+            nombre: prod.nombre || 'Sin nombre',
+            marca: prod.marca || 'Otra',
+            piezasPorCaja: prod.piezasPorCaja || 0,
+            ubicacion: bName,
+            bodega: bName,
+            fechaCaducidad: '',
+            stockTotal: 0,
+            cajas: 0,
+            totalCajas: 0,
+            stock: 0,
+            _version: 'v3'
+          });
+        }
+      } else {
+        const rawUbi = prod.ubicacion || prod.bodega || 'General';
+        const bName = (typeof window.normalizarNombreBodega === 'function')
+          ? window.normalizarNombreBodega(rawUbi)
+          : (typeof normalizarNombreBodega === 'function' ? normalizarNombreBodega(rawUbi) : rawUbi.trim());
+        const s = parseFloat(prod.stockTotal ?? prod.cajas ?? prod.totalCajas ?? prod.stock ?? 0) || 0;
+        const cad = (s > 0 && prod.fechaCaducidad && prod.fechaCaducidad !== 'sin-fecha')
+          ? String(prod.fechaCaducidad).trim()
+          : '';
         productosExpandidos.push({
-          id: codigoBarras, codigoBarras, nombre: prod.nombre || 'Sin nombre', marca: prod.marca || 'Otra',
-          piezasPorCaja: prod.piezasPorCaja || 0, ubicacion: prod.ubicacion || 'General',
-          fechaCaducidad: prod.fechaCaducidad || '', stockTotal: parseFloat(prod.stockTotal) || 0, _version: 'v2'
+          id: codigoBarras,
+          loteId: codigoBarras,
+          codigoBarras,
+          nombre: prod.nombre || 'Sin nombre',
+          marca: prod.marca || 'Otra',
+          piezasPorCaja: prod.piezasPorCaja || 0,
+          ubicacion: bName,
+          bodega: bName,
+          fechaCaducidad: cad,
+          stockTotal: s,
+          cajas: s,
+          totalCajas: s,
+          stock: s,
+          _version: 'v2'
         });
       }
     });
@@ -1141,6 +1391,7 @@ async function handleAddProductV2(event) {
       const productRef = firebase.database().ref('productos/' + det + '/' + safeCode);
 
       let loteFound = false;
+      let lastComputedEdit = null;
       await new Promise((resolve, reject) => {
         productRef.transaction((currentProduct) => {
           const current = currentProduct && typeof currentProduct === 'object' ? currentProduct : null;
@@ -1249,7 +1500,7 @@ async function handleAddProductV2(event) {
             }
           });
 
-          return {
+          lastComputedEdit = {
             ...current,
             nombre: formData.nombre.trim(),
             marca: formData.marca,
@@ -1264,13 +1515,18 @@ async function handleAddProductV2(event) {
             stock: totals.stock,
             lotes: cleanedLotes
           };
-        }, (error, committed) => {
+          return lastComputedEdit;
+        }, (error, committed, snapshot) => {
           if (error) return reject(error);
           if (!committed) {
             if (!loteFound) {
               return resolve(false);
             }
             return reject(new Error('EDICION_NO_CONFIRMADA'));
+          }
+          const updatedVal = (snapshot && typeof snapshot.val === 'function' ? snapshot.val() : null) || lastComputedEdit;
+          if (updatedVal && typeof sincronizarProductoEnMemoria === 'function') {
+            sincronizarProductoEnMemoria(safeCode, updatedVal);
           }
           resolve(true);
         });

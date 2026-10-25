@@ -1,7 +1,5 @@
 // ============================================================
-// Águila Inventario Pro - refill-safe.js (V6 - FULL INTEGRATION)
-// Sincronizado con Excel, Promedios y Auditoría
-// OPTIMIZADO: Timeout de red y desbloqueo de interfaz (Modo Ferrari)
+// Águila Inventario Pro - Módulo: refill-safe.js
 // Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
@@ -533,6 +531,154 @@ function actualizarVisibilidadManualEntry() {
   }
 }
 
+// ============================================================
+// R2: SINCRONIZACIÓN INMEDIATA EN MEMORIA DE REABASTECIMIENTO
+// ============================================================
+function sincronizarStockEnMemoriaRefill(params) {
+  if (!params) return;
+  const {
+    targetCode,
+    mode,
+    movementType,
+    cajasConfirmadas,
+    bodegasAfectadas,
+    warehouse,
+    expiryDate,
+    product,
+    ppc,
+    selectedLoteId,
+    arrivalLoteId
+  } = params;
+
+  if (!window.INVENTORY_STATE) window.INVENTORY_STATE = {};
+  if (!Array.isArray(window.INVENTORY_STATE.productos)) {
+    window.INVENTORY_STATE.productos = [];
+  }
+
+  const cleanCode = String(targetCode || '').trim().replace(/[.#$\[\]/]/g, '_');
+  if (!cleanCode) return;
+
+  // Re-entrancy protection: Si window.sincronizarProductoEnMemoria ya actualizó este producto hace menos de 1500ms,
+  // evitamos mutar dos veces para prevenir doble conteo.
+  const justSynced = window.INVENTORY_STATE.__lastSyncedBarcode === cleanCode &&
+    (Date.now() - (window.INVENTORY_STATE.__lastSyncedAt || 0) < 1500);
+
+  if (justSynced) return;
+
+  const prodNombre = document.getElementById('refill-nombre')?.value.trim() || product?.nombre || 'Sin nombre';
+  const prodMarca = document.getElementById('refill-marca')?.value || product?.marca || 'Otra';
+  const piecesPerCase = Number(ppc || product?.piezasPorCaja || 24);
+
+  if (mode === 'entry' || mode === 'reception') {
+    const RECEPTION = window.INVENTORY_CORE?.RECEPTION_WAREHOUSE || "📥 Recepción";
+    const targetWh = (mode === 'reception') ? RECEPTION : (warehouse || 'General');
+    const normalizedWh = (typeof window.normalizarNombreBodega === 'function')
+      ? window.normalizarNombreBodega(targetWh)
+      : (typeof normalizarNombreBodega === 'function' ? normalizarNombreBodega(targetWh) : targetWh.trim());
+    const caducidad = (expiryDate && expiryDate !== 'sin-fecha') ? String(expiryDate).trim() : '';
+
+    let matchingLot = window.INVENTORY_STATE.productos.find(p => {
+      const pCode = String(p.codigoBarras || p.codigo || p.id || '').trim().replace(/[.#$\[\]/]/g, '_');
+      if (pCode.toLowerCase() !== cleanCode.toLowerCase()) return false;
+      if (arrivalLoteId && (p.id === arrivalLoteId || p.loteId === arrivalLoteId)) return true;
+      const pUbi = (typeof window.normalizarNombreBodega === 'function')
+        ? window.normalizarNombreBodega(p.ubicacion || p.bodega || '')
+        : (typeof normalizarNombreBodega === 'function' ? normalizarNombreBodega(p.ubicacion || p.bodega || '') : (p.ubicacion || p.bodega || '').trim());
+      const pCad = (p.fechaCaducidad || '').trim();
+      return pUbi.toLowerCase() === normalizedWh.toLowerCase() && pCad === caducidad;
+    });
+
+    if (matchingLot) {
+      const prevStock = parseFloat(matchingLot.stockTotal !== undefined ? matchingLot.stockTotal : (matchingLot.totalCajas !== undefined ? matchingLot.totalCajas : matchingLot.cajas)) || 0;
+      const nextStock = parseFloat((prevStock + cajasConfirmadas).toFixed(2));
+      matchingLot.stockTotal = nextStock;
+      matchingLot.totalCajas = nextStock;
+      matchingLot.cajas = nextStock;
+      matchingLot.stock = nextStock;
+    } else {
+      // Eliminar placeholders de stock 0 si existían para este producto
+      window.INVENTORY_STATE.productos = window.INVENTORY_STATE.productos.filter(p => {
+        const pCode = String(p.codigoBarras || p.codigo || p.id || '').trim().replace(/[.#$\[\]/]/g, '_');
+        if (pCode.toLowerCase() !== cleanCode.toLowerCase()) return true;
+        const s = parseFloat(p.stockTotal !== undefined ? p.stockTotal : (p.totalCajas !== undefined ? p.totalCajas : p.cajas)) || 0;
+        return s > 0;
+      });
+
+      const newLoteId = arrivalLoteId || `lote_${normalizedWh.replace(/[\s\W]+/g, '_')}_${caducidad || 'sin_fecha'}_${Date.now()}`;
+      window.INVENTORY_STATE.productos.push({
+        id: newLoteId,
+        loteId: newLoteId,
+        codigoBarras: cleanCode,
+        nombre: prodNombre,
+        marca: prodMarca,
+        piezasPorCaja: piecesPerCase,
+        ubicacion: normalizedWh,
+        bodega: normalizedWh,
+        fechaCaducidad: caducidad,
+        stockTotal: cajasConfirmadas,
+        totalCajas: cajasConfirmadas,
+        cajas: cajasConfirmadas,
+        stock: cajasConfirmadas,
+        _version: 'v3'
+      });
+    }
+
+    // Estampar sincronización local
+    window.INVENTORY_STATE.__lastSyncedBarcode = cleanCode;
+    window.INVENTORY_STATE.__lastSyncedAt = Date.now();
+  } else if (mode === 'exit' || mode === 'pieces') {
+    if (movementType === 'entrada_directa_anaquel') {
+      return;
+    }
+
+    const detalles = Array.isArray(bodegasAfectadas) && bodegasAfectadas.length > 0
+      ? bodegasAfectadas
+      : [{ loteId: selectedLoteId, bodega: warehouse, tomado: cajasConfirmadas }];
+
+    detalles.forEach(d => {
+      const taken = parseFloat(d.tomado) || 0;
+      if (taken <= 0) return;
+
+      let lotEntry = null;
+      if (d.loteId) {
+        lotEntry = window.INVENTORY_STATE.productos.find(p => {
+          const pCode = String(p.codigoBarras || p.codigo || p.id || '').trim().replace(/[.#$\[\]/]/g, '_');
+          return pCode.toLowerCase() === cleanCode.toLowerCase() && (p.id === d.loteId || p.loteId === d.loteId);
+        });
+      }
+      if (!lotEntry && d.bodega) {
+        lotEntry = window.INVENTORY_STATE.productos.find(p => {
+          const pCode = String(p.codigoBarras || p.codigo || p.id || '').trim().replace(/[.#$\[\]/]/g, '_');
+          const pUbi = (p.ubicacion || p.bodega || '').trim().toLowerCase();
+          return pCode.toLowerCase() === cleanCode.toLowerCase() && pUbi === d.bodega.trim().toLowerCase();
+        });
+      }
+      if (!lotEntry) {
+        lotEntry = window.INVENTORY_STATE.productos.find(p => {
+          const pCode = String(p.codigoBarras || p.codigo || p.id || '').trim().replace(/[.#$\[\]/]/g, '_');
+          return pCode.toLowerCase() === cleanCode.toLowerCase();
+        });
+      }
+
+      if (lotEntry) {
+        const currentStock = parseFloat(lotEntry.stockTotal !== undefined ? lotEntry.stockTotal : (lotEntry.totalCajas !== undefined ? lotEntry.totalCajas : lotEntry.cajas)) || 0;
+        const remaining = Math.max(0, parseFloat((currentStock - taken).toFixed(2)));
+        lotEntry.stockTotal = remaining;
+        lotEntry.totalCajas = remaining;
+        lotEntry.cajas = remaining;
+        lotEntry.stock = remaining;
+      }
+    });
+
+    // Estampar sincronización local
+    window.INVENTORY_STATE.__lastSyncedBarcode = cleanCode;
+    window.INVENTORY_STATE.__lastSyncedAt = Date.now();
+  }
+}
+
+window.sincronizarStockEnMemoriaRefill = sincronizarStockEnMemoriaRefill;
+window.sincronizarRefillEnMemoria = sincronizarStockEnMemoriaRefill;
+
 // 3. PROCESAMIENTO Y ACTUALIZACIÓN DE ANALÍTICA
 async function executeRefillOperation(operation) {
   const {
@@ -576,6 +722,7 @@ async function executeRefillOperation(operation) {
     let movementType;
     let origenStock = 'bodega';
     let stockBodegaDescontado = true;
+    let arrival = null;
 
     const targetCode = product.codigoBarras || product.codigo || product.id || '';
 
@@ -590,7 +737,7 @@ async function executeRefillOperation(operation) {
       const prodMarca = document.getElementById('refill-marca')?.value || product.marca || 'Gamesa';
 
       const saveFn = window.guardarProducto || (typeof guardarProducto === "function" ? guardarProducto : null);
-      const arrival = await saveFn({
+      arrival = await saveFn({
         codigoBarras: targetCode,
         nombre: prodNombre,
         marca: prodMarca,
@@ -683,12 +830,28 @@ async function executeRefillOperation(operation) {
         }
       }
 
+      // R2: Sincronización Inmediata en Memoria de Inventario
+      sincronizarStockEnMemoriaRefill({
+        targetCode,
+        mode,
+        movementType,
+        cajasConfirmadas,
+        bodegasAfectadas,
+        warehouse,
+        expiryDate,
+        product,
+        ppc,
+        selectedLoteId,
+        arrivalLoteId: (result?.detalle?.[0]?.loteId || arrival?.loteId)
+      });
+
       if (window.APP_STATE?.activeTab === 'analytics' && typeof window.renderAnalyticsUI === 'function') {
         window.renderAnalyticsUI();
       }
 
-      if (window.INVENTORY_CORE && typeof window.INVENTORY_CORE._unsubscribeInventario === 'function') {
-        if (typeof window.applyFiltersAndRender === 'function') window.applyFiltersAndRender();
+      // R2/R3: Reflejo Inmediato en la Interfaz (0ms Latencia)
+      if (typeof window.applyFiltersAndRender === 'function') {
+        window.applyFiltersAndRender();
       } else if (typeof window.loadInventory === 'function') {
         await window.loadInventory();
       }
