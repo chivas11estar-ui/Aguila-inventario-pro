@@ -1,143 +1,170 @@
-# 🦅 Águila Inventario Pro
+<div align="center">
+  <img src="avatar-aguila.png" alt="Águila Inventario Pro Logo" width="120" height="120" style="border-radius: 50%; box-shadow: 0 4px 12px rgba(0,0,0,0.15);" />
+  <h1>🦅 Águila Inventario Pro</h1>
+  <p><strong>PWA Empresarial de Control de Inventario Multi-Tienda y Multi-Lote para Promotores de Autoservicio</strong></p>
 
-> **Sistema PWA de Gestión de Inventario Multi-Tienda y Multi-Lote para Promotores de Autoservicio.**  
-> Alta velocidad en piso de ventas, sincronización en tiempo real con Firebase RTDB, escáner Google ML Kit, soporte offline completo e indexación web optimizada.
+  [![Demo en Vivo](https://img.shields.io/badge/🚀_Demo_en_Vivo-aguilainventario.netlify.app-00C7B7?style=for-the-badge)](https://aguilainventario.netlify.app)
 
-[![Netlify Status](https://api.netlify.com/api/v1/badges/e8fa5609-0d32-4d1a-8bb0-7c64a4da7992/deploy-status)](https://app.netlify.com/sites/aguilainventario/deploys)
-![Firebase](https://img.shields.io/badge/Firebase-Realtime__DB-orange?logo=firebase)
-![Auth](https://img.shields.io/badge/Firebase-Authentication-yellow?logo=firebase)
-![Google ML Kit](https://img.shields.io/badge/Google-ML__Kit__Barcode-red?logo=google)
-![PWA](https://img.shields.io/badge/PWA-Offline__First-blueviolet?logo=pwa)
-![Netlify](https://img.shields.io/badge/Netlify-Edge__Functions-00C7B7?logo=netlify)
-![Copyright](https://img.shields.io/badge/Copyright-©_2026_José_A._G._Betancourt-blue)
+  <br />
+
+  [![Netlify Deploy](https://img.shields.io/badge/Netlify-00C7B7?style=flat-square&logo=netlify&logoColor=white)](https://app.netlify.com/sites/aguilainventario/deploys)
+  [![Firebase RTDB](https://img.shields.io/badge/Firebase-RTDB-FFCA28?style=flat-square&logo=firebase&logoColor=black)](https://firebase.google.com/)
+  [![Firebase Auth](https://img.shields.io/badge/Firebase-Auth-orange?style=flat-square&logo=firebase&logoColor=white)](https://firebase.google.com/products/auth)
+  [![Google ML Kit](https://img.shields.io/badge/Google-ML__Kit__Barcode-EA4335?style=flat-square&logo=google&logoColor=white)](https://developers.google.com/ml-kit)
+  [![PWA Offline](https://img.shields.io/badge/PWA-Offline__First-5A0FC8?style=flat-square&logo=pwa&logoColor=white)](https://developer.mozilla.org/es/docs/Web/Progressive_web_apps)
+  [![Tailwind CSS](https://img.shields.io/badge/Tailwind-CSS-38B2AC?style=flat-square&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
+  [![Licencia](https://img.shields.io/badge/Copyright-©_2026_José_A._G._Betancourt-0052CC?style=flat-square)](#-autor-y-derechos-de-autor)
+</div>
 
 ---
 
 ## 📋 Tabla de Contenidos
-1. [Descripción General](#-descripción-general)
-2. [Características Principales](#-características-principales)
-3. [Arquitectura e Indexación Web (SEO / PWA)](#-arquitectura-e-indexación-web-seo--pwa)
-4. [Estructura del Proyecto](#-estructura-del-proyecto)
-5. [Tecnologías Utilizadas](#-tecnologías-utilizadas)
-6. [Instalación y Configuración](#-instalación-y-configuración)
-7. [Suites de Pruebas y Control de Calidad](#-suites-de-pruebas-y-control-de-calidad)
-8. [Autor y Propiedad Intelectual](#-autor-y-propiedad-intelectual)
+* [🦅 Descripción del Sistema](#-descripción-del-sistema)
+* [✨ Características y Módulos Clave](#-características-y-módulos-clave)
+* [🌐 Indexación Web, SEO y PWA](#-indexación-web-seo-y-pwa)
+* [🏗️ Arquitectura y Tecnologías](#️-arquitectura-y-tecnologías)
+* [📁 Estructura del Repositorio](#-estructura-del-repositorio)
+* [🚀 Guía de Instalación y Despliegue](#-guía-de-instalación-y-despliegue)
+* [🧪 Suites de Pruebas Automatizadas](#-suites-de-pruebas-automatizadas)
+* [👤 Autor y Derechos de Autor](#-autor-y-derechos-de-autor)
 
 ---
 
-## 🦅 Descripción General
+## 🦅 Descripción del Sistema
 
-**Águila Inventario Pro** es una Progressive Web App (PWA) de nivel empresarial diseñada para resolver las presiones operativas del promotor de autoservicio: recepciones de mercancía contra reloj, conteo físico en bodegas con mala cobertura de red, reabastecimiento continuo de anaqueles y control estricto de fechas de caducidad.
+**Águila Inventario Pro** es una Progressive Web App (PWA) de nivel profesional desarrollada para optimizar la jornada laboral de promotores de autoservicio en México. Diseñada bajo un estándar ergonómico que maximiza la velocidad en piso de ventas y bodegas, garantiza una captura ágil de mercancía incluso en condiciones de baja o nula cobertura celular.
 
-La aplicación opera bajo un modelo **multi-tienda por determinante** con sincronización en memoria de latencia cero y persistencia garantizada en la nube con Firebase.
-
----
-
-## ✨ Características Principales
-
-### 🏢 Gestión Multi-Tienda y Sesión Ágil
-* **Login sin fricción**: Autenticación rápida por correo y contraseña; la tienda asignada se asocia al perfil del usuario sin necesidad de teclear la determinante en cada inicio de sesión.
-* **Aislamiento por Determinante**: Las tiendas están 100% particionadas (`3-8` caracteres alfanuméricos) en Firebase RTDB mediante reglas de seguridad declarativas.
-* **Sesión offline y persistente**: Soporte para trabajar desconectado en pasillos o sótanos sin perder estado.
-
-### 📦 Inventario Inteligente y Control Multi-Lote
-* **Selector Dinámico de Bodegas**: El selector `#inventory-warehouse-select` muestra **exclusivamente las bodegas que tienen mercancía física activa (`cajas > 0`)**, eliminando el desorden de bodegas vacías.
-* **Desacoplamiento de Caducidades en Stock Cero**: Los productos agotados (`stock = 0`) no generan falsas alarmas de caducidad ni alertas rojas innecesarias en los KPIs.
-* **Edición Granular de Lotes**: Permite seleccionar y editar específicamente cualquier sub-lote de un producto sin afectar a los lotes restantes ni sobrescribir fechas futuras.
-* **KPIs Interactivos**: 4 tarjetas resumen (Total cajas, Con existencia, Agotados, Próximos a caducar/Caducados) que actúan como filtros instantáneos al toque.
-
-### 📥 Modo Ferrari (Recepción Ultrarrápida)
-* **Alta acumulativa inmediata**: Al escanear y registrar mercancía entrante en `📥 Recepción`, el stock global y las tarjetas se actualizan al instante (0ms de latencia en memoria).
-* **Consistencia atómica**: La mutación local optimista se reconcilia suavemente con el snapshot remoto de Firebase sin parpadeos ni duplicidad de lotes.
-
-### 🔄 Relleno Seguro y Salidas (`refill-safe.js`)
-* **Deducción precisa**: El reabastecimiento desde bodega descuenta el stock del lote seleccionado con protección contra doble clic y re-entrancia (<1500ms).
-* **Promedio Diario Inteligente**: Cálculo matemático dinámico con precisión de 1 decimal (ej. `4.5 pzs/día`), normalizando divisores de rotación desde el día 1 hasta una ventana de 30 días.
-
-### 🚚 Traspasos Atómicos entre Bodegas (`lote-mover.js`)
-* **Mover mercancía entre ubicaciones**: Traspaso seguro de lotes o fracciones de lote entre bodegas estándar o personalizadas con rollback inmediato si ocurre un fallo de red.
-
-### 📷 Escáner Profesional (Google ML Kit Barcode API)
-* **Detección instantánea**: Compatibilidad nativa con códigos EAN-13, UPC-A, Code 128, Data Matrix y QR.
-* **Retroalimentación sensitiva**: Sonido y vibración háptica al confirmar lectura.
-
-### 📊 Auditoría y Reportes Excel
-* **Conteo físico por bodega**: Compara existencias físicas contra inventario en sistema y genera reportes de discrepancia.
-* **Exportación Excel profesional**: Generación en cliente de hojas de cálculo `.xlsx` estructuradas con formato numérico contable.
+### 🎯 Problemas que resuelve en piso de ventas:
+1. **Pérdida de tiempo al recibir mercancía**: Entrada acumulativa ultrarrápida (*Modo Ferrari*) que actualiza totales y existencias en memoria a 0 milisegundos de latencia perceptible.
+2. **Desorden de bodegas vacías**: Filtro dinámico que presenta **únicamente las bodegas con mercancía activa (`cajas > 0`)**, eliminando la necesidad de desplazarse por listas de bodegas en cero.
+3. **Falsas alertas de caducidad**: Lógica inteligente de inventario que desacopla fechas en productos agotados (`stock = 0`), evitando alarmas falsas en los indicadores KPI.
+4. **Cálculo de rotación inexacto**: Promedios diarios de relleno calculados con precisión matemática de 1 decimal (ej. `4.5 pzs/día`), adaptando dinámicamente el divisor según los días reales de actividad.
+5. **Aislamiento multi-tienda estricto**: Cada tienda opera bajo una **determinante única** (3 a 8 caracteres alfanuméricos), impidiendo fugas o sobreescritura accidental entre sucursales.
 
 ---
 
-## 🌐 Arquitectura e Indexación Web (SEO / PWA)
+## ✨ Características y Módulos Clave
 
-El proyecto incluye soporte integral de estándares modernos para motores de búsqueda, rastreadores de Inteligencia Artificial y compatibilidad con tiendas de aplicaciones móviles:
+### 📦 1. Control de Inventario y Multi-Lote
+* **Selector Dinámico de Ubicaciones**: `#inventory-warehouse-select` lista exclusivamente bodegas con producto físico disponible, agrupando primero las bodegas estándar y luego las personalizadas.
+* **Tarjetas de Producto Ergonómicas**: Muestra de forma limpia el total de cajas, piezas sueltas, código de barras y desglose de lotes por fecha de vencimiento.
+* **Edición Granular de Sub-Lotes**: Posibilidad de modificar la fecha o el número de cajas de un lote específico sin alterar otros lotes del mismo producto.
+* **Cuadros KPI Interactivos**: 4 tarjetas superiores con filtro rápido por toque: *Total cajas*, *Con existencia*, *Agotados* y *Próximos a caducar/Caducados*.
 
-| Archivo / Endpoint | Función y Relevancia |
-| :--- | :--- |
-| [`manifest.json`](manifest.json) | Manifiesto PWA con configuración para instalación en Android, iOS y escritorio. |
-| [`service-worker.js`](service-worker.js) | Estrategia de caché *cache-first* para carga instantánea y operación sin conexión. |
-| [`google7a0829168ba6888e.html`](google7a0829168ba6888e.html) | Verificación de propiedad en **Google Search Console** y vinculación de dominio. |
-| [`sitemap.xml`](sitemap.xml) | Mapa del sitio XML con rutas públicas canónicas para indexación en Google. |
-| [`robots.txt`](robots.txt) | Directivas de rastreo para motores de búsqueda. |
-| [`llms.txt`](llms.txt) | Resumen semántico estructurado para indexación por modelos de lenguaje e IAs (ChatGPT, Gemini, Perplexity). |
-| [`privacy.html`](privacy.html) | Política de privacidad requerida para Google Search Console y Play Store (TWA). |
-| [`landing.html`](landing.html) | Página de bienvenida pública para presentación de la plataforma. |
-| [`playstore/`](playstore/) | Plantillas de `assetlinks.json` para empaquetado TWA (Trusted Web Activity) en Google Play. |
+### 📥 2. Modo Ferrari (Recepción Inmediata)
+* **Alta sincrónica en memoria**: Al ingresar mercancía a `📥 Recepción`, los contadores de marca, total global y dropdowns se actualizan en tiempo real antes de esperar la respuesta de red.
+* **Reconciliación inteligente**: Manejo anti-duplicidad con listeners `.on("value")` que descarta snapshots viejos sin generar duplicados.
+
+### 🔄 3. Relleno Seguro y Salidas (`refill-safe.js`)
+* **Deducción atómica de lote**: Descuenta piezas o cajas directamente de la bodega seleccionada con protección de re-entrancia (<1500ms) para evitar cobros dobles por clics repetidos.
+* **Consumo Diario de Alta Precisión**: División inteligente del histórico de movimientos de los últimos 30 días, mostrando siempre la cifra exacta con 1 decimal.
+
+### 🚚 4. Traspasos Atómicos entre Bodegas (`lote-mover.js`)
+* Permite reubicar cajas entre bodegas con validación estricta de existencias y reversión (*rollback*) automática si la transacción sufre un corte de conexión.
+
+### 📷 5. Escáner Óptico de Alta Velocidad (Google ML Kit)
+* Detección instantánea de códigos de barras (EAN-13, UPC-A, Code 128, Data Matrix, QR).
+* Notificación háptica (vibración) y tono auditivo de confirmación al escanear correctamente.
+
+### 📊 6. Auditoría de Tienda y Exportación a Excel
+* Comparativa en vivo de stock teórico vs. físico por bodega.
+* Generación de archivos Excel (`.xlsx`) estructurados directamente en el navegador del dispositivo móvil.
 
 ---
 
-## 📁 Estructura del Proyecto
+## 🌐 Indexación Web, SEO y PWA
+
+El repositorio implementa los estándares web más exigentes para posicionamiento en motores de búsqueda, indexación por modelos de IA y empaquetado para Google Play:
+
+| Archivo / Ruta | Descripción | Relevancia Técnica |
+| :--- | :--- | :--- |
+| [`manifest.json`](manifest.json) | Manifiesto PWA Web App | Instalabilidad nativa en Android, iOS, Windows y macOS. |
+| [`service-worker.js`](service-worker.js) | Service Worker con Caché | Modo offline y carga instantánea (*cache-first*). |
+| [`google7a0829168ba6888e.html`](google7a0829168ba6888e.html) | Verificación Google | Validación de dominio en **Google Search Console** y OAuth. |
+| [`sitemap.xml`](sitemap.xml) | Mapa del Sitio XML | Indexación de páginas canónicas públicas por motores de búsqueda. |
+| [`robots.txt`](robots.txt) | Directivas de Rastreo | Control de acceso para robots de búsqueda y bots web. |
+| [`llms.txt`](llms.txt) | Resumen Semántico para IA | Indexación optimizada para modelos LLM (ChatGPT, Gemini, Perplexity). |
+| [`privacy.html`](privacy.html) | Política de Privacidad | Cumplimiento regulatorio para PWA y Google Play Store. |
+| [`landing.html`](landing.html) | Landing Page Pública | Página informativa y presentación del producto. |
+| [`playstore/`](playstore/) | Metadatos Google Play | Configuración de Trusted Web Activity (TWA) para Play Store. |
+
+---
+
+## 🏗️ Arquitectura y Tecnologías
+
+```
+[ Cliente Móvil / PWA ] 
+       │
+       ├── Service Worker (Caché Offline / Assets locales)
+       ├── Scanner Engine (Google ML Kit Barcode Detector)
+       ├── UI Controllers (inventory-ui.js, analytics-ui.js, profile-ui.js)
+       └── Sincronización en Memoria (0ms latencia optimista)
+       │
+       ▼ (HTTPS / WebSockets)
+[ Firebase Cloud & Backend ]
+       ├── Firebase Authentication (Sesión persistente y multi-tienda)
+       ├── Realtime Database (Nodos particionados por determinante)
+       └── Netlify CDN & Edge Functions (Generación de frases y assets)
+```
+
+* **Frontend**: HTML5 Semántico, CSS3, JavaScript ES6+ Modular Vanilla (sin dependencias pesadas de framework), Tailwind CSS.
+* **Backend y Persistencia**: Firebase Authentication, Firebase Realtime Database.
+* **Seguridad**: Reglas declarativas en [`database.rules.json`](database.rules.json) con validación estricta de pertenencia a la determinante.
+* **Despliegue y CDN**: Netlify con cabeceras de seguridad CSP blindadas y reescritura SPA.
+
+---
+
+## 📁 Estructura del Repositorio
 
 ```
 APP AGUILA/
-├── index.html                           # Aplicación principal SPA / PWA
-├── landing.html                         # Página de aterrizaje pública
-├── privacy.html                         # Política de privacidad (Google / PWA)
-├── reset.html                           # Flujo de recuperación de contraseña
-├── google7a0829168ba6888e.html          # Token de verificación Google Search Console
-├── manifest.json                        # Manifiesto de PWA instalable
+├── index.html                           # Aplicación principal PWA (SPA)
+├── landing.html                         # Página de bienvenida pública
+├── privacy.html                         # Declaración de privacidad
+├── reset.html                           # Recuperación de contraseña
+├── google7a0829168ba6888e.html          # Token Google Search Console
+├── manifest.json                        # Manifiesto PWA instalable
 ├── service-worker.js                    # Service Worker con caché offline
-│
-├── sitemap.xml                          # Mapa de sitio para motores de búsqueda
+├── sitemap.xml                          # Mapa del sitio para buscadores
 ├── robots.txt                           # Reglas de indexación web
-├── llms.txt                             # Especificación semántica para agentes e IA
+├── llms.txt                             # Especificación semántica para IAs
 │
-├── styles.css                           # Estilos base de la interfaz
+├── styles.css                           # Hoja de estilos principal
 ├── custom-styles.css                    # Estilos complementarios y modo oscuro
-├── tailwind-built.css                   # Hoja de estilos compilada con Tailwind
+├── tailwind-built.css                   # Estilos compilados Tailwind
 │
-├── firebase-config.js                   # Inicialización del cliente Firebase SDK
-├── database.rules.json                  # Reglas de seguridad declarativas RTDB
+├── firebase-config.js                   # Configuración del SDK de Firebase
+├── database.rules.json                  # Reglas de seguridad de Realtime Database
 ├── firebase.json                        # Configuración de despliegue Firebase
-├── netlify.toml                         # Configuración de hosting y Edge Functions
+├── netlify.toml                         # Configuración de Netlify y cabeceras CSP
 │
-├── app-loader.js                        # Secuencia de arranque sincronizada
-├── app.js                               # Controlador central de la aplicación
-├── auth.js                              # Flujo de autenticación y validación de determinante
+├── app-loader.js                        # Inicializador de arranque sincronizado
+├── app.js                               # Orquestador general de la aplicación
+├── auth.js                              # Flujo de autenticación y determinante
 ├── login.js                             # Controlador de interfaz de inicio de sesión
-├── inventory-core.js                    # Núcleo de datos y transformaciones de inventario
-├── inventory-ui.js                      # Renderizado de tarjetas, modales y selector de bodegas
-├── inventory.js                         # Sincronización en tiempo real y cálculo de KPIs
-├── refill-safe.js                       # Reabastecimiento seguro, control de stock y salidas
-├── lote-mover.js                        # Traspasos atómicos de lotes entre bodegas
+├── inventory-core.js                    # Núcleo y modelos de datos de inventario
+├── inventory-ui.js                      # Renderizado de inventario, tarjetas y modales
+├── inventory.js                         # Sincronización remota y métricas de inventario
+├── refill-safe.js                       # Reabastecimiento seguro y salidas de anaquel
+├── lote-mover.js                        # Traspasos atómicos entre bodegas
 ├── audit.js                             # Módulo de auditoría física por bodega
-├── analytics.js                         # Algoritmos de promedios de venta y rotación
-├── analytics-ui.js                      # Visualización de analítica operativa
-├── excel-report.js                      # Generador de reportes en formato Excel (.xlsx)
+├── analytics.js                         # Algoritmos de consumo y promedios diarios
+├── analytics-ui.js                      # Interfaz de analítica y métricas
+├── excel-report.js                      # Generación de reportes Excel (.xlsx)
 ├── scanner-mlkit.js                     # Integración con Google ML Kit Barcode Detector
 ├── search-controller.js                 # Motor de búsqueda y filtrado de productos
-├── listener-manager.js                  # Gestor anti-fugas de listeners de Firebase
-├── security-utils.js                    # Sanitización de entradas y prevención XSS
+├── listener-manager.js                  # Gestor anti-fugas de listeners RTDB
+├── security-utils.js                    # Sanitización de datos y prevención de XSS
 ├── ui.js                                # Notificaciones (toasts) y modales comunes
-├── system.js                            # Diagnóstico del sistema y estado de conexión
-├── weather.js                           # Widget de clima para promotores
-├── phrases.js / ai-phrases.js           # Frases motivacionales dinámicas
-├── telemetry-auto.js                    # Telemetría de rendimiento
-├── qa-runtime.js                        # Compuerta de seguridad para emuladores locales
+├── system.js                            # Diagnóstico del sistema y estado de red
+├── weather.js                           # Widget meteorológico para promotores
+├── telemetry-auto.js                    # Monitor de rendimiento y telemetría
+├── qa-runtime.js                        # Compuerta de emuladores locales de prueba
 │
 ├── functions/                           # Cloud Functions de Firebase
-│   └── index.js                         # Funciones backend del sistema
+│   └── index.js                         # Backend de funciones cloud
 │
-├── netlify/functions/                   # Netlify Functions (generación de frases con IA)
+├── netlify/functions/                   # Serverless Functions de Netlify
 │   └── generate-phrase.mts
 │
 ├── playstore/                           # Metadatos para Google Play / TWA
@@ -145,28 +172,17 @@ APP AGUILA/
 │   └── assetlinks.template.json
 │
 └── tests/                               # Suites de verificación automatizada (100% PASS)
-    ├── qa-add-product-instant-totals.mjs      # Sincronización en memoria y Modo Ferrari
-    ├── qa-daily-refill-average.mjs            # Precisión decimal en promedios diarios
-    ├── qa-expiry-and-warehouse-selector.mjs   # Desacoplamiento de caducidades y selector
-    ├── qa-promoter-app-improvements.mjs       # Flujos de promotor, traspasos y KPIs
-    ├── qa-register-login-determinante.mjs     # Registro con determinante y login ágil
-    └── rules.test.mjs                         # Pruebas de reglas de seguridad Firebase
+    ├── qa-add-product-instant-totals.mjs      # Sincronización instantánea y Modo Ferrari
+    ├── qa-daily-refill-average.mjs            # Precisión de promedios diarios (1 decimal)
+    ├── qa-expiry-and-warehouse-selector.mjs   # Desacoplamiento de caducidades y bodegas
+    ├── qa-promoter-app-improvements.mjs       # Traspasos, KPIs y filtros de promotor
+    ├── qa-register-login-determinante.mjs     # Flujo de registro y autenticación
+    └── rules.test.mjs                         # Pruebas de reglas de seguridad RTDB
 ```
 
 ---
 
-## 🛠️ Tecnologías Utilizadas
-
-* **Frontend**: HTML5 Semántico, CSS3, JavaScript ES6+ Modular, Tailwind CSS.
-* **Caché y PWA**: Service Worker API, Cache Storage API, Web App Manifest.
-* **Backend y Base de Datos**: Firebase Realtime Database (RTDB), Firebase Authentication.
-* **APIs de Hardware**: Barcode Detection API (Google ML Kit), Web Vibration API, Web Audio API, Geolocation API.
-* **Infraestructura y CI/CD**: Netlify Hosting, Netlify Edge Functions, GitHub Actions.
-* **Reportes**: SheetJS (`xlsx`) para generación de libros de cálculo en el cliente.
-
----
-
-## 🚀 Instalación y Configuración
+## 🚀 Guía de Instalación y Despliegue
 
 ### 1. Clonar el Repositorio
 ```bash
@@ -175,7 +191,7 @@ cd Aguila-inventario-pro
 ```
 
 ### 2. Configurar Firebase
-Asegúrate de que [`firebase-config.js`](firebase-config.js) contenga las credenciales de tu proyecto Firebase:
+Verifica que las credenciales de tu proyecto en [`firebase-config.js`](firebase-config.js) correspondan a tu instancia activa:
 
 ```javascript
 const firebaseConfig = {
@@ -191,14 +207,14 @@ const firebaseConfig = {
 firebase.initializeApp(firebaseConfig);
 ```
 
-### 3. Ejecución Local
-Puedes servir la aplicación con cualquier servidor web estático:
+### 3. Servidor Local
+Para probar la app en tu equipo de desarrollo:
 
 ```bash
-# Con Python 3
+# Con Python 3:
 python -m http.server 8080
 
-# O con Node.js
+# Con Node.js:
 npx serve -l 8080 .
 ```
 
@@ -206,34 +222,39 @@ Abre en tu navegador: `http://localhost:8080`.
 
 ---
 
-## 🧪 Suites de Pruebas y Control de Calidad
+## 🧪 Suites de Pruebas Automatizadas
 
-El proyecto cuenta con suites de pruebas unitarias y de integración end-to-end con cobertura completa (100% de aprobación):
+El proyecto incluye un conjunto de pruebas end-to-end con 100% de tasa de éxito:
 
 ```bash
-# 1. Verificación de Lógica de Caducidades y Selector de Bodegas
+# 1. Selector de bodegas con mercancía y caducidades en stock cero
 node tests/qa-expiry-and-warehouse-selector.mjs
 
-# 2. Sincronización en Memoria de Totales Instantáneos y Modo Ferrari
+# 2. Sincronización en memoria de totales instantáneos y Modo Ferrari
 node tests/qa-add-product-instant-totals.mjs
 
-# 3. Precisión de Promedios Diarios de Relleno (con 1 decimal)
+# 3. Precisión de promedios diarios de consumo (1 decimal)
 node tests/qa-daily-refill-average.mjs
 
-# 4. Flujo de Registro con Determinante e Inicio de Sesión
+# 4. Flujo de inicio de sesión ágil y registro con determinante
 node tests/qa-register-login-determinante.mjs
 
-# 5. Mejoras de Promotor y Traspasos entre Bodegas
+# 5. Flujos de promotor, traspasos entre bodegas y KPIs
 node tests/qa-promoter-app-improvements.mjs
 ```
 
 ---
 
-## 👤 Autor y Propiedad Intelectual
+## 👤 Autor y Derechos de Autor
 
 **José A. G. Betancourt**  
 * 🐙 **GitHub**: [@chivas11estar-ui](https://github.com/chivas11estar-ui)  
-* 📧 **Contacto**: chivas11estar@gmail.com  
+* 📧 **Correo Electrónico**: chivas11estar@gmail.com  
 * 🌐 **Sitio Web Oficial**: [aguilainventario.netlify.app](https://aguilainventario.netlify.app)
 
-*Copyright © 2026 José A. G. Betancourt. Todos los derechos reservados.*
+---
+
+```
+Copyright © 2026 José A. G. Betancourt. Todos los derechos reservados.
+Queda prohibida la reproducción, distribución o modificación no autorizada de este software sin el consentimiento previo por escrito del autor.
+```
