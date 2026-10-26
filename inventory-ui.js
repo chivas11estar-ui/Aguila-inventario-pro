@@ -231,7 +231,7 @@ function renderBrandSection(marca, productos, targetId) {
       <div 
         data-brand-header 
         data-brand-name="${window.escapeHtml(marca)}"
-        class="aguila-brand-header"
+        class="aguila-brand-header ${isExpanded ? 'expanded' : ''}"
         style="
           background: ${finalBg} !important;
           color: ${finalText} !important;
@@ -241,7 +241,7 @@ function renderBrandSection(marca, productos, targetId) {
           display: flex;
           justify-content: space-between;
           align-items: center;
-          border: 1px solid var(--border);
+          border: 1.5px solid var(--border);
           border-radius: 18px;
           box-shadow: var(--shadow-glass);
         "
@@ -253,12 +253,12 @@ function renderBrandSection(marca, productos, targetId) {
           </span>
           <div style="display: flex; flex-direction: column;">
             <span style="font-size: 16px; font-weight: 800; letter-spacing: -0.02em;">${window.escapeHtml(marca)}</span>
-            <span style="font-size: 11px; opacity: 0.8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;">
+            <span class="brand-summary-badge" style="font-size: 11px; opacity: 0.85; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;">
               ${totales.totalProductos} productos • ${formatCajas(totales.totalCajas)} cajas
             </span>
           </div>
         </div>
-        <span data-brand-arrow class="material-icons-round" style="font-size: 20px; transition: transform 0.3s; pointer-events: none;">
+        <span data-brand-arrow class="material-icons-round brand-arrow-icon ${isExpanded ? 'rotated' : ''}" style="font-size: 20px; transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1); pointer-events: none; transform: ${isExpanded ? 'rotate(0deg)' : 'rotate(-90deg)'};">
           ${isExpanded ? 'expand_more' : 'chevron_right'}
         </span>
       </div>
@@ -320,7 +320,7 @@ function renderProductCard(product, targetId) {
   const expiryInfo = window.calculateExpiryInfo(product, window.BRAND_EXPIRY_CONFIG);
   
   const expiryTag = expiryInfo.text ? `
-    <div style="margin-top: 6px; display: flex; align-items: center; gap: 4px;">
+    <div class="expiry-capsule" style="margin-top: 8px; display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 9999px; background: ${expiryInfo.color}18; border: 1px solid ${expiryInfo.color}40;">
       <span class="material-icons-round" style="font-size: 14px; color: ${expiryInfo.color};">event_note</span>
       <span style="color: ${expiryInfo.color}; font-weight: 800; font-size: 11px; text-transform: uppercase; letter-spacing: 0.02em;">
         ${window.escapeHtml(expiryInfo.text)}
@@ -381,18 +381,18 @@ function renderProductCard(product, targetId) {
             </div>
 
             <!-- Dashboard de Ventas Sutil (Alto Contraste) -->
-            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-top:12px;">
-              <div style="background:var(--surface-dim); padding:8px 6px; border-radius:12px; text-align:center; border: 1.5px solid var(--border); box-shadow: var(--shadow-sm);">
-                <div style="font-size:10px; color:var(--primary); font-weight:900; text-transform:uppercase; letter-spacing:0.04em;">Día</div>
-                <div style="font-size:16px; font-weight:900; color:var(--text); margin-top:2px;">${dailyDisplay}</div>
+            <div class="product-metrics-grid" style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-top:12px;">
+              <div class="metric-chip metric-chip-day" style="background:var(--surface-dim); padding:8px 6px; border-radius:12px; text-align:center; border: 1.5px solid var(--border); box-shadow: var(--shadow-sm);">
+                <div class="metric-label" style="font-size:10px; color:var(--primary); font-weight:900; text-transform:uppercase; letter-spacing:0.04em;">Día</div>
+                <div class="metric-val" style="font-size:16px; font-weight:900; color:var(--text); margin-top:2px;">${dailyDisplay}</div>
               </div>
-              <div style="background:var(--surface-dim); padding:8px 6px; border-radius:12px; text-align:center; border: 1.5px solid var(--border); box-shadow: var(--shadow-sm);">
-                <div style="font-size:10px; color:var(--secondary); font-weight:900; text-transform:uppercase; letter-spacing:0.04em;">Sem</div>
-                <div style="font-size:16px; font-weight:900; color:var(--text); margin-top:2px;">${Math.round(Number(analytics.weekly) || 0)}</div>
+              <div class="metric-chip metric-chip-week" style="background:var(--surface-dim); padding:8px 6px; border-radius:12px; text-align:center; border: 1.5px solid var(--border); box-shadow: var(--shadow-sm);">
+                <div class="metric-label" style="font-size:10px; color:var(--secondary); font-weight:900; text-transform:uppercase; letter-spacing:0.04em;">Sem</div>
+                <div class="metric-val" style="font-size:16px; font-weight:900; color:var(--text); margin-top:2px;">${Math.round(Number(analytics.weekly) || 0)}</div>
               </div>
-              <div style="background:var(--surface-dim); padding:8px 6px; border-radius:12px; text-align:center; border: 1.5px solid var(--border); box-shadow: var(--shadow-sm);">
-                <div style="font-size:10px; color:#ec4899; font-weight:900; text-transform:uppercase; letter-spacing:0.04em;">Mes</div>
-                <div style="font-size:16px; font-weight:900; color:var(--text); margin-top:2px;">${Math.round(Number(analytics.monthly) || 0)}</div>
+              <div class="metric-chip metric-chip-month" style="background:var(--surface-dim); padding:8px 6px; border-radius:12px; text-align:center; border: 1.5px solid var(--border); box-shadow: var(--shadow-sm);">
+                <div class="metric-label" style="font-size:10px; color:#ec4899; font-weight:900; text-transform:uppercase; letter-spacing:0.04em;">Mes</div>
+                <div class="metric-val" style="font-size:16px; font-weight:900; color:var(--text); margin-top:2px;">${Math.round(Number(analytics.monthly) || 0)}</div>
               </div>
             </div>
 
@@ -401,11 +401,11 @@ function renderProductCard(product, targetId) {
         </div>
 
         <div class="product-stock" style="background: ${isOutOfStock ? 'var(--error-container)' : 'var(--primary-container)'}; color: white; box-shadow: var(--shadow-md);">
-          <div style="display: flex; flex-direction: column; align-items: center;">
-            <span style="font-size: 24px; font-weight: 900;">${formatCajas(product.totalCajas)}</span>
-            <span style="font-size: 10px; font-weight: 800; text-transform: uppercase; margin-top: -4px; opacity: 0.9;">cajas</span>
-            <div style="width: 24px; height: 1.5px; background: rgba(255,255,255,0.3); margin: 4px 0;"></div>
-            <span style="font-size: 11px; font-weight: 700;">${totalPiezas} pzs</span>
+          <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%;">
+            <span class="stock-boxes" style="font-size: 26px; font-weight: 900; line-height: 1;">${formatCajas(product.totalCajas)}</span>
+            <span class="stock-label" style="font-size: 10px; font-weight: 800; text-transform: uppercase; margin-top: -2px; opacity: 0.9;">cajas</span>
+            <div class="stock-divider" style="width: 28px; height: 1.5px; background: rgba(255,255,255,0.35); margin: 4px 0;"></div>
+            <span class="stock-pieces" style="font-size: 11px; font-weight: 800;">${totalPiezas} pzs</span>
           </div>
         </div>
       </div>
@@ -418,12 +418,12 @@ function renderProductCard(product, targetId) {
         }
 
         <!-- Acciones de Edición y Stock -->
-        <div style="margin-top: 16px; display: flex; gap: 10px;">
+        <div class="product-actions-grid" style="margin-top: 16px; display: flex; gap: 10px;">
           <button 
             type="button"
             onclick='${editAction}'
-            class="secondary"
-            style="flex: 1; padding: 10px; font-size: 13px; margin: 0; background: var(--surface-container); color: var(--text);"
+            class="secondary btn-edit-product"
+            style="flex: 1; min-height: 46px; padding: 10px 14px; font-size: 13.5px; font-weight: 800; margin: 0; background: var(--surface-container); color: var(--text); border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;"
           >
             <span class="material-icons-round" style="font-size:18px;">edit</span>
             Editar
@@ -433,8 +433,8 @@ function renderProductCard(product, targetId) {
             <button 
               type="button"
               data-resurtir
-              class="primary"
-              style="flex: 1.5; padding: 10px; font-size: 13px; margin: 0; background: var(--success);"
+              class="primary btn-resurtir-product"
+              style="flex: 1.5; min-height: 46px; padding: 10px 14px; font-size: 13.5px; font-weight: 800; margin: 0; background: var(--success); color: #ffffff; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;"
             >
               <span class="material-icons-round" style="font-size:18px;">add_shopping_cart</span>
               Resurtir
@@ -443,8 +443,8 @@ function renderProductCard(product, targetId) {
             <button 
               type="button"
               onclick='${moveAction}'
-              class="primary"
-              style="flex: 1.5; padding: 10px; font-size: 13px; margin: 0;"
+              class="primary btn-move-product"
+              style="flex: 1.5; min-height: 46px; padding: 10px 14px; font-size: 13.5px; font-weight: 800; margin: 0; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;"
             >
               <span class="material-icons-round" style="font-size:18px;">sync_alt</span>
               Mover
@@ -526,23 +526,23 @@ function renderMultipleWarehouses(productOrBodegas, salesAvgOrProductCode = 0) {
                   }).join('')}
                 </div>
               ` : ''}
-              <div style="display:flex; gap:8px; margin-top:8px;">
+              <div style="display:flex; gap:8px; margin-top:10px;">
                 <button
                   type="button"
                   onclick='event.stopPropagation(); window.editarProducto(${loteIdArg}, ${productCodeArg})'
-                  class="secondary"
-                  style="flex:1; min-height:38px; margin:0; padding:8px; font-size:12px; font-weight:700; background:var(--surface-container); color:var(--text); border:1px solid var(--border);"
+                  class="secondary btn-edit-product"
+                  style="flex:1; min-height:46px; margin:0; padding:10px 12px; font-size:13px; font-weight:800; background:var(--surface-container); color:var(--text); border:1px solid var(--border); border-radius:12px; display:inline-flex; align-items:center; justify-content:center; gap:6px;"
                 >
-                  <span class="material-icons-round" style="font-size:16px;">edit</span>
+                  <span class="material-icons-round" style="font-size:17px;">edit</span>
                   Editar
                 </button>
                 <button
                   type="button"
                   onclick='event.stopPropagation(); window.moverProducto && window.moverProducto(${loteIdArg}, ${productCodeArg})'
-                  class="primary"
-                  style="flex:1; min-height:38px; margin:0; padding:8px; font-size:12px; font-weight:700;"
+                  class="primary btn-move-product"
+                  style="flex:1; min-height:46px; margin:0; padding:10px 12px; font-size:13px; font-weight:800; border-radius:12px; display:inline-flex; align-items:center; justify-content:center; gap:6px;"
                 >
-                  <span class="material-icons-round" style="font-size:16px;">sync_alt</span>
+                  <span class="material-icons-round" style="font-size:17px;">sync_alt</span>
                   Mover
                 </button>
               </div>
@@ -931,10 +931,19 @@ function toggleBrandUI(brandName, containerId) {
       return;
     }
 
+    const header = section.querySelector('[data-brand-header]');
     const productsList = section.querySelector('[data-products-list]');
     const arrow = section.querySelector('[data-brand-arrow]');
 
     console.log(`  - Actualizando lista de productos:`, !!productsList, 'arrow:', !!arrow);
+
+    if (header) {
+      if (isExpanded) {
+        header.classList.add('expanded');
+      } else {
+        header.classList.remove('expanded');
+      }
+    }
 
     if (productsList) {
       productsList.style.display = isExpanded ? 'block' : 'none';
@@ -943,6 +952,12 @@ function toggleBrandUI(brandName, containerId) {
 
     if (arrow) {
       arrow.textContent = isExpanded ? 'expand_more' : 'chevron_right';
+      arrow.style.transform = isExpanded ? 'rotate(0deg)' : 'rotate(-90deg)';
+      if (isExpanded) {
+        arrow.classList.add('rotated');
+      } else {
+        arrow.classList.remove('rotated');
+      }
       console.log(`    Flecha cambiada a: ${isExpanded ? 'expand_more' : 'chevron_right'}`);
     }
   });
@@ -952,10 +967,26 @@ function applyBrandStates() {
   Object.keys(window.INVENTORY_STATE.marcasExpandidas).forEach(marca => {
     const isExpanded = window.INVENTORY_STATE.marcasExpandidas[marca];
     document.querySelectorAll(`[data-brand-section="${window.escapeHtml(marca)}"]`).forEach(section => {
+      const header = section.querySelector('[data-brand-header]');
       const productsList = section.querySelector('[data-products-list]');
       const arrow = section.querySelector('[data-brand-arrow]');
+      if (header) {
+        if (isExpanded) {
+          header.classList.add('expanded');
+        } else {
+          header.classList.remove('expanded');
+        }
+      }
       if (productsList) productsList.style.display = isExpanded ? 'block' : 'none';
-      if (arrow) arrow.textContent = isExpanded ? 'expand_more' : 'chevron_right';
+      if (arrow) {
+        arrow.textContent = isExpanded ? 'expand_more' : 'chevron_right';
+        arrow.style.transform = isExpanded ? 'rotate(0deg)' : 'rotate(-90deg)';
+        if (isExpanded) {
+          arrow.classList.add('rotated');
+        } else {
+          arrow.classList.remove('rotated');
+        }
+      }
     });
   });
 }
@@ -1035,7 +1066,9 @@ function renderInventorySummaryUI(resumen, activeStatus = 'todos', activeBodega 
     kpiContainer.innerHTML = `
       <div class="inventory-kpi-card ${activeStatus === 'con-existencia' ? 'active' : ''}" data-kpi-filter="con-existencia" role="button" tabindex="0">
         <div class="kpi-top">
-          <span class="material-icons-round kpi-icon" style="color: var(--success);">check_circle</span>
+          <div class="kpi-icon-wrap kpi-icon-con-existencia">
+            <span class="material-icons-round kpi-icon" style="color: var(--success);">check_circle</span>
+          </div>
           <span class="kpi-badge ok">${totalCajas} caj</span>
         </div>
         <div class="kpi-value">${resumen.conExistencia || 0}</div>
@@ -1044,7 +1077,9 @@ function renderInventorySummaryUI(resumen, activeStatus = 'todos', activeBodega 
 
       <div class="inventory-kpi-card ${activeStatus === 'agotados' ? 'active' : ''}" data-kpi-filter="agotados" role="button" tabindex="0">
         <div class="kpi-top">
-          <span class="material-icons-round kpi-icon" style="color: var(--error);">block</span>
+          <div class="kpi-icon-wrap kpi-icon-agotados">
+            <span class="material-icons-round kpi-icon" style="color: var(--error);">block</span>
+          </div>
           <span class="kpi-badge alert">0 stock</span>
         </div>
         <div class="kpi-value">${resumen.agotados || 0}</div>
@@ -1053,7 +1088,9 @@ function renderInventorySummaryUI(resumen, activeStatus = 'todos', activeBodega 
 
       <div class="inventory-kpi-card ${activeStatus === 'caducar' ? 'active' : ''}" data-kpi-filter="caducar" role="button" tabindex="0">
         <div class="kpi-top">
-          <span class="material-icons-round kpi-icon" style="color: var(--warning);">warning</span>
+          <div class="kpi-icon-wrap kpi-icon-caducar">
+            <span class="material-icons-round kpi-icon" style="color: var(--warning);">warning</span>
+          </div>
           ${resumen.caducados > 0 ? `<span class="kpi-badge expired">${resumen.caducados} vencidos</span>` : ''}
         </div>
         <div class="kpi-value">${caducarTotal}</div>
@@ -1062,7 +1099,9 @@ function renderInventorySummaryUI(resumen, activeStatus = 'todos', activeBodega 
 
       <div class="inventory-kpi-card ${activeStatus === 'todos' ? 'active' : ''}" data-kpi-filter="todos" role="button" tabindex="0">
         <div class="kpi-top">
-          <span class="material-icons-round kpi-icon" style="color: var(--primary);">inventory_2</span>
+          <div class="kpi-icon-wrap kpi-icon-todos">
+            <span class="material-icons-round kpi-icon" style="color: var(--primary);">inventory_2</span>
+          </div>
           <span class="kpi-badge total">${bodegasCount} bodegas</span>
         </div>
         <div class="kpi-value">${resumen.totalProductos || 0}</div>

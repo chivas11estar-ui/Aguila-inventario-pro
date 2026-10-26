@@ -1,8 +1,7 @@
 /* ============================================================
-   Águila Inventario Pro - Módulo: styles.css
-   Versión 8.0 | Indigo Horizon Design System
-   Copyright © 2026 José A. G. Betancourt
-   ============================================================ */
+// Águila Inventario Pro - Módulo: styles.css
+// Copyright © 2026 José A. G. Betancourt
+// ============================================================ */
 
 :root {
   /* ============================================
@@ -196,13 +195,15 @@ button:active { transform: scale(0.95); }
 }
 
 .product-stock {
-  width: 65px;
-  height: 65px;
+  min-width: 76px;
+  min-height: 72px;
   border-radius: var(--radius-md);
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
+  padding: 8px 10px;
 }
 
 /* ============================================
