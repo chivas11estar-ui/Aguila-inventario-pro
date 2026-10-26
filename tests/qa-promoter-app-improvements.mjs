@@ -1,3 +1,8 @@
+// ============================================================
+// Águila Inventario Pro - Módulo: tests/qa-promoter-app-improvements.mjs
+// Copyright © 2026 José A. G. Betancourt
+// ============================================================
+
 /**
  * ÁGUILA INVENTARIO PRO — SUITE DE PRUEBAS DE MEJORAS PARA PROMOTORES
  * Archivo: tests/qa-promoter-app-improvements.mjs
@@ -898,6 +903,7 @@ async function runSuite3_MerchandiseViewAndFilters() {
       'calculateInventorySummary debe estar definida en window (inventory.js)'
     );
 
+    const fechaProxima = new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0];
     const mockGroupedProducts = [
       {
         codigoBarras: '101',
@@ -911,7 +917,7 @@ async function runSuite3_MerchandiseViewAndFilters() {
         nombre: 'Prod Proximo a Caducar',
         marca: 'Sabritas',
         totalCajas: 5,
-        bodegas: [{ ubicacion: 'Botana 1', cajas: 5, fechaCaducidad: '2026-10-25' }] // Dentro de 4 días
+        bodegas: [{ ubicacion: 'Botana 1', cajas: 5, fechaCaducidad: fechaProxima }]
       },
       {
         codigoBarras: '103',
@@ -997,10 +1003,11 @@ async function runSuite3_MerchandiseViewAndFilters() {
     );
 
     // Preparar estado de inventario
+    const fechaProximaCaducidad = new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0];
     window.INVENTORY_STATE.productos = [
       { id: '1', nombre: 'Con Stock 1', cajas: 5, totalCajas: 5, codigoBarras: 'A1', bodega: 'Galleta 1' },
       { id: '2', nombre: 'Agotado 1', cajas: 0, totalCajas: 0, codigoBarras: 'A2', bodega: 'Galleta 1' },
-      { id: '3', nombre: 'Por Caducar 1', cajas: 3, totalCajas: 3, codigoBarras: 'A3', bodega: 'Galleta 1', fechaCaducidad: '2026-10-25' }
+      { id: '3', nombre: 'Por Caducar 1', cajas: 3, totalCajas: 3, codigoBarras: 'A3', bodega: 'Galleta 1', fechaCaducidad: fechaProximaCaducidad }
     ];
 
     // 1. Filtrar por con-existencia

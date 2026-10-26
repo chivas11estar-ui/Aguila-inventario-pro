@@ -424,11 +424,11 @@ function calculateInventorySummary(groupedProducts, brandConfig) {
         ? window.normalizarNombreBodega(rawUbi)
         : rawUbi.trim();
 
-      if (!bodegasMap[bName]) {
-        bodegasMap[bName] = { nombre: bName, cajas: 0, productosCount: 0 };
-      }
       const bCajas = parseFloat(b.cajas !== undefined ? b.cajas : b.stock) || 0;
       if (bCajas > 0) {
+        if (!bodegasMap[bName]) {
+          bodegasMap[bName] = { nombre: bName, cajas: 0, productosCount: 0 };
+        }
         bodegasMap[bName].cajas = parseFloat((bodegasMap[bName].cajas + bCajas).toFixed(2));
         bodegasMap[bName].productosCount++;
       }

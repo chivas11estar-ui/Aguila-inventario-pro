@@ -308,7 +308,8 @@ function renderProductCard(product, targetId) {
     ? `event.stopPropagation(); window.moverProducto && window.moverProducto(${firstBodegaIdArg}, ${productCodeArg})`
     : `if(typeof showToast==="function") showToast("Sin lote/bodega para mover","info")`;
 
-  const tieneMuchasBodegas = bodegas.length > 1;
+  const activeBodegas = bodegas.filter(b => (parseFloat(b.cajas != null ? b.cajas : b.stock) || 0) > 0);
+  const tieneMuchasBodegas = activeBodegas.length > 1;
   const totalCajas = parseFloat(product.totalCajas || product.cajas) || 0;
   const totalPiezas = parseInt(product.totalPiezas || product.piezas || product.piezasSueltas) || 0;
   const totalAntiguo = parseFloat(product.stockTotal) || 0;
@@ -559,7 +560,8 @@ function renderMultipleWarehouses(productOrBodegas, salesAvgOrProductCode = 0) {
 // ============================================================
 function renderSingleWarehouse(product, salesAvg = 0) {
   const bodegas = Array.isArray(product.bodegas) ? product.bodegas : [];
-  const bodega = bodegas[0];
+  const activeBodegas = bodegas.filter(b => (parseFloat(b.cajas != null ? b.cajas : b.stock) || 0) > 0);
+  const bodega = activeBodegas[0] || bodegas[0];
   const formattedSalesAvg = Math.round((Number(salesAvg) || 0) * 10) / 10;
   if (!bodega) {
     return `
@@ -1060,7 +1062,7 @@ function renderInventorySummaryUI(resumen, activeStatus = 'todos', activeBodega 
   const kpiContainer = document.getElementById('inventory-kpi-container');
   if (kpiContainer) {
     const caducarTotal = (resumen.proximosCaducar || 0) + (resumen.caducados || 0);
-    const bodegasCount = resumen.bodegas ? Object.keys(resumen.bodegas).length : 0;
+    const bodegasCount = resumen.bodegas ? Object.values(resumen.bodegas).filter(b => (parseFloat(b.cajas) || 0) > 0).length : 0;
     const totalCajas = typeof formatCajas === 'function' ? formatCajas(resumen.totalCajas) : (resumen.totalCajas || 0);
 
     kpiContainer.innerHTML = `
@@ -1140,30 +1142,42 @@ function renderInventorySummaryUI(resumen, activeStatus = 'todos', activeBodega 
     let selectHtml = `<option value="all">🏢 Todas las bodegas (${totalCajas} caj)</option>`;
     const renderedBodegas = new Set();
 
-    standardList.forEach(bName => {
-      renderedBodegas.add(bName.toLowerCase());
-      let bCajas = 0;
-      if (resumen.bodegas) {
-        if (resumen.bodegas[bName]) {
-          bCajas = resumen.bodegas[bName].cajas || 0;
-        } else {
-          const match = Object.values(resumen.bodegas).find(b => b.nombre && b.nombre.toLowerCase() === bName.toLowerCase());
-          if (match) bCajas = match.cajas || 0;
-        }
-      }
-      const formattedBoxes = typeof formatCajas === 'function' ? formatCajas(bCajas) : bCajas;
-      const icon = bName.includes('📥') ? '' : '📍 ';
-      selectHtml += `<option value="${escape(bName)}">${icon}${escape(bName)} (${formattedBoxes} caj)</option>`;
-    });
+    const bodegasConMercancia = [];
 
+    // Solo recolectar bodegas que tengan mercancía activa (cajas > 0)
     if (resumen.bodegas) {
       Object.values(resumen.bodegas).forEach(b => {
-        if (b.nombre && !renderedBodegas.has(b.nombre.toLowerCase())) {
-          renderedBodegas.add(b.nombre.toLowerCase());
-          const bCajas = typeof formatCajas === 'function' ? formatCajas(b.cajas) : (b.cajas || 0);
-          selectHtml += `<option value="${escape(b.nombre)}">📍 ${escape(b.nombre)} (${bCajas} caj)</option>`;
+        const c = parseFloat(b.cajas) || 0;
+        if (c > 0 && b.nombre) {
+          bodegasConMercancia.push({
+            nombre: b.nombre,
+            cajas: c
+          });
         }
       });
+    }
+
+    // Ordenar: primero las que están en standardList en su orden estándar, luego el resto alfabéticamente
+    bodegasConMercancia.sort((a, b) => {
+      const idxA = standardList.findIndex(s => s.toLowerCase() === a.nombre.toLowerCase());
+      const idxB = standardList.findIndex(s => s.toLowerCase() === b.nombre.toLowerCase());
+      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+      if (idxA !== -1) return -1;
+      if (idxB !== -1) return 1;
+      return a.nombre.localeCompare(b.nombre);
+    });
+
+    bodegasConMercancia.forEach(b => {
+      renderedBodegas.add(b.nombre.toLowerCase());
+      const formattedBoxes = typeof formatCajas === 'function' ? formatCajas(b.cajas) : b.cajas;
+      const icon = b.nombre.includes('📥') ? '' : '📍 ';
+      selectHtml += `<option value="${escape(b.nombre)}">${icon}${escape(b.nombre)} (${formattedBoxes} caj)</option>`;
+    });
+
+    // Si el usuario tenía seleccionada una bodega activa puntual que temporalmente no tiene mercancía, preservarla
+    if (!isAll && !renderedBodegas.has(activeBodega.toLowerCase())) {
+      const icon = activeBodega.includes('📥') ? '' : '📍 ';
+      selectHtml += `<option value="${escape(activeBodega)}">${icon}${escape(activeBodega)} (0 caj)</option>`;
     }
 
     warehouseSelect.innerHTML = selectHtml;
