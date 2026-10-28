@@ -441,12 +441,12 @@ function normalizeAIPhraseText(value) {
                             .replace(/\u00e2\u009c\u00a8/g, '✨')
                             .replace(/\u00f0\u009f\u008c\u009f/g, '⭐')
                             .replace(/\u00f0\u009f\u0092\u00aa/g, '💪')
-                            .replace(/\u00f0\u009f\u00a6\u0085/g, '')
+                            .replace(/\u00f0\u009f\u00a6\u0085/g, '🦅')
                             .replace(/\u00f0\u009f\u009a\u0080/g, '🚀')
                             .replace(/\u00f0\u009f\u008f\u0086/g, '🏆')
-                            .replace(/\u00f0\u009f\u0093\u0088/g, '')
-                            .replace(/\u00f0\u009f\u0092\u008e/g, '')
-                            .replace(/\u00f0\u009f\u008e\u00af/g, '')
+                            .replace(/\u00f0\u009f\u0093\u0088/g, '📈')
+                            .replace(/\u00f0\u009f\u0092\u008e/g, '💎')
+                            .replace(/\u00f0\u009f\u008e\u00af/g, '🎯')
                             .replace(/\s+/g, ' ')
                             .replace(/:\s+:/g, ':') // Fix dobles puntos si quedaron
                             .trim();

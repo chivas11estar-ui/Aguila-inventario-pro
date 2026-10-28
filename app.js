@@ -10,7 +10,7 @@ window.APP_STATE = window.APP_STATE || { activeTab: 'inventory' };
 window.addEventListener('online', () => {
   isOnline = true;
   updateOfflineStatus();
-  showToast('Conexion establecida', 'success');
+  showToast('Conexión establecida', 'success');
 });
 
 window.addEventListener('offline', () => {
@@ -27,9 +27,9 @@ function updateOfflineStatus() {
   if (icon) {
     icon.textContent = isOnline ? 'sensors' : 'sensors_off';
   } else {
-    btn.textContent = isOnline ? 'En linea' : 'Offline';
+    btn.textContent = isOnline ? 'En línea' : 'Offline';
   }
-  btn.title = isOnline ? 'En linea' : 'Sin conexion (Modo Offline)';
+  btn.title = isOnline ? 'En línea' : 'Sin conexión (Modo Offline)';
 }
 
 function switchTab(tabName, updateHash = true, isEdit = false) {
@@ -150,10 +150,10 @@ document.getElementById('btn-menu')?.addEventListener('click', () => {
 document.getElementById('btn-scanner')?.addEventListener('click', () => {
   if (typeof openScanner === 'function') {
     openScanner((barcode) => {
-      showToast(`Codigo detectado: ${barcode}`, 'success');
+      showToast(`Código detectado: ${barcode}`, 'success');
     });
   } else {
-    showToast('El escaner no esta disponible', 'error');
+    showToast('El escáner no está disponible', 'error');
   }
 });
 
@@ -162,11 +162,11 @@ document.getElementById('close-scanner')?.addEventListener('click', () => {
 });
 
 document.getElementById('btn-add-product')?.addEventListener('click', () => {
-  showToast('Funcion de agregar producto en desarrollo', 'info');
+  showToast('Función de agregar producto en desarrollo', 'info');
 });
 
 document.getElementById('btn-change-password')?.addEventListener('click', () => {
-  showToast('Funcion de cambiar contrasena en desarrollo', 'info');
+  showToast('Función de cambiar contraseña en desarrollo', 'info');
 });
 
 function initAppDomState() {

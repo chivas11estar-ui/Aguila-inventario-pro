@@ -58,7 +58,7 @@ function createMetricsGrid(data) {
             <div class="metric-card">
                 <span class="material-icons-round" style="color:var(--success);margin-bottom:8px;">fact_check</span>
                 <span class="metric-value">${data.audits}</span>
-                <span class="metric-label">Auditorias</span>
+                <span class="metric-label">Auditorías</span>
             </div>
             <div class="metric-card">
                 <span class="material-icons-round" style="color:var(--success);margin-bottom:8px;">sell</span>
@@ -222,7 +222,7 @@ function createProductSearchSection() {
             <h2><span class="material-icons-round" style="vertical-align:middle;color:var(--primary);">manage_search</span> Buscar Producto Individual</h2>
             <div class="search-controls">
                 <button onclick="openProductScanner()"><span class="material-icons-round">qr_code_scanner</span></button>
-                <input type="text" id="search-input" placeholder="Nombre o codigo de barras...">
+                <input type="text" id="search-input" placeholder="Nombre o código de barras...">
                 <button onclick="searchProduct()"><span class="material-icons-round">search</span></button>
             </div>
             <div id="search-results-container"></div>
@@ -235,7 +235,7 @@ function createProductSearchSection() {
  */
 window.openProductScanner = function() {
     if (typeof window.openScanner === 'function') {
-        window.showToast && window.showToast('Abriendo escaner...', 'info');
+        window.showToast && window.showToast('Abriendo escáner...', 'info');
         window.openScanner((codigo) => {
             const input = document.getElementById('search-input');
             if (input) {
@@ -244,7 +244,7 @@ window.openProductScanner = function() {
             }
         });
     } else {
-        window.showToast && window.showToast('Escaner no disponible', 'error');
+        window.showToast && window.showToast('Escáner no disponible', 'error');
         console.error('window.openScanner no esta definida');
     }
 };
@@ -285,7 +285,7 @@ function renderSearchResult(data) {
                     <span class="metric-label">pzs/mes (est.)</span>
                 </div>
             </div>
-            <p class="info-text" style="color: var(--on-primary); opacity: 0.7;">*Calculos basados en salidas de los ultimos 30 dias</p>
+            <p class="info-text" style="color: var(--on-primary); opacity: 0.7;">*Cálculos basados en salidas de los últimos 30 días</p>
         </div>
     `;
 }

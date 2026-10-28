@@ -5,132 +5,91 @@
 
 'use strict';
 
-// Limpia textos con codificacion rota antes de que lleguen a la consola.
-(function setupConsoleTextRepair() {
-    if (window.__aguilaConsoleTextRepair) return;
-    window.__aguilaConsoleTextRepair = true;
-
-    const decoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8') : null;
-    const methods = ['log', 'info', 'warn', 'error', 'debug'];
-
-    function repairText(value) {
-        if (typeof value !== 'string') return value;
-
-        let output = value;
-        for (let i = 0; i < 3; i++) {
-            if (!/[ÃÂâðÅ]/.test(output) || !decoder) break;
-
-            const bytes = Uint8Array.from(Array.from(output, char => char.charCodeAt(0) & 255));
-            const decoded = decoder.decode(bytes);
-            if (!decoded || decoded === output || decoded.includes('�')) break;
-            output = decoded;
-        }
-
-        return output
-            .replace(/\u00c2/g, '')
-            .replace(/\s+/g, ' ')
-            .trim();
-    }
-
-    methods.forEach(method => {
-        const original = console[method];
-        if (typeof original !== 'function') return;
-
-        console[method] = function repairedConsoleMethod(...args) {
-            original.apply(console, args.map(repairText));
-        };
-    });
-
-    window.cleanAppText = repairText;
-})();
-
-// Segunda capa para textos doblemente codificados por Windows-1252.
-(function setupConsoleTextRepairV2() {
-    if (window.__aguilaConsoleTextRepairV2) return;
-    window.__aguilaConsoleTextRepairV2 = true;
-
-    const decoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8', { fatal: false }) : null;
-    const methods = ['log', 'info', 'warn', 'error', 'debug'];
-    const windows1252 = {
-        0x20ac: 0x80, 0x201a: 0x82, 0x0192: 0x83, 0x201e: 0x84, 0x2026: 0x85,
-        0x2020: 0x86, 0x2021: 0x87, 0x02c6: 0x88, 0x2030: 0x89, 0x0160: 0x8a,
-        0x2039: 0x8b, 0x0152: 0x8c, 0x017d: 0x8e, 0x2018: 0x91, 0x2019: 0x92,
-        0x201c: 0x93, 0x201d: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97,
-        0x02dc: 0x98, 0x2122: 0x99, 0x0161: 0x9a, 0x203a: 0x9b, 0x0153: 0x9c,
-        0x017e: 0x9e, 0x0178: 0x9f
+// Limpieza segura de textos legados o datos externos sin alterar la consola nativa.
+// Sincronizado para preservar y restaurar emojis y acentos sin eliminaciones agresivas.
+(function setupAppTextCleaner() {
+    const MOJIBAKE_MAP = {
+        // Doble codificación Windows-1252 / UTF-8 para vocales acentuadas y eñes
+        '\u00c3\u0192\u00c2\u00a1': 'á',
+        '\u00c3\u0192\u00c2\u00a9': 'é',
+        '\u00c3\u0192\u00c2\u00ad': 'í',
+        '\u00c3\u0192\u00c2\u00b3': 'ó',
+        '\u00c3\u0192\u00c2\u00ba': 'ú',
+        '\u00c3\u0192\u00c2\u00b1': 'ñ',
+        '\u00c3\u0192\u00c2\u0081': 'Á',
+        '\u00c3\u0192\u00c2\u0089': 'É',
+        '\u00c3\u0192\u00c2\u008d': 'Í',
+        '\u00c3\u0192\u00c2\u0093': 'Ó',
+        '\u00c3\u0192\u00c2\u009a': 'Ú',
+        '\u00c3\u0192\u00e2\u20ac\u02dc': 'Ñ',
+        // Mojibake simple común (Latin-1 / UTF-8)
+        '\u00c3\u00a1': 'á',
+        '\u00c3\u00a9': 'é',
+        '\u00c3\u00ad': 'í',
+        '\u00c3\u00b3': 'ó',
+        '\u00c3\u00ba': 'ú',
+        '\u00c3\u00b1': 'ñ',
+        '\u00c3\u0081': 'Á',
+        '\u00c3\u0089': 'É',
+        '\u00c3\u008d': 'Í',
+        '\u00c3\u0093': 'Ó',
+        '\u00c3\u009a': 'Ú',
+        '\u00c3\u0091': 'Ñ',
+        '\u00c2\u00a1': '¡',
+        '\u00c2\u00bf': '¿',
+        // Emojis en Latin-1 / UTF-8
+        '\u00f0\u009f\u00a6\u0085': '🦅',
+        '\u00f0\u009f\u0093\u00a6': '📦',
+        '\u00f0\u009f\u0094\u0084': '🔄',
+        '\u00f0\u009f\u00a7\u00a9': '🧩',
+        '\u00e2\u009e\u0095': '➕',
+        '\u00f0\u009f\u008f\u008e\u00ef\u00b8\u008f': '🏎️',
+        '\u00f0\u009f\u008f\u008e': '🏎️',
+        '\u00e2\u009c\u0085': '✅',
+        '\u00e2\u009c\u0093': '✓',
+        '\u00e2\u009a\u0099\u00ef\u00b8\u008f': '⚙️',
+        '\u00e2\u009a\u00a1': '⚡',
+        '\u00e2\u0098\u0080\u00ef\u00b8\u008f': '☀️',
+        '\u00e2\u0084\u00b9\u00ef\u00b8\u008f': 'ℹ️',
+        '\u00e2\u0086\u0092': '->',
+        '\u00e2\u20ac\u00a6': '...',
+        '\u00f0\u009f\u009a\u0080': '🚀',
+        '\u00f0\u009f\u008f\u0086': '🏆',
+        '\u00f0\u009f\u0093\u0088': '📈',
+        '\u00f0\u009f\u0092\u008e': '💎',
+        '\u00f0\u009f\u008e\u00af': '🎯',
+        '\u00e2\u009c\u00a8': '✨',
+        '\u00f0\u009f\u008c\u009f': '⭐',
+        '\u00f0\u009f\u0092\u00aa': '💪',
+        '\u00f0\u009f\u009b\u00a1\u00ef\u00b8\u008f': '🛡️',
+        '\u00f0\u009f\u009b\u00a1': '🛡️',
+        // Emojis en CP1252 / UTF-8
+        '\u00f0\u0178\u00a6\u2026': '🦅',
+        '\u00f0\u0178\u201c\u00a6': '📦',
+        '\u00f0\u0178\u201d\u201e': '🔄',
+        '\u00f0\u0178\u00a7\u00a9': '🧩',
+        '\u00e2\u017e\u2022': '➕',
+        '\u00e2\u0153\u2026': '✅',
+        '\u00e2\u0153\u201c': '✓'
     };
 
-    function toWindows1252Bytes(text) {
-        return Uint8Array.from(Array.from(text, char => {
-            const code = char.charCodeAt(0);
-            if (code <= 0xff) return code;
-            return windows1252[code] ?? 0x3f;
-        }));
-    }
+    const mojibakeRegex = new RegExp(Object.keys(MOJIBAKE_MAP).map(k => k.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')).join('|'), 'g');
 
-    function repairTextV2(value) {
+    window.cleanAppText = function cleanAppText(value) {
         if (typeof value !== 'string') return value;
-
-        let output = value;
-        for (let i = 0; i < 3; i++) {
-            if (!/[ÃÂâðÅ]/.test(output) || !decoder) break;
-
-            const decoded = decoder.decode(toWindows1252Bytes(output));
-            if (!decoded || decoded === output) break;
-            output = decoded;
-        }
-
-        return output
-            .replace(/ÃƒÂ¡/g, 'á')
-            .replace(/ÃƒÂ©/g, 'é')
-            .replace(/ÃƒÂ­/g, 'í')
-            .replace(/ÃƒÂ³/g, 'ó')
-            .replace(/ÃƒÂº/g, 'ú')
-            .replace(/ÃƒÂ±/g, 'ñ')
-            .replace(/ÃƒÂ/g, 'Á')
-            .replace(/ÃƒÂ‰/g, 'É')
-            .replace(/ÃƒÂ/g, 'Í')
-            .replace(/ÃƒÂ“/g, 'Ó')
-            .replace(/ÃƒÂš/g, 'Ú')
-            .replace(/Ãƒâ€˜/g, 'Ñ')
-            .replace(/Ã¡/g, 'á')
-            .replace(/Ã©/g, 'é')
-            .replace(/Ã­/g, 'í')
-            .replace(/Ã³/g, 'ó')
-            .replace(/Ãº/g, 'ú')
-            .replace(/Ã±/g, 'ñ')
-            .replace(/Ã/g, 'Á')
-            .replace(/Ã‰/g, 'É')
-            .replace(/Ã/g, 'Í')
-            .replace(/Ã“/g, 'Ó')
-            .replace(/Ãš/g, 'Ú')
-            .replace(/Ã‘/g, 'Ñ')
-            .replace(/âœ…/g, '')
-            .replace(/âœ“/g, '')
-            .replace(/âš™ï¸/g, '')
-            .replace(/âš¡/g, '')
-            .replace(/â˜€ï¸/g, '')
-            .replace(/â„¹ï¸/g, '')
-            .replace(/â†’/g, '->')
-            .replace(/â€¦/g, '...')
-            .replace(/ðŸ[\s\S]{0,3}/g, '')
-            .replace(/\u00c2/g, '')
-            .replace(/\u00a0/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim();
-    }
-
-    methods.forEach(method => {
-        const previous = console[method];
-        if (typeof previous !== 'function') return;
-
-        console[method] = function repairedConsoleMethodV2(...args) {
-            previous.apply(console, args.map(repairTextV2));
-        };
-    });
-
-    window.cleanAppText = repairTextV2;
+        if (!mojibakeRegex.test(value)) return value;
+        return value.replace(mojibakeRegex, matched => MOJIBAKE_MAP[matched] || matched);
+    };
 })();
+
+// Deprecación formal de interceptores de consola (métodos nativos no modificados)
+function setupConsoleTextRepair() {
+    // Deprecated: los métodos de consola nativos no se modifican.
+}
+
+function setupConsoleTextRepairV2() {
+    // Deprecated: los métodos de consola nativos no se modifican.
+}
 
 // Consola limpia para uso diario: activa DEBUG para ver todo.
 (function setupQuietProductionConsole() {
