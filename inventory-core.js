@@ -752,7 +752,9 @@ async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) 
     if (!producto || !producto.lotes || producto.lotes.length === 0) {
       throw new Error('Producto sin lotes disponibles');
     }
-    loteId = producto.lotes[0].loteId;
+    // AG-01: preferir un lote con stock > 0; si todos están en cero, el primero
+    const loteConStock = producto.lotes.find(l => (parseFloat(l && l.stock) || 0) > 0);
+    loteId = (loteConStock || producto.lotes[0]).loteId;
   }
 
   const productRef = firebase.database().ref(`productos/${det}/${safeCode}`);
@@ -787,6 +789,8 @@ async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) 
         let resultado = stock;
 
         if (operacion === 'restar') {
+            // AG-03: bloquear salidas cuando el stock del lote es cero/negativo
+            if (stock <= 0) return undefined;
             resultado = stock - qty;
             if (resultado < -0.01) return undefined;
         } else if (operacion === 'sumar') {
@@ -804,10 +808,17 @@ async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) 
             current.totalPiezas = Math.round(resultado * (parseInt(ppc, 10) || 1));
             current.stock = resultado;
         } else {
-            if (lotes[loteId]) {
-                lotes[loteId].stock = resultado;
-                lotes[loteId].actualizado = firebase.database.ServerValue.TIMESTAMP;
+            // AG-01: si el lote no existe aún (ej. carrera o lote nuevo), crearlo
+            // para no descartar la cantidad sumada en silencio
+            if (!lotes[loteId]) {
+                lotes[loteId] = {
+                    bodega: 'General',
+                    fechaCaducidad: 'sin-fecha',
+                    stock: 0
+                };
             }
+            lotes[loteId].stock = resultado;
+            lotes[loteId].actualizado = firebase.database.ServerValue.TIMESTAMP;
             
             const totals = computeProductTotals(lotes, ppc);
             current.stockTotal = totals.stockTotal;
@@ -867,9 +878,13 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
       const lotesOrdenados = Object.entries(current.lotes)
         .map(([loteId, lote]) => ({ loteId, ...(lote || {}) }))
         .sort((a, b) => {
-          if (!a.fechaCaducidad) return 1;
-          if (!b.fechaCaducidad) return -1;
-          return new Date(a.fechaCaducidad) - new Date(b.fechaCaducidad);
+          // AG-05: 'sin-fecha' cuenta como sin fecha (va al final) para FEFO estable
+          const fa = (a.fechaCaducidad && a.fechaCaducidad !== 'sin-fecha') ? a.fechaCaducidad : '';
+          const fb = (b.fechaCaducidad && b.fechaCaducidad !== 'sin-fecha') ? b.fechaCaducidad : '';
+          if (!fa && !fb) return 0;
+          if (!fa) return 1;
+          if (!fb) return -1;
+          return new Date(fa) - new Date(fb);
         });
 
       stockDisponible = lotesOrdenados.reduce((sum, lote) => sum + (parseFloat(lote.stock) || 0), 0);
@@ -1119,16 +1134,25 @@ async function reubicarStockAuditoria({ codigoBarras, bodegaDestino, cajasContad
         }
       }
 
-      // CONSOLIDAR: Borrar todos los demás lotes residuales de ESTA MISMA bodega
+      // CONSOLIDAR (AG-02): conservar los lotes de ESTA bodega con fecha distinta
+      // (no se borran); solo se eliminan residuales vacíos. El lote destino se
+      // ajusta para que el total absoluto de la bodega siga siendo conteoFinal.
+      let stockOtrosLotesBodegaDest = 0;
       Object.keys(lotes).forEach(k => {
         const l = lotes[k];
         if (l && normFn(l.bodega).toLowerCase() === bDestNorm.toLowerCase() && k !== destKey) {
-          delete lotes[k];
+          const s = parseFloat(l.stock) || 0;
+          if (s > 0) {
+            stockOtrosLotesBodegaDest += s;
+          } else {
+            delete lotes[k];
+          }
         }
       });
 
-      // Sobrescribir con el conteo final absoluto
-      lotes[destKey] = { ...lotes[destKey], stock: conteoFinal, actualizado: ahora, fechaCaducidad: targetFecha };
+      // Sobrescribir con el conteo final absoluto, restando lo conservado
+      const stockDestFinal = Math.max(0, parseFloat((conteoFinal - stockOtrosLotesBodegaDest).toFixed(2)));
+      lotes[destKey] = { ...lotes[destKey], stock: stockDestFinal, actualizado: ahora, fechaCaducidad: targetFecha };
 
       auditoriaMetadata = {
         destLoteId: destKey, cajasContadas: conteoFinal, stockDestinoPrevio: stockDestActual,

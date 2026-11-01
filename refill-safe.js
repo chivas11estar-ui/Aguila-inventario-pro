@@ -964,7 +964,16 @@ window.handleRefillSubmitSafe = function(event) {
       return { success: false, reason: 'INVALID_QUANTITY', error };
     }
     
-    const pieces = parseInt(document.getElementById('refill-pieces').value) || 0;
+    const pieces = parseInt(document.getElementById('refill-pieces').value, 10) || 0;
+    // AG-04: no aceptar piezas negativas ni cantidades iguales/mayores a una caja
+    if (pieces < 0) {
+      showToast('⚠️ Piezas no puede ser negativo', 'warning');
+      return { success: false, reason: 'INVALID_QUANTITY' };
+    }
+    if (pieces >= ppc) {
+      showToast('⚠️ Piezas debe ser menor que ' + ppc + ' (piezas por caja). Usa Cajas.', 'warning');
+      return { success: false, reason: 'INVALID_QUANTITY' };
+    }
     const totalCajas = parseFloat((boxes + (pieces / ppc)).toFixed(2));
 
     if (totalCajas <= 0) {
