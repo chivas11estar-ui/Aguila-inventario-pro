@@ -399,11 +399,11 @@ function procesarMetricas(fechaHoy) {
         const stats = statsPerProduct[key];
         
         const monthlyTotal = stats.last30DaysPieces;
+        // Promedio diario = piezas rellenadas en el mes / 30 días del mes (divisor fijo)
+        const activeDays = 30;
         let dailyAvg = 0;
-        let activeDays = 1;
 
         if (monthlyTotal > 0) {
-            activeDays = calculateActiveCalendarDays(stats.earliestDateKey, fechaHoy);
             dailyAvg = Math.round((monthlyTotal / activeDays) * 10) / 10;
         }
 

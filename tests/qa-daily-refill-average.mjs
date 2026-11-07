@@ -4,7 +4,7 @@
  *
  * Cobertura de Requerimientos:
  * R1. Carga inicial única en auth.js y actualización instantánea en memoria tras refill sin descargas Firebase
- * R2. Promedio diario inteligente (divisor por días reales activos hasta 30 días) y precisión de 1 decimal en toda la UI
+ * R2. Promedio diario (divisor fijo de 30 días del mes) y precisión de 1 decimal en toda la UI
  * R3. Normalización de fechas en movimientos ({ fecha: numeric }) y verificación integral
  */
 
@@ -470,9 +470,9 @@ function getDaysAgoDateString(daysAgo, baseDate = new Date()) {
   // ---------------------------------------------------------------------------
   // SUITE 1: Exactitud Matemática del Divisor Inteligente y Precisión de 1 Decimal (R2)
   // ---------------------------------------------------------------------------
-  const s1 = startSuite('Suite 1: Exactitud Matemática del Divisor Inteligente y Precisión de 1 Decimal (R2)');
+  const s1 = startSuite('Suite 1: Exactitud Matemática del Divisor Fijo de 30 Días y Precisión de 1 Decimal (R2)');
 
-  await runTest(s1, '1.1 Día 1: primer movimiento registrado hoy (10 piezas) calcula promedio diario = 10 y divisor = 1', async () => {
+  await runTest(s1, '1.1 Día 1: primer movimiento registrado hoy (10 piezas) calcula promedio diario = 0.3 y divisor = 30', async () => {
     const { sandbox } = createDailyAverageHarness();
     const hoyStr = sandbox.getLocalDateString(new Date());
 
@@ -492,13 +492,13 @@ function getDaysAgoDateString(daysAgo, baseDate = new Date()) {
 
     const stats = sandbox.ANALYTICS_STATE.resumen.analyticsPerProduct['75010001'];
     assert.ok(stats, 'Debe existir estadísticas para el producto 75010001');
-    assert.equal(stats.daily, 10, 'El promedio diario en Día 1 debe ser exactamente 10 (10 / 1)');
-    assert.equal(stats.activeDays, 1, 'Días activos debe ser exactamente 1 en Día 1');
+    assert.equal(stats.daily, 0.3, 'El promedio diario en Día 1 debe ser exactamente 0.3 (10 / 30)');
+    assert.equal(stats.activeDays, 30, 'El divisor debe ser exactamente 30 en Día 1');
     assert.equal(stats.monthly, 10, 'Total mensual de piezas debe ser 10');
-    assert.equal(stats.weekly, 70, 'Ritmo semanal debe ser 70 (10 * 7)');
+    assert.equal(stats.weekly, 2, 'Ritmo semanal debe ser 2 (0.3 * 7 redondeado)');
   });
 
-  await runTest(s1, '1.2 Escalera temporal completa desde Día 1 hasta Día 30: cálculo con precisión de 1 decimal', async () => {
+  await runTest(s1, '1.2 Divisor fijo de 30 días: cualquier antigüedad hasta 30 días da el mismo promedio diario', async () => {
     const { sandbox } = createDailyAverageHarness();
     const hoy = new Date();
     const hoyStr = sandbox.getLocalDateString(hoy);
@@ -525,9 +525,9 @@ function getDaysAgoDateString(daysAgo, baseDate = new Date()) {
 
       sandbox.procesarMetricas(hoyStr);
       const res = sandbox.ANALYTICS_STATE.resumen.analyticsPerProduct[code];
-      const expectedDaily = Math.round((10 / N) * 10) / 10;
-      assert.equal(res.daily, expectedDaily, `Día ${N}: 10/${N} esperado=${expectedDaily}, calculado=${res.daily}`);
-      assert.equal(res.activeDays, N, `Día ${N}: activeDays esperado=${N}, calculado=${res.activeDays}`);
+      const expectedDaily = Math.round((10 / 30) * 10) / 10;
+      assert.equal(res.daily, expectedDaily, `Día ${N}: 10/30 esperado=${expectedDaily}, calculado=${res.daily}`);
+      assert.equal(res.activeDays, 30, `Día ${N}: activeDays esperado=30, calculado=${res.activeDays}`);
     }
   });
 
@@ -568,7 +568,7 @@ function getDaysAgoDateString(daysAgo, baseDate = new Date()) {
 
     // Producto A: 10 piezas en 30 días -> 10 / 30 = 0.333... -> 0.3 pzs/día (antes daba 0)
     // Producto B: 4 piezas en 30 días -> 4 / 30 = 0.133... -> 0.1 pzs/día (antes daba 0)
-    // Producto C: 1 pieza en el día 1 -> 1 / 1 = 1.0 pzs/día
+    // Producto C: 1 pieza en el día 1 -> 1 / 30 = 0.0 pzs/día
     sandbox.ANALYTICS_STATE.movimientos = [
       {
         tipo: 'salida',
@@ -604,7 +604,7 @@ function getDaysAgoDateString(daysAgo, baseDate = new Date()) {
 
     assert.equal(stats10.daily, 0.3, '10 pzs en 30 días debe ser 0.3 pzs/día, no 0');
     assert.equal(stats4.daily, 0.1, '4 pzs en 30 días debe ser 0.1 pzs/día, no 0');
-    assert.equal(stats1.daily, 1.0, '1 pz en día 1 debe ser 1.0 pzs/día');
+    assert.equal(stats1.daily, 0, '1 pz en día 1 debe ser 0 pzs/día (1 / 30 = 0.0)');
   });
 
   await runTest(s1, '1.5 Producto sin movimientos en la ventana de análisis reporta 0 pzs/día limpiamente', async () => {
@@ -694,7 +694,7 @@ function getDaysAgoDateString(daysAgo, baseDate = new Date()) {
     const stats = sandbox.ANALYTICS_STATE.resumen.analyticsPerProduct['emp_vai'];
     assert.ok(stats, 'Debe existir registro en analyticsPerProduct');
     assert.equal(stats.monthly, 48, 'Debe derivar 48 piezas de 2 cajas * 24 ppc');
-    assert.equal(stats.daily, 48, 'Promedio diario debe ser 48 pzs/día');
+    assert.equal(stats.daily, 1.6, 'Promedio diario debe ser 1.6 pzs/día (48 / 30)');
     assert.equal(sandbox.ANALYTICS_STATE.resumen.piezasMovidasHoy, 48, 'piezasMovidasHoy debe reflejar 48 piezas derivadas');
   });
 
@@ -769,7 +769,7 @@ function getDaysAgoDateString(daysAgo, baseDate = new Date()) {
         productoCodigo: 'CHOKIS_1',
         marca: 'Gamesa',
         piezasMovidas: 10,
-        fecha: hoyStr // Día 1: 10 pzs / 1 día = 10 pzs/día
+        fecha: hoyStr // 10 pzs / 30 días = 0.3 pzs/día
       },
       {
         tipo: 'salida',
@@ -784,7 +784,7 @@ function getDaysAgoDateString(daysAgo, baseDate = new Date()) {
     sandbox.procesarMetricas(hoyStr);
     const html = sandbox.createTopByBrandSection(sandbox.ANALYTICS_STATE.resumen.dailyAveragePiecesPerProduct);
 
-    assert.ok(html.includes('10 pzs/dia'), 'Debe mostrar 10 pzs/dia para Chokis Oro');
+    assert.ok(html.includes('0.3 pzs/dia'), 'Debe mostrar 0.3 pzs/dia para Chokis Oro');
     assert.ok(html.includes('0.5 pzs/dia'), 'Debe mostrar 0.5 pzs/dia para Emperador Plata sin truncar a 0');
   });
 
@@ -992,7 +992,7 @@ function getDaysAgoDateString(daysAgo, baseDate = new Date()) {
       bodegas: [{ bodega: 'Galleta 1', stock: 5 }]
     });
 
-    assert.ok(cardHtml.includes('>20</div>'), 'Tarjeta de Stock debe mostrar el promedio calculado (20 pzs/día) desde el primer renderizado');
+    assert.ok(cardHtml.includes('>0.7</div>'), 'Tarjeta de Stock debe mostrar el promedio calculado (0.7 pzs/día) desde el primer renderizado');
   });
 
   await runTest(s3, '3.3 Navegar a la pestaña Datos no vuelve a consultar Firebase si el estado está fresco (<60s)', async () => {
@@ -1172,7 +1172,7 @@ function getDaysAgoDateString(daysAgo, baseDate = new Date()) {
     // 3. Validar actualización de promedio diario
     const prodStats = res.analyticsPerProduct['75010001'];
     assert.ok(prodStats, 'analyticsPerProduct debe tener el producto');
-    assert.equal(prodStats.daily, 48, 'Día 1: promedio diario debe ser 48 pzs/día');
+    assert.equal(prodStats.daily, 1.6, 'Día 1: promedio diario debe ser 1.6 pzs/día (48 / 30)');
 
     // 4. VERIFICACIÓN CRÍTICA DE ANCHO DE BANDA:
     // La confirmación del relleno no debe haber ejecutado NINGUNA lectura .once('value') a movimientos/99922
@@ -1289,7 +1289,7 @@ function getDaysAgoDateString(daysAgo, baseDate = new Date()) {
 
     assert.equal(opResult.success, true);
     assert.ok(sandbox.ANALYTICS_STATE.resumen.analyticsPerProduct['750998877'], 'Debe existir estadísticas para el código 750998877');
-    assert.equal(sandbox.ANALYTICS_STATE.resumen.analyticsPerProduct['750998877'].daily, 30);
+    assert.equal(sandbox.ANALYTICS_STATE.resumen.analyticsPerProduct['750998877'].daily, 1);
   });
 
   await runTest(s4, '4.6 executeRefillOperation con stock en lote y código sin codigoBarras deduce stock y actualiza analítica', async () => {
@@ -1339,7 +1339,7 @@ function getDaysAgoDateString(daysAgo, baseDate = new Date()) {
     });
 
     assert.equal(opResult.success, true, 'La operación debe completarse exitosamente sin error de código inválido');
-    assert.equal(sandbox.ANALYTICS_STATE.resumen.analyticsPerProduct['prod_code_99'].daily, 24);
+    assert.equal(sandbox.ANALYTICS_STATE.resumen.analyticsPerProduct['prod_code_99'].daily, 0.8);
     assert.equal(sandbox.ANALYTICS_STATE.movimientos[0].productoCodigo, 'prod_code_99');
   });
 
@@ -1493,7 +1493,7 @@ function getDaysAgoDateString(daysAgo, baseDate = new Date()) {
     // Debe resolver el código de barras 75010055 del inventario y no fragmentarse
     const statsByCode = sandbox.ANALYTICS_STATE.resumen.analyticsPerProduct['75010055'];
     assert.ok(statsByCode, 'Debe haber indexado bajo el código 75010055 del inventario');
-    assert.equal(statsByCode.daily, 20);
+    assert.equal(statsByCode.daily, 0.7);
   });
 
   await runTest(s5, '5.5 Traspasos con lote-mover en productos sin codigoBarras (solo codigo) usan fallback y acotan memoria', async () => {
