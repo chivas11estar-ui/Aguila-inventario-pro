@@ -181,7 +181,7 @@ function createTopByBrandSection(refillAverages) {
                 if (stats && (stats.daily !== undefined && stats.daily !== null)) {
                     daily = Math.round((Number(stats.daily) || 0) * 10) / 10;
                 } else {
-                    const activeDays = calcDaysFn(p.earliestDateKey, hoyStr);
+                    const activeDays = 30; // Promedio diario = mensual / 30 días del mes
                     daily = p.piezas > 0 ? Math.round(((p.piezas || 0) / activeDays) * 10) / 10 : 0;
                 }
                 return { ...p, daily };
@@ -432,7 +432,7 @@ function calculateProductStatsFromMovements(productCode, productName, movimiento
         return Math.min(30, Math.max(1, diff + 1));
     });
 
-    const activeDays = calcDaysFn(earliestDateKey, hoyStr);
+    const activeDays = 30; // Promedio diario = mensual / 30 días del mes
     const daily = monthly > 0 ? Math.round((monthly / activeDays) * 10) / 10 : 0;
     const weekly = Math.round(daily * 7);
 
