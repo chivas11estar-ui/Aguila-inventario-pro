@@ -12,7 +12,6 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/app'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
-import { Route as ApiImportOnceRouteImport } from './routes/api.import-once'
 import { Route as AppIndexRouteImport } from './routes/app.index'
 import { Route as AppAnalisisRouteImport } from './routes/app.analisis'
 import { Route as AppAuditoriaRouteImport } from './routes/app.auditoria'
@@ -33,11 +32,6 @@ const AppRoute = AppRouteImport.update({
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiImportOnceRoute = ApiImportOnceRouteImport.update({
-  id: '/api/import-once',
-  path: '/api/import-once',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
@@ -75,7 +69,6 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/app': typeof AppRouteWithChildren
   '/reset-password': typeof ResetPasswordRoute
-  '/api/import-once': typeof ApiImportOnceRoute
   '/app/analisis': typeof AppAnalisisRoute
   '/app/auditoria': typeof AppAuditoriaRoute
   '/app/recepcion': typeof AppRecepcionRoute
@@ -86,7 +79,6 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/reset-password': typeof ResetPasswordRoute
-  '/api/import-once': typeof ApiImportOnceRoute
   '/app/analisis': typeof AppAnalisisRoute
   '/app/auditoria': typeof AppAuditoriaRoute
   '/app/recepcion': typeof AppRecepcionRoute
@@ -99,7 +91,6 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/app': typeof AppRouteWithChildren
   '/reset-password': typeof ResetPasswordRoute
-  '/api/import-once': typeof ApiImportOnceRoute
   '/app/analisis': typeof AppAnalisisRoute
   '/app/auditoria': typeof AppAuditoriaRoute
   '/app/recepcion': typeof AppRecepcionRoute
@@ -113,7 +104,6 @@ export interface FileRouteTypes {
     | '/'
     | '/app'
     | '/reset-password'
-    | '/api/import-once'
     | '/app/analisis'
     | '/app/auditoria'
     | '/app/recepcion'
@@ -124,7 +114,6 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/reset-password'
-    | '/api/import-once'
     | '/app/analisis'
     | '/app/auditoria'
     | '/app/recepcion'
@@ -136,7 +125,6 @@ export interface FileRouteTypes {
     | '/'
     | '/app'
     | '/reset-password'
-    | '/api/import-once'
     | '/app/analisis'
     | '/app/auditoria'
     | '/app/recepcion'
@@ -149,7 +137,6 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
   ResetPasswordRoute: typeof ResetPasswordRoute
-  ApiImportOnceRoute: typeof ApiImportOnceRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -173,13 +160,6 @@ declare module '@tanstack/react-router' {
       path: '/reset-password'
       fullPath: '/reset-password'
       preLoaderRoute: typeof ResetPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/import-once': {
-      id: '/api/import-once'
-      path: '/api/import-once'
-      fullPath: '/api/import-once'
-      preLoaderRoute: typeof ApiImportOnceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/app/': {
@@ -251,7 +231,6 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
   ResetPasswordRoute: ResetPasswordRoute,
-  ApiImportOnceRoute: ApiImportOnceRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
