@@ -6,6 +6,10 @@
 [build]
   publish = "."
 
+[build.environment]
+  NODE_VERSION = "22"
+  NPM_FLAGS = "--legacy-peer-deps --omit=dev --ignore-scripts"
+
 # Bloquear acceso a código fuente y archivos sensibles
 [[redirects]]
   from = "/functions/*"
