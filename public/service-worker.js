@@ -1,0 +1,124 @@
+// ============================================================
+// Águila Inventario Pro - service-worker.js
+// Red primero (4s) para la app, con respaldo en caché y
+// caché primero para SDK/fuentes/librerías externas (ExcelJS).
+// ============================================================
+
+const CACHE_NAME = 'aguila-inventario-v11';
+const SDK_CACHE = 'aguila-sdk-v1';
+const NETWORK_WAIT_MS = 4000;
+
+const APP_SHELL = [
+  '/',
+  '/manifest.json',
+  '/favicon.ico',
+  '/favicon.png',
+  '/icon-192x192.png',
+  '/icon-512x512.png',
+  '/avatar-aguila.png'
+];
+
+const CDN_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdn.jsdelivr.net'];
+
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(async (cache) => {
+      for (const asset of APP_SHELL) {
+        try {
+          await cache.add(new Request(asset, { cache: 'reload' }));
+        } catch (_err) {
+          // Ignorar errores puntuales de precarga
+        }
+      }
+    })
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(
+        keys.filter((k) => k !== CACHE_NAME && k !== SDK_CACHE).map((k) => caches.delete(k))
+      ))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
+async function matchCache(request) {
+  const exact = await caches.match(request);
+  if (exact) return exact;
+  return caches.match(request, { ignoreSearch: true });
+}
+
+async function offlineFallback(request) {
+  const accept = request.headers.get('accept') || '';
+  if (request.mode === 'navigate' || accept.includes('text/html')) {
+    const shell = (await caches.match('/')) || (await caches.match('/app'));
+    if (shell) return shell;
+  }
+  return new Response('', { status: 503, statusText: 'Sin conexión' });
+}
+
+function networkFirst(event) {
+  const request = event.request;
+
+  const fromNetwork = fetch(request).then((response) => {
+    if (response && response.ok && response.type === 'basic') {
+      const copy = response.clone();
+      event.waitUntil(
+        caches.open(CACHE_NAME).then((c) => c.put(request, copy)).catch(() => {})
+      );
+    }
+    return response;
+  });
+
+  event.waitUntil(fromNetwork.catch(() => {}));
+
+  const limite = new Promise((resolve) => setTimeout(() => resolve(null), NETWORK_WAIT_MS));
+
+  return Promise.race([fromNetwork.catch(() => null), limite]).then(async (response) => {
+    if (response) return response;
+    const cached = await matchCache(request);
+    if (cached) return cached;
+    try {
+      return await fromNetwork;
+    } catch (_err) {
+      return offlineFallback(request);
+    }
+  });
+}
+
+async function cacheFirst(request) {
+  const cached = await caches.match(request);
+  if (cached) return cached;
+  const response = await fetch(request);
+  if (response && (response.ok || response.type === 'opaque')) {
+    const copy = response.clone();
+    caches.open(SDK_CACHE).then((c) => c.put(request, copy)).catch(() => {});
+  }
+  return response;
+}
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+
+  if (url.origin === self.location.origin) {
+    if (url.pathname.startsWith('/__l5e/')) return;
+    event.respondWith(networkFirst(event));
+    return;
+  }
+
+  if (CDN_HOSTS.includes(url.hostname)) {
+    event.respondWith(cacheFirst(request));
+  }
+});

@@ -1,0 +1,18 @@
+[build]
+  command = "npm install --legacy-peer-deps && npm run build"
+  publish = ".output/public"
+
+[build.environment]
+  NODE_VERSION = "22"
+  NPM_FLAGS = "--legacy-peer-deps"
+  VITE_SUPABASE_PROJECT_ID = "smwttyrwjzhqqocuivos"
+  VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_eJWMGA8D8aGb0MkD9hTFfw_lHRRAqE9"
+  VITE_SUPABASE_URL = "https://c--4d056ad7-74e7-445d-b5ac-ee66ad2f537d-prod.lovable.cloud"
+  SUPABASE_PROJECT_ID = "smwttyrwjzhqqocuivos"
+  SUPABASE_PUBLISHABLE_KEY = "sb_publishable_eJWMGA8D8aGb0MkD9hTFfw_lHRRAqE9"
+  SUPABASE_URL = "https://c--4d056ad7-74e7-445d-b5ac-ee66ad2f537d-prod.lovable.cloud"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -105,6 +105,10 @@ function Index() {
             <button className="text-primary font-semibold" onClick={() => setMode("legacy")}>Ya usaba la app anterior</button>
             <button className="text-muted-foreground" onClick={() => setMode("forgot")}>Olvidé mi contraseña</button>
           </>}
+        </div>
+        <div className="mt-5 pt-3 border-t flex justify-center gap-4 text-xs text-muted-foreground">
+          <Link to="/landing" className="hover:underline">Conocer la app</Link>
+          <Link to="/privacy" className="hover:underline">Aviso de privacidad</Link>
         </div>
       </div>
     </main>

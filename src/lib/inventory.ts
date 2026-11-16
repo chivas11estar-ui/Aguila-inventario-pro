@@ -19,19 +19,51 @@ export type Product = {
   updated_at: string; lots: Lot[];
 };
 
+const INV_CACHE_PREFIX = "aguila_inv_cache_";
+
+export function readCachedInventory(det: string): Product[] | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(`${INV_CACHE_PREFIX}${det}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as Product[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedInventory(det: string, products: Product[]) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(`${INV_CACHE_PREFIX}${det}`, JSON.stringify(products));
+  } catch {
+    // Almacenamiento lleno o bloqueado
+  }
+}
+
 export async function fetchInventory(det: string): Promise<Product[]> {
-  const [p, l] = await Promise.all([
-    supabase.from("products").select("*").eq("determinante", det).order("nombre"),
-    supabase.from("lots").select("*").eq("determinante", det),
-  ]);
-  if (p.error) throw p.error;
-  if (l.error) throw l.error;
-  return (p.data ?? []).map((x) => ({
-    ...x,
-    lots: (l.data ?? []).filter((y) => y.codigo_barras === x.codigo_barras)
-      .map((y) => ({ id: y.id, bodega: y.bodega, fecha_caducidad: y.fecha_caducidad, cajas: Number(y.cajas) }))
-      .sort((a, b) => (a.fecha_caducidad ?? "9999").localeCompare(b.fecha_caducidad ?? "9999")),
-  }));
+  try {
+    const [p, l] = await Promise.all([
+      supabase.from("products").select("*").eq("determinante", det).order("nombre"),
+      supabase.from("lots").select("*").eq("determinante", det),
+    ]);
+    if (p.error) throw p.error;
+    if (l.error) throw l.error;
+    const products: Product[] = (p.data ?? []).map((x) => ({
+      ...x,
+      lots: (l.data ?? [])
+        .filter((y) => y.codigo_barras === x.codigo_barras)
+        .map((y) => ({ id: y.id, bodega: y.bodega, fecha_caducidad: y.fecha_caducidad, cajas: Number(y.cajas) }))
+        .sort((a, b) => (a.fecha_caducidad ?? "9999").localeCompare(b.fecha_caducidad ?? "9999")),
+    }));
+    writeCachedInventory(det, products);
+    return products;
+  } catch (err) {
+    const cached = readCachedInventory(det);
+    if (cached) return cached;
+    throw err;
+  }
 }
 
 export function totalCajas(p: Product) {
