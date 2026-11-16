@@ -1,0 +1,12 @@
+[
+{"capability":"code","source":"vanilla JS PWA (index.html, inventory*, refill-safe, lote-mover, analytics, audit, profile, alerts, weather, excel-report, scanner-mlkit)","outcome":"rebuild in TanStack","status":"in_progress","next_action":"rebuild module by module"},
+{"capability":"schema","source":"Firebase RTDB (usuarios, invitaciones, productos/{determinante}, movimientos, catalogo...)","outcome":"migrate","status":"in_progress","next_action":"create Cloud tables"},
+{"capability":"records","source":"Firebase RTDB","outcome":"migrate","status":"pending","next_action":"user exports RTDB JSON"},
+{"capability":"auth identities","source":"Firebase Auth","outcome":"migrate","status":"pending","next_action":"user exports Firebase users"},
+{"capability":"authorization","source":"database.rules.json determinante scoping + invitation codes","outcome":"migrate to RLS","status":"in_progress","next_action":"RLS by store membership"},
+{"capability":"schedules/triggers","source":"functions/index.js procesarMovimiento onWrite","outcome":"replace with transactional server logic","status":"pending","next_action":"implement"},
+{"capability":"AI phrases","source":"netlify/functions/generate-phrase.mts","outcome":"replace with Lovable AI","status":"pending","next_action":"implement"},
+{"capability":"PWA/offline, barcode scanner, Excel export, weather","source":"client","outcome":"rebuild","status":"pending","next_action":"implement"},
+{"capability":"cutover","source":"aguilainventario.netlify.app","outcome":"publish + domain switch","status":"pending","next_action":"after verification"},
+{"capability":"verification","source":"tests/*","outcome":"re-verify","status":"pending","next_action":"after build"}
+]
