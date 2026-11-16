@@ -10,33 +10,133 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AppRouteImport } from './routes/app'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as AppIndexRouteImport } from './routes/app.index'
+import { Route as AppAnalisisRouteImport } from './routes/app.analisis'
+import { Route as AppAuditoriaRouteImport } from './routes/app.auditoria'
+import { Route as AppRecepcionRouteImport } from './routes/app.recepcion'
+import { Route as AppSalidaRouteImport } from './routes/app.salida'
+import { Route as AppSistemaRouteImport } from './routes/app.sistema'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppRoute = AppRouteImport.update({
+  id: '/app',
+  path: '/app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppIndexRoute = AppIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAnalisisRoute = AppAnalisisRouteImport.update({
+  id: '/analisis',
+  path: '/analisis',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAuditoriaRoute = AppAuditoriaRouteImport.update({
+  id: '/auditoria',
+  path: '/auditoria',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppRecepcionRoute = AppRecepcionRouteImport.update({
+  id: '/recepcion',
+  path: '/recepcion',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSalidaRoute = AppSalidaRouteImport.update({
+  id: '/salida',
+  path: '/salida',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSistemaRoute = AppSistemaRouteImport.update({
+  id: '/sistema',
+  path: '/sistema',
+  getParentRoute: () => AppRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/app': typeof AppRouteWithChildren
+  '/reset-password': typeof ResetPasswordRoute
+  '/app/analisis': typeof AppAnalisisRoute
+  '/app/auditoria': typeof AppAuditoriaRoute
+  '/app/recepcion': typeof AppRecepcionRoute
+  '/app/salida': typeof AppSalidaRoute
+  '/app/sistema': typeof AppSistemaRoute
+  '/app/': typeof AppIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/app/analisis': typeof AppAnalisisRoute
+  '/app/auditoria': typeof AppAuditoriaRoute
+  '/app/recepcion': typeof AppRecepcionRoute
+  '/app/salida': typeof AppSalidaRoute
+  '/app/sistema': typeof AppSistemaRoute
+  '/app': typeof AppIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/app': typeof AppRouteWithChildren
+  '/reset-password': typeof ResetPasswordRoute
+  '/app/analisis': typeof AppAnalisisRoute
+  '/app/auditoria': typeof AppAuditoriaRoute
+  '/app/recepcion': typeof AppRecepcionRoute
+  '/app/salida': typeof AppSalidaRoute
+  '/app/sistema': typeof AppSistemaRoute
+  '/app/': typeof AppIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/app'
+    | '/reset-password'
+    | '/app/analisis'
+    | '/app/auditoria'
+    | '/app/recepcion'
+    | '/app/salida'
+    | '/app/sistema'
+    | '/app/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/reset-password'
+    | '/app/analisis'
+    | '/app/auditoria'
+    | '/app/recepcion'
+    | '/app/salida'
+    | '/app/sistema'
+    | '/app'
+  id:
+    | '__root__'
+    | '/'
+    | '/app'
+    | '/reset-password'
+    | '/app/analisis'
+    | '/app/auditoria'
+    | '/app/recepcion'
+    | '/app/salida'
+    | '/app/sistema'
+    | '/app/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AppRoute: typeof AppRouteWithChildren
+  ResetPasswordRoute: typeof ResetPasswordRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +148,89 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/app': {
+      id: '/app'
+      path: '/app'
+      fullPath: '/app'
+      preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/app/': {
+      id: '/app/'
+      path: '/'
+      fullPath: '/app/'
+      preLoaderRoute: typeof AppIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/app/analisis': {
+      id: '/app/analisis'
+      path: '/analisis'
+      fullPath: '/app/analisis'
+      preLoaderRoute: typeof AppAnalisisRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/app/auditoria': {
+      id: '/app/auditoria'
+      path: '/auditoria'
+      fullPath: '/app/auditoria'
+      preLoaderRoute: typeof AppAuditoriaRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/app/recepcion': {
+      id: '/app/recepcion'
+      path: '/recepcion'
+      fullPath: '/app/recepcion'
+      preLoaderRoute: typeof AppRecepcionRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/app/salida': {
+      id: '/app/salida'
+      path: '/salida'
+      fullPath: '/app/salida'
+      preLoaderRoute: typeof AppSalidaRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/app/sistema': {
+      id: '/app/sistema'
+      path: '/sistema'
+      fullPath: '/app/sistema'
+      preLoaderRoute: typeof AppSistemaRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
+interface AppRouteChildren {
+  AppAnalisisRoute: typeof AppAnalisisRoute
+  AppAuditoriaRoute: typeof AppAuditoriaRoute
+  AppRecepcionRoute: typeof AppRecepcionRoute
+  AppSalidaRoute: typeof AppSalidaRoute
+  AppSistemaRoute: typeof AppSistemaRoute
+  AppIndexRoute: typeof AppIndexRoute
+}
+
+const AppRouteChildren: AppRouteChildren = {
+  AppAnalisisRoute: AppAnalisisRoute,
+  AppAuditoriaRoute: AppAuditoriaRoute,
+  AppRecepcionRoute: AppRecepcionRoute,
+  AppSalidaRoute: AppSalidaRoute,
+  AppSistemaRoute: AppSistemaRoute,
+  AppIndexRoute: AppIndexRoute,
+}
+
+const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AppRoute: AppRouteWithChildren,
+  ResetPasswordRoute: ResetPasswordRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
