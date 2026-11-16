@@ -42,9 +42,9 @@ export function totalCajas(p: Product) {
 export function diasParaCaducar(p: Product, hoy = new Date()): number | null {
   const fechas = p.lots.filter((l) => l.cajas > 0 && l.fecha_caducidad).map((l) => l.fecha_caducidad!);
   if (!fechas.length) return null;
-  const min = fechas.sort()[0];
+  const min = fechas.sort()[0]!;
   const d0 = Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
-  const [y, m, d] = min.split("-").map(Number);
+  const [y = 0, m = 1, d = 1] = min.split("-").map(Number);
   return Math.round((Date.UTC(y, m - 1, d) - d0) / 86400000);
 }
 
