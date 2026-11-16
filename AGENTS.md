@@ -28,3 +28,6 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- Stock changes go only through the DB functions registrar_entrada / registrar_salida / mover_lote, so lot math and movement logging stay atomic.
+- Store access is enforced by RLS via is_store_member(determinante); never filter by store only on the client.
