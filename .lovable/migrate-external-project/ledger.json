@@ -17,15 +17,15 @@
   "capability": "records",
   "source": "Firebase RTDB",
   "outcome": "migrate",
-  "status": "pending",
-  "next_action": "user exports RTDB JSON"
+  "status": "verified",
+  "next_action": "none"
  },
  {
   "capability": "auth identities",
   "source": "Firebase Auth",
-  "outcome": "migrate",
-  "status": "pending",
-  "next_action": "user exports Firebase users"
+  "outcome": "imported; claimed on email-verified signup via \"Ya usaba la app anterior\"",
+  "status": "implemented",
+  "next_action": "owner completes first sign-in to verify"
  },
  {
   "capability": "authorization",
