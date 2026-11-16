@@ -20,7 +20,7 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-type Mode = "login" | "register" | "forgot";
+type Mode = "login" | "register" | "forgot" | "legacy";
 
 function Index() {
   const { session, loading } = useAuth();
@@ -44,6 +44,14 @@ function Index() {
         const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/reset-password` });
         if (error) throw error;
         toast.success("Te enviamos un correo para crear tu contraseña.");
+        setMode("login");
+      } else if (mode === "legacy") {
+        const { error } = await supabase.auth.signUp({
+          email, password: f.password,
+          options: { emailRedirectTo: window.location.origin, data: { nombre_promotor: f.nombre.trim() } },
+        });
+        if (error) throw new Error(error.message.includes("Database error") ? "No encontramos ese correo en la app anterior. Crea una cuenta nueva con tu código de invitación." : error.message);
+        toast.success("Listo. Abre el correo que te enviamos para confirmar; después entra con tu nueva contraseña.");
         setMode("login");
       } else {
         const det = f.det.trim().toUpperCase();
@@ -71,30 +79,31 @@ function Index() {
           <img src={logo.url} alt="Águila" className="h-20 w-20 rounded-full shadow-card" />
           <h1 className="mt-4 text-2xl font-extrabold text-primary">Águila Inventario Pro</h1>
           <p className="text-sm text-muted-foreground">
-            {mode === "login" ? "Inicia sesión para ver tu tienda" : mode === "register" ? "Crea tu cuenta de promotor" : "Recupera o crea tu contraseña"}
+            {mode === "login" ? "Inicia sesión para ver tu tienda" : mode === "register" ? "Crea tu cuenta de promotor" : mode === "legacy" ? "Recupera tu cuenta: confirma tu correo y elige una contraseña nueva" : "Recupera tu contraseña"}
           </p>
         </div>
         <form onSubmit={submit} className="mt-6 space-y-4">
-          {mode === "register" && (
+          {(mode === "register" || mode === "legacy") && (
             <div className="space-y-1.5"><Label>Nombre del promotor</Label><Input value={f.nombre} onChange={set("nombre")} required /></div>
           )}
           <div className="space-y-1.5"><Label>Correo</Label><Input type="email" value={f.email} onChange={set("email")} placeholder="ejemplo@aguila.com" required /></div>
           {mode !== "forgot" && (
-            <div className="space-y-1.5"><Label>Contraseña</Label><Input type="password" minLength={6} value={f.password} onChange={set("password")} required /></div>
+            <div className="space-y-1.5"><Label>{mode === "legacy" ? "Nueva contraseña" : "Contraseña"}</Label><Input type="password" minLength={6} value={f.password} onChange={set("password")} required /></div>
           )}
           {mode === "register" && (<>
             <div className="space-y-1.5"><Label>Determinante de tienda</Label><Input value={f.det} onChange={set("det")} placeholder="Ej: 2345" className="uppercase" required /></div>
             <div className="space-y-1.5"><Label>Código de invitación</Label><Input value={f.codigo} onChange={set("codigo")} required /></div>
           </>)}
           <Button type="submit" className="w-full h-11 font-bold" disabled={busy}>
-            {busy ? "Procesando…" : mode === "login" ? "Entrar" : mode === "register" ? "Crear cuenta" : "Enviar correo"}
+            {busy ? "Procesando…" : mode === "login" ? "Entrar" : mode === "register" ? "Crear cuenta" : mode === "legacy" ? "Recuperar mi cuenta" : "Enviar correo"}
           </Button>
         </form>
         <div className="mt-4 flex flex-col gap-1 text-center text-sm">
           {mode !== "login" && <button className="text-primary font-semibold" onClick={() => setMode("login")}>Ya tengo cuenta</button>}
           {mode === "login" && <>
             <button className="text-primary font-semibold" onClick={() => setMode("register")}>Crear cuenta nueva</button>
-            <button className="text-muted-foreground" onClick={() => setMode("forgot")}>¿Usabas la app antes u olvidaste tu contraseña?</button>
+            <button className="text-primary font-semibold" onClick={() => setMode("legacy")}>Ya usaba la app anterior</button>
+            <button className="text-muted-foreground" onClick={() => setMode("forgot")}>Olvidé mi contraseña</button>
           </>}
         </div>
       </div>
