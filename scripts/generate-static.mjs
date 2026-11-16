@@ -6,6 +6,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 const serverEntryPath = path.join(rootDir, ".output", "server", "index.mjs");
 const publicDir = path.join(rootDir, ".output", "public");
+const distDir = path.join(rootDir, "dist");
 
 if (!fs.existsSync(serverEntryPath)) {
   throw new Error(`No se encontró el servidor compilado en: ${serverEntryPath}`);
@@ -33,3 +34,7 @@ for (const { route, outFile } of ROUTES) {
   fs.writeFileSync(targetPath, html, "utf8");
   console.log(`✅ Generado ${outFile} (${html.length} bytes)`);
 }
+
+fs.rmSync(distDir, { recursive: true, force: true });
+fs.cpSync(publicDir, distDir, { recursive: true, force: true });
+console.log(`✅ Copiado bundle estático completo a dist/`);
