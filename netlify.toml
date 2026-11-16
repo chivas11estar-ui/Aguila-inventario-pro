@@ -1,16 +1,12 @@
 [build]
-  command = "npm install --legacy-peer-deps && npm run build"
-  publish = ".output/public"
+  command = "echo 'Publicando bundle estatico precompilado desde dist'"
+  publish = "dist"
 
 [build.environment]
   NODE_VERSION = "22"
-  NPM_FLAGS = "--legacy-peer-deps"
-  VITE_SUPABASE_PROJECT_ID = "smwttyrwjzhqqocuivos"
-  VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_eJWMGA8D8aGb0MkD9hTFfw_lHRRAqE9"
-  VITE_SUPABASE_URL = "https://c--4d056ad7-74e7-445d-b5ac-ee66ad2f537d-prod.lovable.cloud"
-  SUPABASE_PROJECT_ID = "smwttyrwjzhqqocuivos"
-  SUPABASE_PUBLISHABLE_KEY = "sb_publishable_eJWMGA8D8aGb0MkD9hTFfw_lHRRAqE9"
-  SUPABASE_URL = "https://c--4d056ad7-74e7-445d-b5ac-ee66ad2f537d-prod.lovable.cloud"
+  NPM_FLAGS = "--legacy-peer-deps --omit=dev --ignore-scripts"
+  SECRETS_SCAN_OMIT_KEYS = "VITE_SUPABASE_PUBLISHABLE_KEY,SUPABASE_PUBLISHABLE_KEY,VITE_SUPABASE_URL,SUPABASE_URL,VITE_SUPABASE_PROJECT_ID,SUPABASE_PROJECT_ID"
+  SECRETS_SCAN_SMART_DETECTION_OMIT_VALUES = "sb_publishable_eJWMGA8D8aGb0MkD9hTFfw_lHRRAqE9"
 
 [[redirects]]
   from = "/*"
