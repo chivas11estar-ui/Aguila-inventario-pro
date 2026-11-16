@@ -1,53 +1,18 @@
-# ==========================================
-# 🦅 Águila Inventario Pro
-# Desarrollado y diseñado por José A. G. Betancourt
-# ==========================================
-
 [build]
-  publish = "."
+  command = "npm install --legacy-peer-deps && npm run build"
+  publish = ".output/public"
 
-# Bloquear acceso a código fuente y archivos sensibles
-[[redirects]]
-  from = "/functions/*"
-  to = "/404.html"
-  status = 404
-  force = true
+[build.environment]
+  NODE_VERSION = "22"
+  NPM_FLAGS = "--legacy-peer-deps"
+  VITE_SUPABASE_PROJECT_ID = "smwttyrwjzhqqocuivos"
+  VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_eJWMGA8D8aGb0MkD9hTFfw_lHRRAqE9"
+  VITE_SUPABASE_URL = "https://c--4d056ad7-74e7-445d-b5ac-ee66ad2f537d-prod.lovable.cloud"
+  SUPABASE_PROJECT_ID = "smwttyrwjzhqqocuivos"
+  SUPABASE_PUBLISHABLE_KEY = "sb_publishable_eJWMGA8D8aGb0MkD9hTFfw_lHRRAqE9"
+  SUPABASE_URL = "https://c--4d056ad7-74e7-445d-b5ac-ee66ad2f537d-prod.lovable.cloud"
 
-[[redirects]]
-  from = "/tests/*"
-  to = "/404.html"
-  status = 404
-  force = true
-
-[[redirects]]
-  from = "/database.rules.json"
-  to = "/404.html"
-  status = 404
-  force = true
-
-[[redirects]]
-  from = "/package*.json"
-  to = "/404.html"
-  status = 404
-  force = true
-
-[[redirects]]
-  from = "/set-claims.js"
-  to = "/404.html"
-  status = 404
-  force = true
-
-# Regla SPA (siempre al final para no interferir con los bloqueos)
 [[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
-
-# Cabeceras de Seguridad (CSP Blindado contra Firewalls)
-[[headers]]
-  for = "/*"
-  [headers.values]
-    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://*.gstatic.com https://*.googleapis.com https://apis.google.com https://*.firebaseapp.com https://*.firebaseio.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; connect-src 'self' blob: https: wss:; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://*.gstatic.com; font-src 'self' https://fonts.gstatic.com https://fonts.googleapis.com data:; worker-src 'self' blob:; frame-src 'self' https://*.firebaseapp.com https://*.firebaseio.com https://apis.google.com; manifest-src 'self';"
-    X-Frame-Options = "DENY"
-    X-Content-Type-Options = "nosniff"
-    Referrer-Policy = "strict-origin-when-cross-origin"

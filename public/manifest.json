@@ -1,0 +1,29 @@
+{
+  "dir": "ltr",
+  "lang": "es-MX",
+  "name": "🦅 Águila Inventario Pro",
+  "short_name": "🦅 Águila Pro",
+  "description": "Sistema de inventario profesional con modo offline para promotores.",
+  "id": "/?source=pwa",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0021e4",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["business", "productivity", "utilities"]
+}
