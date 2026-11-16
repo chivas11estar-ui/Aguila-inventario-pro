@@ -16,9 +16,9 @@ function Sistema() {
   async function add(e: React.FormEvent) {
     e.preventDefault();
     const d = nuevo.trim().toUpperCase();
-    if (!/^[A-Z0-9]{3,8}$/.test(d)) return toast.error("La determinante debe tener entre 3 y 8 caracteres alfanuméricos.");
+    if (!/^[A-Z0-9]{3,8}$/.test(d)) return void toast.error("La determinante debe tener entre 3 y 8 caracteres alfanuméricos.");
     const { error } = await supabase.from("user_stores").insert({ user_id: session!.user.id, determinante: d });
-    if (error) return toast.error(error.code === "23505" ? "Ya tienes esa tienda" : error.message);
+    if (error) return void toast.error(error.code === "23505" ? "Ya tienes esa tienda" : error.message);
     setNuevo(""); await refresh(); await setDet(d);
     toast.success(`Tienda ${d} agregada`);
   }

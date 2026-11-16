@@ -25,7 +25,7 @@ function Recepcion() {
     const code = f.codigo.trim();
     if (code.length < 8) return;
     const local = data.find((p) => p.codigo_barras === code);
-    if (local) return setF((s) => ({ ...s, nombre: local.nombre, marca: local.marca, ppc: String(local.piezas_por_caja) }));
+    if (local) return void setF((s) => ({ ...s, nombre: local.nombre, marca: local.marca, ppc: String(local.piezas_por_caja) }));
     const { data: c } = await supabase.from("catalog").select("*").eq("codigo_barras", code).maybeSingle();
     if (c) setF((s) => ({ ...s, nombre: c.nombre, marca: c.marca, ppc: String(c.piezas_por_caja) }));
   }
@@ -33,14 +33,14 @@ function Recepcion() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const code = f.codigo.trim();
-    if (code.length < 8) return toast.error("El código debe tener al menos 8 dígitos");
+    if (code.length < 8) return void toast.error("El código debe tener al menos 8 dígitos");
     setBusy(true);
     const { error } = await supabase.rpc("registrar_entrada", {
       _det: det!, _codigo: code, _nombre: f.nombre.trim(), _marca: f.marca, _ppc: parseInt(f.ppc) || 1,
       _bodega: f.bodega.trim() || RECEPCION, _fecha: f.fecha || null as unknown as string, _cajas: Number(f.cajas),
     });
     setBusy(false);
-    if (error) return toast.error(error.message);
+    if (error) return void toast.error(error.message);
     toast.success(`${f.nombre} guardado en ${f.bodega}`);
     setF({ ...empty, marca: f.marca, bodega: f.bodega });
     qc.invalidateQueries({ queryKey: ["inv", det] });

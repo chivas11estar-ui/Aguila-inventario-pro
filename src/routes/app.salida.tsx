@@ -35,7 +35,7 @@ function Salida() {
       ? await supabase.rpc("registrar_salida", { _lot: lot.id, _cajas: Number(cajas) || 0, _piezas: parseInt(piezas) || 0 })
       : await supabase.rpc("mover_lote", { _lot: lot.id, _destino: destino, _cajas: Number(cajas) });
     setBusy(false);
-    if (error) return toast.error(error.message);
+    if (error) return void toast.error(error.message);
     toast.success(modo === "salida" ? "Relleno registrado" : `Movido a ${destino}`);
     setCajas(""); setPiezas(""); setLotId("");
     qc.invalidateQueries({ queryKey: ["inv", det] });

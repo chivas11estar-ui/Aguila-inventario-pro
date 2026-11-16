@@ -32,7 +32,7 @@ function Auditoria() {
       determinante: det!, producto_codigo: p.codigo_barras, producto_nombre: p.nombre,
       cajas_sistema: totalCajas(p), cajas_fisicas: Number(fis), notas: notas || null,
     });
-    if (error) return toast.error(error.message);
+    if (error) return void toast.error(error.message);
     toast.success("Auditoría guardada");
     setCode(null); setFis(""); setNotas("");
     qc.invalidateQueries({ queryKey: ["audits", det] });
