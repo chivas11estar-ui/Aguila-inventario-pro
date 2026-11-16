@@ -101,6 +101,33 @@ export type Database = {
         }
         Relationships: []
       }
+      legacy_users: {
+        Row: {
+          claimed_at: string | null
+          claimed_by: string | null
+          determinantes: string[]
+          email: string
+          legacy_uid: string
+          nombre_promotor: string
+        }
+        Insert: {
+          claimed_at?: string | null
+          claimed_by?: string | null
+          determinantes?: string[]
+          email: string
+          legacy_uid: string
+          nombre_promotor?: string
+        }
+        Update: {
+          claimed_at?: string | null
+          claimed_by?: string | null
+          determinantes?: string[]
+          email?: string
+          legacy_uid?: string
+          nombre_promotor?: string
+        }
+        Relationships: []
+      }
       lots: {
         Row: {
           bodega: string
@@ -270,6 +297,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      claim_legacy: {
+        Args: { _email: string; _uid: string }
+        Returns: undefined
+      }
       invitation_exists: { Args: { _code: string }; Returns: boolean }
       is_store_member: { Args: { _det: string }; Returns: boolean }
       mover_lote: {
