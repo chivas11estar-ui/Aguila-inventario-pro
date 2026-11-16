@@ -1,0 +1,1 @@
+insert into public.invitations(code) values ('AGUILA-2026') on conflict do nothing;
