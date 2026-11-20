@@ -53,6 +53,12 @@ function initAuditBindings() {
     registrarConteo();
   };
 
+  // AG-AUDIT-PIEZAS: la conversión se muestra en vivo al teclear o al
+  // usar los botones + / - (el stepper ya dispara eventos 'input').
+  ['audit-boxes', 'audit-loose-pieces'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('input', renderAuditTotalPreview);
+  });
+
   document.getElementById('finish-audit-btn').onclick    = finishNormalAudit;
   document.getElementById('btn-quick-audit-mode').onclick = toggleQuickAuditMode;
   document.getElementById('btn-save-quick-audit').onclick  = saveQuickAudit;
@@ -240,6 +246,7 @@ async function buscarProductoAudit() {
     }
 
     currentAuditProduct = producto;
+    renderAuditTotalPreview();
 
     // Buscar el lote que corresponde a esta bodega
     const lotes = producto.lotes || [];
@@ -248,6 +255,8 @@ async function buscarProductoAudit() {
     );
 
     document.getElementById('audit-nombre').value = producto.nombre;
+    document.getElementById('audit-marca').value = producto.marca || '';
+    document.getElementById('audit-piezas').value = producto.piezasPorCaja || '';
 
     // Calcular stock en otras bodegas
     const lotesOtrasBodegas = lotes.filter(l =>
@@ -377,13 +386,79 @@ window.seleccionarLoteAudit = function(loteId, stock, bodega, fecha) {
 // ============================================================
 // REGISTRAR CONTEO — Con Reubicación Atómica y Cero Fricción
 // ============================================================
-async function registrarConteo() {
-  const cajasContadas = parseFloat(document.getElementById('audit-boxes').value);
+// AG-AUDIT-DECIMAL: acepta medias cajas (1.5) y la coma decimal del
+// teclado en español (1,5). Devuelve null si no es un número válido >= 0.
+function parseAuditBoxes(raw) {
+  if (raw === null || raw === undefined) return null;
+  const text = String(raw).trim().replace(',', '.');
+  if (text === '') return null;
+  const value = parseFloat(text);
+  if (!Number.isFinite(value) || value < 0) return null;
+  return Math.round(value * 100) / 100;
+}
 
-  if (isNaN(cajasContadas) || !currentAuditProduct) {
-    showToast('⚠️ Ingresa una cantidad válida', 'warning');
+// AG-AUDIT-PIEZAS: total contado en cajas = cajas completas + piezas
+// sueltas / piezas por caja. Devuelve { total } o { error }:
+// 'vacio' si no se contó nada, 'sin_piezas_por_caja' si hay piezas
+// sueltas pero el producto no tiene piezas por caja para convertirlas.
+function calcularCajasAuditadas(cajasRaw, piezasRaw, piezasPorCaja) {
+  const cajas = parseAuditBoxes(cajasRaw);
+  const piezas = parseAuditBoxes(piezasRaw);
+  if (cajas === null && piezas === null) return { error: 'vacio' };
+  const totalCajas = cajas !== null ? cajas : 0;
+  const totalPiezas = piezas !== null ? piezas : 0;
+  if (totalPiezas > 0) {
+    const ppc = parseFloat(piezasPorCaja);
+    if (!Number.isFinite(ppc) || ppc <= 0) return { error: 'sin_piezas_por_caja' };
+    return { total: Math.round((totalCajas + totalPiezas / ppc) * 100) / 100 };
+  }
+  return { total: Math.round(totalCajas * 100) / 100 };
+}
+
+// AG-AUDIT-PIEZAS: muestra en vivo el total ya convertido (cajas +
+// piezas) para que el promotor lo vea antes de registrar. Se actualiza
+// sola al teclear o al usar los botones + / - del stepper.
+function renderAuditTotalPreview() {
+  const preview = document.getElementById('audit-total-preview');
+  if (!preview) return;
+  const ppc = parseFloat(currentAuditProduct?.piezasPorCaja)
+    || parseFloat(document.getElementById('audit-piezas')?.value) || 0;
+  const resultado = calcularCajasAuditadas(
+    document.getElementById('audit-boxes').value,
+    document.getElementById('audit-loose-pieces').value,
+    ppc
+  );
+  if (!resultado || resultado.error) {
+    preview.style.display = 'none';
+    preview.textContent = '';
     return;
   }
+  const cajas = parseAuditBoxes(document.getElementById('audit-boxes').value) || 0;
+  const piezas = parseAuditBoxes(document.getElementById('audit-loose-pieces').value) || 0;
+  preview.style.display = 'block';
+  preview.textContent = piezas > 0
+    ? `Total a registrar: ${resultado.total} cajas (${cajas} cjs + ${piezas} pzs sueltas)`
+    : `Total a registrar: ${resultado.total} cajas`;
+}
+
+async function registrarConteo() {
+  const cajasEnteras = parseAuditBoxes(document.getElementById('audit-boxes').value) || 0;
+  const piezasSueltas = parseAuditBoxes(document.getElementById('audit-loose-pieces').value) || 0;
+  const piezasPorCaja = parseFloat(currentAuditProduct?.piezasPorCaja)
+    || parseFloat(document.getElementById('audit-piezas')?.value) || 0;
+  const resultado = calcularCajasAuditadas(
+    document.getElementById('audit-boxes').value,
+    document.getElementById('audit-loose-pieces').value,
+    piezasPorCaja
+  );
+
+  if (!currentAuditProduct || !resultado || resultado.error) {
+    showToast(resultado?.error === 'sin_piezas_por_caja'
+      ? '⚠️ Hay piezas sueltas pero el producto no tiene piezas por caja registradas'
+      : '⚠️ Ingresa una cantidad válida (cajas y/o piezas sueltas, se permiten decimales, ej. 1.5)', 'warning');
+    return;
+  }
+  const cajasContadas = resultado.total;
 
   const det = getStoreId();
   if (!det || String(det).trim() === '') {
@@ -441,6 +516,9 @@ async function registrarConteo() {
 
     // Mensaje inmediato al promotor
     let toastMsg = `✅ ${escapeAuditHtml(currentAuditProduct.nombre)}: ${cajasContadas} cjs en ${escapeAuditHtml(currentAuditWarehouse)}`;
+    if (piezasSueltas > 0) {
+      toastMsg += ` (${cajasEnteras} cjs + ${piezasSueltas} pzs sueltas)`;
+    }
     if (meta.cajasReubicadas > 0) {
       toastMsg += ` (${meta.cajasReubicadas} reubicadas de otras bodegas)`;
     }
@@ -741,10 +819,14 @@ function finishNormalAudit() {
 function limpiarCamposAudit() {
   document.getElementById('audit-barcode').value  = '';
   document.getElementById('audit-boxes').value    = '';
+  document.getElementById('audit-loose-pieces').value = '';
   document.getElementById('audit-nombre').value   = '';
+  document.getElementById('audit-marca').value    = '';
+  document.getElementById('audit-piezas').value   = '';
   document.getElementById('audit-stock-info').style.display = 'none';
   currentAuditProduct = null;
   currentAuditLoteId  = null;
+  renderAuditTotalPreview();
   document.getElementById('audit-barcode').focus();
 }
 
@@ -887,6 +969,8 @@ window.updateQuickAuditItemQuantity = updateQuickAuditItemQuantity;
 window.seleccionarLoteAudit         = window.seleccionarLoteAudit;
 window.renderAuditDifferencesPanel  = renderAuditDifferencesPanel;
 window.recordAuditSessionItem       = recordAuditSessionItem;
+window.parseAuditBoxes              = parseAuditBoxes;
+window.calcularCajasAuditadas       = calcularCajasAuditadas;
 
 console.log('✅ audit.js V3 (Por Bodega + Reubicación Inteligente) cargado correctamente');
 

@@ -137,7 +137,7 @@ function refreshCameraOnTabChange(tabName) {
 // STEPPERS DE CANTIDAD
 // ============================================================
 function enhanceQuantityInputs() {
-  ['refill-boxes', 'refill-pieces', 'audit-boxes'].forEach((id) => {
+  ['refill-boxes', 'refill-pieces', 'audit-boxes', 'audit-loose-pieces'].forEach((id) => {
     const input = document.getElementById(id);
     if (!input || input.dataset.aguilaStepper === 'true') return;
 
@@ -162,11 +162,15 @@ function enhanceQuantityInputs() {
     wrapper.appendChild(plus);
     input.dataset.aguilaStepper = 'true';
 
+    // AG-AUDIT-DECIMAL: en auditoría se cuentan medias cajas (1.5), así que
+    // el stepper avanza de 0.5 en 0.5. Relleno y piezas siguen en enteros.
+    const step = id === 'audit-boxes' ? 0.5 : 1;
+
     const stepBy = (delta) => {
       const current = parseFloat(input.value) || 0;
       const min = input.min !== '' ? parseFloat(input.min) : 0;
-      const next = Math.max(min, current + delta);
-      input.value = Number.isInteger(next) ? String(next) : next.toFixed(2);
+      const next = Math.max(min, Math.round((current + delta * step) * 100) / 100);
+      input.value = String(next);
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
     };
