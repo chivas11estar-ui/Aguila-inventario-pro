@@ -137,7 +137,7 @@ function refreshCameraOnTabChange(tabName) {
 // STEPPERS DE CANTIDAD
 // ============================================================
 function enhanceQuantityInputs() {
-  ['refill-boxes', 'refill-pieces', 'audit-boxes'].forEach((id) => {
+  ['refill-boxes', 'refill-pieces', 'audit-boxes', 'audit-loose-pieces'].forEach((id) => {
     const input = document.getElementById(id);
     if (!input || input.dataset.aguilaStepper === 'true') return;
 

@@ -9,6 +9,12 @@
  *  - El campo #audit-boxes acepta decimales (step="any" en index.html)
  *  - El stepper de auditoría avanza de 0.5 en 0.5 (ui.js)
  *
+ * AG-AUDIT-PIEZAS. Cajas completas + piezas sueltas:
+ *  - calcularCajasAuditadas('1', '12', 24) = 1.5 (1 caja + 12 piezas)
+ *  - calcularCajasAuditadas('', '12', 24) = 0.5 (solo piezas sueltas)
+ *  - Sin piezas por caja no se pueden convertir las sueltas (error)
+ *  - El campo #audit-loose-pieces existe y tiene stepper (ui.js)
+ *
  * La función bajo prueba se extrae tal cual de audit.js y se evalúa
  * aislada en vm, sin DOM, porque es pura.
  */
@@ -41,7 +47,11 @@ console.log('🧪 Iniciando Suite: Cantidad decimal en auditoría (AG-AUDIT-DECI
 const auditSrc = fs.readFileSync(path.join(rootDir, 'audit.js'), 'utf8');
 const fnMatch = auditSrc.match(/function parseAuditBoxes\(raw\) \{[\s\S]*?\n\}/);
 assert.ok(fnMatch, 'parseAuditBoxes debe existir en audit.js');
-const parseAuditBoxes = vm.runInNewContext(`${fnMatch[0]}; parseAuditBoxes;`, {});
+const calcMatch = auditSrc.match(/function calcularCajasAuditadas\(cajasRaw, piezasRaw, piezasPorCaja\) \{[\s\S]*?\n\}/);
+assert.ok(calcMatch, 'calcularCajasAuditadas debe existir en audit.js');
+const [parseAuditBoxes, calcularCajasAuditadas] = vm.runInNewContext(
+  `${fnMatch[0]}\n${calcMatch[0]}; [parseAuditBoxes, calcularCajasAuditadas];`, {}
+);
 
 check("1.5 con punto se acepta como 1.5", () => {
   assert.strictEqual(parseAuditBoxes('1.5'), 1.5);
@@ -92,6 +102,48 @@ check("index.html: #audit-boxes tiene step=\"any\" e inputmode=\"decimal\"", () 
 check("ui.js: el stepper de auditoría avanza de 0.5 en 0.5", () => {
   const ui = fs.readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
   assert.ok(ui.includes("id === 'audit-boxes' ? 0.5 : 1"), 'falta el paso 0.5 para audit-boxes');
+});
+
+console.log('\n--- Cajas + piezas sueltas (AG-AUDIT-PIEZAS) ---\n');
+
+check("1 caja + 12 piezas de 24 = 1.5 cajas", () => {
+  assert.strictEqual(calcularCajasAuditadas('1', '12', 24).total, 1.5);
+});
+
+check("solo piezas sueltas: 12 de 24 = 0.5 cajas", () => {
+  assert.strictEqual(calcularCajasAuditadas('', '12', 24).total, 0.5);
+});
+
+check("2 cajas + 3 piezas de 24 = 2.13 cajas (redondeo a 2 decimales)", () => {
+  assert.strictEqual(calcularCajasAuditadas('2', '3', 24).total, 2.13);
+});
+
+check("cajas decimales + piezas: 1,5 cajas + 6 piezas de 24 = 1.75", () => {
+  assert.strictEqual(calcularCajasAuditadas('1,5', '6', 24).total, 1.75);
+});
+
+check("sin nada contado devuelve error 'vacio'", () => {
+  assert.strictEqual(calcularCajasAuditadas('', '', 24).error, 'vacio');
+});
+
+check("piezas sueltas sin piezas por caja devuelve error 'sin_piezas_por_caja'", () => {
+  assert.strictEqual(calcularCajasAuditadas('1', '5', 0).error, 'sin_piezas_por_caja');
+  assert.strictEqual(calcularCajasAuditadas('', '5', null).error, 'sin_piezas_por_caja');
+});
+
+check("cajas solas no necesitan piezas por caja", () => {
+  assert.strictEqual(calcularCajasAuditadas('2', '', 0).total, 2);
+});
+
+check("index.html: existe el campo #audit-loose-pieces", () => {
+  const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  assert.match(html, /id="audit-loose-pieces"[^>]*type="number"/);
+  assert.match(html, /id="audit-loose-pieces"[^>]*min="0"/);
+});
+
+check("ui.js: el campo de piezas sueltas tiene stepper", () => {
+  const ui = fs.readFileSync(path.join(rootDir, 'ui.js'), 'utf8');
+  assert.ok(ui.includes("'audit-loose-pieces'"), 'falta audit-loose-pieces en el stepper');
 });
 
 console.log(`\n📊 Resultado: ${passed}/${total} pasaron`);

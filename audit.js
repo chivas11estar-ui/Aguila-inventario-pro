@@ -248,6 +248,8 @@ async function buscarProductoAudit() {
     );
 
     document.getElementById('audit-nombre').value = producto.nombre;
+    document.getElementById('audit-marca').value = producto.marca || '';
+    document.getElementById('audit-piezas').value = producto.piezasPorCaja || '';
 
     // Calcular stock en otras bodegas
     const lotesOtrasBodegas = lotes.filter(l =>
@@ -388,13 +390,42 @@ function parseAuditBoxes(raw) {
   return Math.round(value * 100) / 100;
 }
 
-async function registrarConteo() {
-  const cajasContadas = parseAuditBoxes(document.getElementById('audit-boxes').value);
+// AG-AUDIT-PIEZAS: total contado en cajas = cajas completas + piezas
+// sueltas / piezas por caja. Devuelve { total } o { error }:
+// 'vacio' si no se contó nada, 'sin_piezas_por_caja' si hay piezas
+// sueltas pero el producto no tiene piezas por caja para convertirlas.
+function calcularCajasAuditadas(cajasRaw, piezasRaw, piezasPorCaja) {
+  const cajas = parseAuditBoxes(cajasRaw);
+  const piezas = parseAuditBoxes(piezasRaw);
+  if (cajas === null && piezas === null) return { error: 'vacio' };
+  const totalCajas = cajas !== null ? cajas : 0;
+  const totalPiezas = piezas !== null ? piezas : 0;
+  if (totalPiezas > 0) {
+    const ppc = parseFloat(piezasPorCaja);
+    if (!Number.isFinite(ppc) || ppc <= 0) return { error: 'sin_piezas_por_caja' };
+    return { total: Math.round((totalCajas + totalPiezas / ppc) * 100) / 100 };
+  }
+  return { total: Math.round(totalCajas * 100) / 100 };
+}
 
-  if (cajasContadas === null || !currentAuditProduct) {
-    showToast('⚠️ Ingresa una cantidad válida (se permiten decimales, ej. 1.5)', 'warning');
+async function registrarConteo() {
+  const cajasEnteras = parseAuditBoxes(document.getElementById('audit-boxes').value) || 0;
+  const piezasSueltas = parseAuditBoxes(document.getElementById('audit-loose-pieces').value) || 0;
+  const piezasPorCaja = parseFloat(currentAuditProduct?.piezasPorCaja)
+    || parseFloat(document.getElementById('audit-piezas')?.value) || 0;
+  const resultado = calcularCajasAuditadas(
+    document.getElementById('audit-boxes').value,
+    document.getElementById('audit-loose-pieces').value,
+    piezasPorCaja
+  );
+
+  if (!currentAuditProduct || !resultado || resultado.error) {
+    showToast(resultado?.error === 'sin_piezas_por_caja'
+      ? '⚠️ Hay piezas sueltas pero el producto no tiene piezas por caja registradas'
+      : '⚠️ Ingresa una cantidad válida (cajas y/o piezas sueltas, se permiten decimales, ej. 1.5)', 'warning');
     return;
   }
+  const cajasContadas = resultado.total;
 
   const det = getStoreId();
   if (!det || String(det).trim() === '') {
@@ -452,6 +483,9 @@ async function registrarConteo() {
 
     // Mensaje inmediato al promotor
     let toastMsg = `✅ ${escapeAuditHtml(currentAuditProduct.nombre)}: ${cajasContadas} cjs en ${escapeAuditHtml(currentAuditWarehouse)}`;
+    if (piezasSueltas > 0) {
+      toastMsg += ` (${cajasEnteras} cjs + ${piezasSueltas} pzs sueltas)`;
+    }
     if (meta.cajasReubicadas > 0) {
       toastMsg += ` (${meta.cajasReubicadas} reubicadas de otras bodegas)`;
     }
@@ -752,7 +786,10 @@ function finishNormalAudit() {
 function limpiarCamposAudit() {
   document.getElementById('audit-barcode').value  = '';
   document.getElementById('audit-boxes').value    = '';
+  document.getElementById('audit-loose-pieces').value = '';
   document.getElementById('audit-nombre').value   = '';
+  document.getElementById('audit-marca').value    = '';
+  document.getElementById('audit-piezas').value   = '';
   document.getElementById('audit-stock-info').style.display = 'none';
   currentAuditProduct = null;
   currentAuditLoteId  = null;
@@ -899,6 +936,7 @@ window.seleccionarLoteAudit         = window.seleccionarLoteAudit;
 window.renderAuditDifferencesPanel  = renderAuditDifferencesPanel;
 window.recordAuditSessionItem       = recordAuditSessionItem;
 window.parseAuditBoxes              = parseAuditBoxes;
+window.calcularCajasAuditadas       = calcularCajasAuditadas;
 
 console.log('✅ audit.js V3 (Por Bodega + Reubicación Inteligente) cargado correctamente');
 
