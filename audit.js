@@ -53,6 +53,12 @@ function initAuditBindings() {
     registrarConteo();
   };
 
+  // AG-AUDIT-PIEZAS: la conversión se muestra en vivo al teclear o al
+  // usar los botones + / - (el stepper ya dispara eventos 'input').
+  ['audit-boxes', 'audit-loose-pieces'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('input', renderAuditTotalPreview);
+  });
+
   document.getElementById('finish-audit-btn').onclick    = finishNormalAudit;
   document.getElementById('btn-quick-audit-mode').onclick = toggleQuickAuditMode;
   document.getElementById('btn-save-quick-audit').onclick  = saveQuickAudit;
@@ -240,6 +246,7 @@ async function buscarProductoAudit() {
     }
 
     currentAuditProduct = producto;
+    renderAuditTotalPreview();
 
     // Buscar el lote que corresponde a esta bodega
     const lotes = producto.lotes || [];
@@ -406,6 +413,32 @@ function calcularCajasAuditadas(cajasRaw, piezasRaw, piezasPorCaja) {
     return { total: Math.round((totalCajas + totalPiezas / ppc) * 100) / 100 };
   }
   return { total: Math.round(totalCajas * 100) / 100 };
+}
+
+// AG-AUDIT-PIEZAS: muestra en vivo el total ya convertido (cajas +
+// piezas) para que el promotor lo vea antes de registrar. Se actualiza
+// sola al teclear o al usar los botones + / - del stepper.
+function renderAuditTotalPreview() {
+  const preview = document.getElementById('audit-total-preview');
+  if (!preview) return;
+  const ppc = parseFloat(currentAuditProduct?.piezasPorCaja)
+    || parseFloat(document.getElementById('audit-piezas')?.value) || 0;
+  const resultado = calcularCajasAuditadas(
+    document.getElementById('audit-boxes').value,
+    document.getElementById('audit-loose-pieces').value,
+    ppc
+  );
+  if (!resultado || resultado.error) {
+    preview.style.display = 'none';
+    preview.textContent = '';
+    return;
+  }
+  const cajas = parseAuditBoxes(document.getElementById('audit-boxes').value) || 0;
+  const piezas = parseAuditBoxes(document.getElementById('audit-loose-pieces').value) || 0;
+  preview.style.display = 'block';
+  preview.textContent = piezas > 0
+    ? `Total a registrar: ${resultado.total} cajas (${cajas} cjs + ${piezas} pzs sueltas)`
+    : `Total a registrar: ${resultado.total} cajas`;
 }
 
 async function registrarConteo() {
@@ -793,6 +826,7 @@ function limpiarCamposAudit() {
   document.getElementById('audit-stock-info').style.display = 'none';
   currentAuditProduct = null;
   currentAuditLoteId  = null;
+  renderAuditTotalPreview();
   document.getElementById('audit-barcode').focus();
 }
 

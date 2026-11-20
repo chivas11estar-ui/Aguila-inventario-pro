@@ -146,6 +146,17 @@ check("ui.js: el campo de piezas sueltas tiene stepper", () => {
   assert.ok(ui.includes("'audit-loose-pieces'"), 'falta audit-loose-pieces en el stepper');
 });
 
+check("index.html: existe el renglón del total convertido en vivo", () => {
+  const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  assert.match(html, /id="audit-total-preview"/);
+});
+
+check("audit.js: la conversión se muestra en vivo al teclear o usar el stepper", () => {
+  assert.ok(auditSrc.includes('function renderAuditTotalPreview'), 'falta renderAuditTotalPreview');
+  assert.ok(auditSrc.includes("addEventListener('input', renderAuditTotalPreview)"), 'falta el listener en vivo');
+  assert.ok(auditSrc.includes('Total a registrar:'), 'falta el texto del total en vivo');
+});
+
 console.log(`\n📊 Resultado: ${passed}/${total} pasaron`);
 if (passed !== total) {
   console.log('❌ Suite con fallos');
