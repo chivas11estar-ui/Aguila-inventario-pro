@@ -377,11 +377,22 @@ window.seleccionarLoteAudit = function(loteId, stock, bodega, fecha) {
 // ============================================================
 // REGISTRAR CONTEO — Con Reubicación Atómica y Cero Fricción
 // ============================================================
-async function registrarConteo() {
-  const cajasContadas = parseFloat(document.getElementById('audit-boxes').value);
+// AG-AUDIT-DECIMAL: acepta medias cajas (1.5) y la coma decimal del
+// teclado en español (1,5). Devuelve null si no es un número válido >= 0.
+function parseAuditBoxes(raw) {
+  if (raw === null || raw === undefined) return null;
+  const text = String(raw).trim().replace(',', '.');
+  if (text === '') return null;
+  const value = parseFloat(text);
+  if (!Number.isFinite(value) || value < 0) return null;
+  return Math.round(value * 100) / 100;
+}
 
-  if (isNaN(cajasContadas) || !currentAuditProduct) {
-    showToast('⚠️ Ingresa una cantidad válida', 'warning');
+async function registrarConteo() {
+  const cajasContadas = parseAuditBoxes(document.getElementById('audit-boxes').value);
+
+  if (cajasContadas === null || !currentAuditProduct) {
+    showToast('⚠️ Ingresa una cantidad válida (se permiten decimales, ej. 1.5)', 'warning');
     return;
   }
 
@@ -887,6 +898,7 @@ window.updateQuickAuditItemQuantity = updateQuickAuditItemQuantity;
 window.seleccionarLoteAudit         = window.seleccionarLoteAudit;
 window.renderAuditDifferencesPanel  = renderAuditDifferencesPanel;
 window.recordAuditSessionItem       = recordAuditSessionItem;
+window.parseAuditBoxes              = parseAuditBoxes;
 
 console.log('✅ audit.js V3 (Por Bodega + Reubicación Inteligente) cargado correctamente');
 
