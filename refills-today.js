@@ -1,7 +1,7 @@
 // ============================================================
 // Águila Inventario Pro - Módulo: refills-today.js
 // Vista móvil "Rellenos de hoy" (Hechos hoy vs. Lo que falta)
-// Endurecido: medianoche, reloj servidor, offline, dedup y UX móvil
+// Endurecido: sin recursión, debounce en inventario, medianoche y offline
 // Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
@@ -17,6 +17,7 @@
   const CACHE_PREFIX = 'aguila_refills_today_';
   const MAX_REASONABLE_BOXES = 100000;
   const CLOCK_SKEW_WARN_MS = 5 * 60 * 1000;
+  const INVENTORY_HOOK_DEBOUNCE_MS = 250;
 
   window.REFILLS_TODAY_STATE = window.REFILLS_TODAY_STATE || {
     determinante: '',
@@ -27,9 +28,14 @@
     showAllDone: false,
     lastReport: null,
     lastRenderedDate: '',
+    lastDataSignature: '',
     serverTimeOffsetMs: 0,
     clockSkewDetected: false,
     isLoading: false,
+    _isSubscribing: false,
+    _loadingPromise: null,
+    _isRefreshingSummary: false,
+    _inventoryRefreshTimer: null,
     _subscribedDet: null,
     _subscribedDate: '',
     _unsubscribe: null,
@@ -85,6 +91,15 @@
 
   function normalizeCode(code) {
     return String(code ?? '').trim().replace(/[.#$\[\]/]/g, '_').toLowerCase();
+  }
+
+  function hashMix(seed, str) {
+    let h = seed >>> 0;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h;
   }
 
   function getEffectiveNow(overrideNow) {
@@ -278,6 +293,46 @@
     return result;
   }
 
+  function computeSummarySignature(det, todayStr, rawProducts, movimientos, analyticsPerProduct) {
+    let prodHash = 2166136261;
+    const prods = Array.isArray(rawProducts) ? rawProducts : [];
+    for (let i = 0; i < prods.length; i++) {
+      const p = prods[i];
+      if (!p) continue;
+      const code = String(p.codigoBarras || p.codigo || p.id || '');
+      const stock = Number(p.totalCajas ?? p.stockTotal ?? p.cajas ?? 0) || 0;
+      const loc = String(p.ubicacion || p.bodega || '');
+      prodHash = hashMix(prodHash, `${code}:${stock.toFixed(2)}:${loc};`);
+    }
+
+    let movHash = 2166136261;
+    const movs = Array.isArray(movimientos) ? movimientos : [];
+    for (let i = 0; i < movs.length; i++) {
+      const m = movs[i];
+      if (!m) continue;
+      const opId = String(m.operationId || m._key || '');
+      const tipo = String(m.tipo || '');
+      const estado = String(m.estadoOperacion || '');
+      const cajas = Number(m.cajasMovidas ?? m.cajasSolicitadas ?? 0) || 0;
+      const ts = extractTimestampMs(m);
+      movHash = hashMix(movHash, `${opId}:${tipo}:${estado}:${cajas.toFixed(2)}:${ts};`);
+    }
+
+    const analyticsCount = analyticsPerProduct && typeof analyticsPerProduct === 'object'
+      ? Object.keys(analyticsPerProduct).length
+      : 0;
+
+    return `${det}|${todayStr}|p:${prods.length}:${prodHash}|m:${movs.length}:${movHash}|a:${analyticsCount}`;
+  }
+
+  function isRefillsTodayTabVisible() {
+    if (window.APP_STATE?.activeTab !== 'refills-today') return false;
+    if (typeof document === 'undefined') return true;
+    const tabEl = document.getElementById('tab-refills-today');
+    if (!tabEl) return true;
+    return !tabEl.classList.contains('hidden');
+  }
+
   // ============================================================
   // 1. RESUMEN DE RELLENOS REGISTRADOS HOY (Y PENDIENTES DE RED)
   // ============================================================
@@ -312,7 +367,6 @@
         ? Math.min(Math.round(explicitPieces), MAX_REASONABLE_BOXES * ppc)
         : Math.round(cajasMovidas * ppc);
 
-      // Descartar registros corruptos en cero
       if (cajasMovidas <= 0 && piezasMovidas <= 0) return;
 
       const bodegas = Array.isArray(mov.bodegasafectadas)
@@ -352,7 +406,6 @@
       });
     });
 
-    // Etiquetar rellenos parciales respecto a la rotación diaria del producto
     const analyticsMap = analyticsPerProduct && typeof analyticsPerProduct === 'object'
       ? analyticsPerProduct
       : {};
@@ -392,14 +445,6 @@
 
   // ============================================================
   // 2. CÁLCULO DE "LO QUE FALTA" HOY
-  // Criterio refinado:
-  //   - Accionables (cuentan en "Faltan hoy"): productos con stock > 0
-  //     en bodega que aún NO tienen relleno confirmado hoy:
-  //     1) 'urgent' (🔴 Stock bajo / Pick): cobertura <= 2 días según
-  //        ANALYTICS_STATE, o stock <= 1 caja solo cuando no hay historial.
-  //     2) 'available' (📦 En bodega sin relleno): stock > 0 disponible hoy.
-  //   - Separado: 'out_of_stock' (🚫 Agotado 0 caj), consultable en su
-  //     filtro propio sin inflar los pendientes accionables de bodega.
   // ============================================================
   function computeMissingRefillsToday(groupedProducts, todayRefillItems, analyticsPerProduct = {}) {
     const products = Array.isArray(groupedProducts) ? groupedProducts : [];
@@ -601,6 +646,7 @@
     state.determinante = det;
     state.movimientos = [];
     state.lastReport = null;
+    state.lastDataSignature = '';
     state.searchTerm = '';
     state._subscribedDet = null;
     state._subscribedDate = '';
@@ -673,6 +719,15 @@
     }
   }
 
+  function scheduleInventorySummaryRefresh() {
+    const state = window.REFILLS_TODAY_STATE;
+    clearTimeout(state._inventoryRefreshTimer);
+    state._inventoryRefreshTimer = setTimeout(() => {
+      state._inventoryRefreshTimer = null;
+      refreshRefillsTodaySummary({ fromInventoryHook: true });
+    }, INVENTORY_HOOK_DEBOUNCE_MS);
+  }
+
   function installInventorySyncHook() {
     const state = window.REFILLS_TODAY_STATE;
     if (state._inventoryHooked) return;
@@ -682,7 +737,7 @@
     window.applyFiltersAndRender = function wrappedApplyFiltersAndRender(...args) {
       const result = originalApply.apply(this, args);
       try {
-        refreshRefillsTodaySummary();
+        scheduleInventorySummaryRefresh();
       } catch (_) {}
       return result;
     };
@@ -704,31 +759,65 @@
     if (totalMovEl) totalMovEl.textContent = String(report.hechos.totalCajas);
   }
 
-  function refreshRefillsTodaySummary() {
-    installInventorySyncHook();
-    const det = getActiveDeterminanteSync();
-    resetStateIfStoreChanged(det);
+  function refreshRefillsTodaySummary(options = {}) {
+    const state = window.REFILLS_TODAY_STATE;
+    if (state._isRefreshingSummary) return state.lastReport;
 
-    const todayStr = getTodayLocalStr(getEffectiveNow());
-    const cached = readOfflineMovementsCache(det, todayStr);
-    const analyticsMovs = window.ANALYTICS_STATE?.movimientos || [];
-    const merged = mergeMovementSources(cached, analyticsMovs, window.REFILLS_TODAY_STATE.movimientos)
-      .filter((m) => isMovementToday(m, todayStr));
+    state._isRefreshingSummary = true;
+    try {
+      installInventorySyncHook();
+      const det = getActiveDeterminanteSync();
+      resetStateIfStoreChanged(det);
 
-    window.REFILLS_TODAY_STATE.movimientos = merged;
-    window.REFILLS_TODAY_STATE.lastRenderedDate = todayStr;
+      const todayStr = getTodayLocalStr(getEffectiveNow());
+      const fromInventoryHook = Boolean(options && options.fromInventoryHook);
+      const force = Boolean(options && options.force);
 
-    const report = buildRefillsTodayReport({ determinante: det, todayStr, movimientos: merged });
-    window.REFILLS_TODAY_STATE.lastReport = report;
-    syncBadgesAndCounters(report);
+      const needCacheRead = !fromInventoryHook || !state.lastReport || state.lastRenderedDate !== todayStr || force;
+      const cached = needCacheRead ? readOfflineMovementsCache(det, todayStr) : [];
+      const analyticsMovs = window.ANALYTICS_STATE?.movimientos || [];
+      const merged = mergeMovementSources(cached, analyticsMovs, state.movimientos)
+        .filter((m) => isMovementToday(m, todayStr));
 
-    if (window.APP_STATE?.activeTab === 'refills-today') {
-      renderRefillsTodayUI(report);
+      const rawProducts = window.INVENTORY_STATE?.productos || [];
+      const analyticsPerProduct = window.ANALYTICS_STATE?.resumen?.analyticsPerProduct || {};
+      const nextSignature = computeSummarySignature(det, todayStr, rawProducts, merged, analyticsPerProduct);
+
+      // Si los datos de hoy y el inventario no cambiaron, evitar recalcular todo
+      if (!force && state.lastReport && state.lastDataSignature === nextSignature) {
+        if (isRefillsTodayTabVisible() && !document.getElementById('refills-today-missing-list')) {
+          renderRefillsTodayUI(state.lastReport);
+        }
+        return state.lastReport;
+      }
+
+      state.movimientos = merged;
+      state.lastRenderedDate = todayStr;
+      state.lastDataSignature = nextSignature;
+
+      const report = buildRefillsTodayReport({
+        determinante: det,
+        todayStr,
+        rawProducts,
+        movimientos: merged,
+        analyticsPerProduct
+      });
+      state.lastReport = report;
+      syncBadgesAndCounters(report);
+
+      // Renderizar la vista Hoy únicamente si la pestaña está visible
+      if (isRefillsTodayTabVisible()) {
+        renderRefillsTodayUI(report);
+      }
+
+      // Los filtros/renders de inventario no alteran los rellenos de Estadísticas
+      if (!fromInventoryHook && typeof window.refreshAnalyticsRefillDropdown === 'function') {
+        window.refreshAnalyticsRefillDropdown();
+      }
+      return report;
+    } finally {
+      state._isRefreshingSummary = false;
     }
-    if (typeof window.refreshAnalyticsRefillDropdown === 'function') {
-      window.refreshAnalyticsRefillDropdown();
-    }
-    return report;
   }
 
   function onRefillMovementConfirmed(confirmedMov) {
@@ -750,7 +839,7 @@
     );
     window.REFILLS_TODAY_STATE.movimientos = merged;
     writeOfflineMovementsCache(det, merged, todayStr);
-    refreshRefillsTodaySummary();
+    refreshRefillsTodaySummary({ force: true });
   }
 
   function checkRefillsTodayRollover() {
@@ -760,7 +849,10 @@
       pruneOldOfflineCaches(currentToday);
       state.movimientos = [];
       state.lastRenderedDate = currentToday;
-      loadRefillsToday(true);
+      state.lastDataSignature = '';
+      if (!state._isSubscribing) {
+        loadRefillsToday(true);
+      }
       if (typeof window.refreshAnalyticsRefillDropdown === 'function') {
         window.refreshAnalyticsRefillDropdown();
       }
@@ -770,106 +862,150 @@
   }
 
   async function loadRefillsToday(forceReload = false) {
-    initServerTimeOffsetListener();
-    installInventorySyncHook();
+    const state = window.REFILLS_TODAY_STATE;
 
-    let det = getActiveDeterminanteSync();
-    if (!det && typeof window.getCachedDeterminante === 'function') {
-      det = await window.getCachedDeterminante();
-    }
-    resetStateIfStoreChanged(det);
-
-    if ((!window.INVENTORY_STATE?.productos || window.INVENTORY_STATE.productos.length === 0)
-      && typeof window.cargarInventario === 'function') {
-      window.cargarInventario();
+    // Candado anti-reentrancia: ninguna ruta puede reingresar mientras hay una carga en curso
+    if (state._isSubscribing) {
+      return state._loadingPromise || state.lastReport;
     }
 
-    // 1. Renderizado inmediato (0ms) desde caché offline + memoria
-    refreshRefillsTodaySummary();
-
-    if (!det || typeof firebase === 'undefined' || typeof firebase.database !== 'function') {
-      return window.REFILLS_TODAY_STATE.lastReport;
-    }
-
-    const currentTodayStr = getTodayLocalStr(getEffectiveNow());
-    if (window.REFILLS_TODAY_STATE._subscribedDet === det
-      && window.REFILLS_TODAY_STATE._subscribedDate === currentTodayStr
-      && !forceReload) {
-      return window.REFILLS_TODAY_STATE.lastReport;
-    }
-
-    if (typeof window.REFILLS_TODAY_STATE._unsubscribe === 'function') {
-      try { window.REFILLS_TODAY_STATE._unsubscribe(); } catch (_) {}
-      window.REFILLS_TODAY_STATE._unsubscribe = null;
-    }
-    if (window.LISTENERS_MANAGER) {
-      window.LISTENERS_MANAGER.unsubscribe('refills_today_listener');
-    }
-
-    // Ventana numérica de 72h sobre el índice 'fecha' (rápida en red móvil y segura en zona horaria)
-    const nowRef = getEffectiveNow();
-    const dayStart = new Date(nowRef.getFullYear(), nowRef.getMonth(), nowRef.getDate()).getTime();
-    const windowStartMs = dayStart - 24 * 60 * 60 * 1000;
-    const windowEndMs = dayStart + 48 * 60 * 60 * 1000 - 1;
-
-    const baseRef = firebase.database().ref(`movimientos/${det}`);
-    const movsQuery = typeof baseRef.orderByChild === 'function'
-      ? baseRef.orderByChild('fecha').startAt(windowStartMs).endAt(windowEndMs)
-      : baseRef.limitToLast(400);
-
-    window.REFILLS_TODAY_STATE._subscribedDet = det;
-    window.REFILLS_TODAY_STATE._subscribedDate = currentTodayStr;
-    window.REFILLS_TODAY_STATE.isLoading = true;
-
-    movsQuery.on('value', (snapshot) => {
-      window.REFILLS_TODAY_STATE.isLoading = false;
-      // Calcular SIEMPRE la fecha actual dinámicamente (evita congelación en medianoche)
-      const activeTodayStr = getTodayLocalStr(getEffectiveNow());
-      const val = snapshot.val() || {};
-      const remoteList = Object.entries(val).map(([key, item]) => ({
-        operationId: item?.operationId || key,
-        ...(item || {})
-      }));
-
-      const merged = mergeMovementSources(
-        readOfflineMovementsCache(det, activeTodayStr),
-        remoteList
-      ).filter((m) => isMovementToday(m, activeTodayStr));
-
-      window.REFILLS_TODAY_STATE.movimientos = merged;
-      window.REFILLS_TODAY_STATE.lastRenderedDate = activeTodayStr;
-      writeOfflineMovementsCache(det, merged, activeTodayStr);
-
-      const report = buildRefillsTodayReport({
-        determinante: det,
-        todayStr: activeTodayStr,
-        movimientos: merged
-      });
-      window.REFILLS_TODAY_STATE.lastReport = report;
-      syncBadgesAndCounters(report);
-
-      if (window.APP_STATE?.activeTab === 'refills-today') {
-        renderRefillsTodayUI(report);
-      }
-      if (typeof window.refreshAnalyticsRefillDropdown === 'function') {
-        window.refreshAnalyticsRefillDropdown();
-      }
-    }, () => {
-      window.REFILLS_TODAY_STATE.isLoading = false;
+    const syncDet = getActiveDeterminanteSync();
+    const syncToday = getTodayLocalStr(getEffectiveNow());
+    if (!forceReload
+      && syncDet
+      && state._subscribedDet === syncDet
+      && state._subscribedDate === syncToday) {
       refreshRefillsTodaySummary();
-    });
-
-    const unsub = () => {
-      try { movsQuery.off('value'); } catch (_) {}
-      window.REFILLS_TODAY_STATE._subscribedDet = null;
-      window.REFILLS_TODAY_STATE._subscribedDate = '';
-    };
-    window.REFILLS_TODAY_STATE._unsubscribe = unsub;
-    if (window.LISTENERS_MANAGER) {
-      window.LISTENERS_MANAGER.register('refills_today_listener', unsub);
+      return state.lastReport;
     }
 
-    return window.REFILLS_TODAY_STATE.lastReport;
+    state._isSubscribing = true;
+
+    const runPromise = (async () => {
+      try {
+        initServerTimeOffsetListener();
+        installInventorySyncHook();
+
+        let det = getActiveDeterminanteSync();
+        if (!det && typeof window.getCachedDeterminante === 'function') {
+          det = await window.getCachedDeterminante();
+        }
+        resetStateIfStoreChanged(det);
+
+        if ((!window.INVENTORY_STATE?.productos || window.INVENTORY_STATE.productos.length === 0)
+          && typeof window.cargarInventario === 'function') {
+          window.cargarInventario();
+        }
+
+        // 1. Renderizado inmediato (0ms) desde caché offline + memoria
+        refreshRefillsTodaySummary({ force: true });
+
+        if (!det || typeof firebase === 'undefined' || typeof firebase.database !== 'function') {
+          return state.lastReport;
+        }
+
+        const currentTodayStr = getTodayLocalStr(getEffectiveNow());
+        if (state._subscribedDet === det
+          && state._subscribedDate === currentTodayStr
+          && !forceReload) {
+          return state.lastReport;
+        }
+
+        if (typeof state._unsubscribe === 'function') {
+          try { state._unsubscribe(); } catch (_) {}
+          state._unsubscribe = null;
+        }
+        if (window.LISTENERS_MANAGER) {
+          window.LISTENERS_MANAGER.unsubscribe('refills_today_listener');
+        }
+
+        // Marcar estado de suscripción ANTES de adjuntar on('value')
+        state._subscribedDet = det;
+        state._subscribedDate = currentTodayStr;
+        state.isLoading = true;
+
+        // Ventana numérica de 72h sobre el índice 'fecha' (rápida en red móvil y segura en zona horaria)
+        const nowRef = getEffectiveNow();
+        const dayStart = new Date(nowRef.getFullYear(), nowRef.getMonth(), nowRef.getDate()).getTime();
+        const windowStartMs = dayStart - 24 * 60 * 60 * 1000;
+        const windowEndMs = dayStart + 48 * 60 * 60 * 1000 - 1;
+
+        const baseRef = firebase.database().ref(`movimientos/${det}`);
+        const movsQuery = typeof baseRef.orderByChild === 'function'
+          ? baseRef.orderByChild('fecha').startAt(windowStartMs).endAt(windowEndMs)
+          : baseRef.limitToLast(400);
+
+        movsQuery.on('value', (snapshot) => {
+          state.isLoading = false;
+          // Calcular SIEMPRE la fecha actual dinámicamente (evita congelación en medianoche)
+          const activeTodayStr = getTodayLocalStr(getEffectiveNow());
+          const val = snapshot.val() || {};
+          const remoteList = Object.entries(val).map(([key, item]) => ({
+            operationId: item?.operationId || key,
+            ...(item || {})
+          }));
+
+          const merged = mergeMovementSources(
+            readOfflineMovementsCache(det, activeTodayStr),
+            remoteList
+          ).filter((m) => isMovementToday(m, activeTodayStr));
+
+          const rawProducts = window.INVENTORY_STATE?.productos || [];
+          const analyticsPerProduct = window.ANALYTICS_STATE?.resumen?.analyticsPerProduct || {};
+
+          state.movimientos = merged;
+          state.lastRenderedDate = activeTodayStr;
+          state.lastDataSignature = computeSummarySignature(
+            det,
+            activeTodayStr,
+            rawProducts,
+            merged,
+            analyticsPerProduct
+          );
+          writeOfflineMovementsCache(det, merged, activeTodayStr);
+
+          const report = buildRefillsTodayReport({
+            determinante: det,
+            todayStr: activeTodayStr,
+            rawProducts,
+            movimientos: merged,
+            analyticsPerProduct
+          });
+          state.lastReport = report;
+          syncBadgesAndCounters(report);
+
+          if (isRefillsTodayTabVisible()) {
+            renderRefillsTodayUI(report);
+          }
+          if (typeof window.refreshAnalyticsRefillDropdown === 'function') {
+            window.refreshAnalyticsRefillDropdown();
+          }
+        }, () => {
+          state.isLoading = false;
+          refreshRefillsTodaySummary({ force: true });
+        });
+
+        const unsub = () => {
+          try { movsQuery.off('value'); } catch (_) {}
+          state._subscribedDet = null;
+          state._subscribedDate = '';
+        };
+        state._unsubscribe = unsub;
+        if (window.LISTENERS_MANAGER) {
+          window.LISTENERS_MANAGER.register('refills_today_listener', unsub);
+        }
+
+        return state.lastReport;
+      } finally {
+        state._isSubscribing = false;
+        if (state._loadingPromise === runPromise) {
+          state._loadingPromise = null;
+        }
+      }
+    })();
+
+    state._loadingPromise = runPromise;
+    return runPromise;
   }
 
   // ============================================================
@@ -1276,4 +1412,4 @@
   }
 })();
 
-console.log('✅ refills-today.js cargado correctamente (endurecido)');
+console.log('✅ refills-today.js cargado correctamente (sin recursión, debounce activo)');

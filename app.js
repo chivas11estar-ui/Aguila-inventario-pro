@@ -127,6 +127,12 @@ function runTabLoader(tabName) {
     } else if (typeof window.renderAnalyticsUI === 'function') {
       window.renderAnalyticsUI();
     }
+    // Cargar listener diario una sola vez desde el loader de la pestaña (nunca desde refreshAnalyticsRefillDropdown)
+    if (typeof window.loadRefillsToday === 'function'
+      && !window.REFILLS_TODAY_STATE?._subscribedDet
+      && !window.REFILLS_TODAY_STATE?._isSubscribing) {
+      Promise.resolve(window.loadRefillsToday()).catch(() => {});
+    }
     if (typeof window.refreshAnalyticsRefillDropdown === 'function') {
       window.refreshAnalyticsRefillDropdown();
     }

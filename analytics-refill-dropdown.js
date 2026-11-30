@@ -1,7 +1,7 @@
 // ============================================================
 // Águila Inventario Pro - Módulo: analytics-refill-dropdown.js
 // Lista desplegable de productos y cantidades rellenadas SOLO DE HOY
-// Endurecido: dedup estricta, sin parpadeo de teclado, sin fuga de periodo
+// Endurecido: sin recursión con refills-today y observer libre de bucles
 // Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
@@ -23,9 +23,11 @@
     isOpen: false,
     searchTerm: '',
     lastSummary: null,
+    lastRenderSignature: '',
+    _observer: null,
+    _observedContainer: null,
     _observerInstalled: false,
-    _renderWrapped: false,
-    _isInjecting: false
+    _renderWrapped: false
   };
 
   function escapeText(value) {
@@ -313,7 +315,54 @@
   }
 
   // ============================================================
-  // 3. RENDERIZADO DESPLEGABLE (SIN RECREAR INPUT NI BUCLE ONTOGGLE)
+  // 3. CONTROL DEL OBSERVER (IGNORA MUTACIONES PROPIAS)
+  // ============================================================
+  function isOwnDropdownNode(node, dropdownEl) {
+    if (!node) return false;
+    if (dropdownEl && node === dropdownEl) return true;
+    return node.id === DROPDOWN_ID;
+  }
+
+  function isExternalMutation(mutation, dropdownEl) {
+    if (!mutation) return false;
+    const target = mutation.target;
+    if (dropdownEl && (target === dropdownEl || (typeof dropdownEl.contains === 'function' && dropdownEl.contains(target)))) {
+      return false;
+    }
+    if (mutation.type === 'childList') {
+      const added = Array.from(mutation.addedNodes || []);
+      const removed = Array.from(mutation.removedNodes || []);
+      if (added.length === 0 && removed.length === 0) return false;
+      const hasExternalAdded = added.some((n) => !isOwnDropdownNode(n, dropdownEl));
+      const hasExternalRemoved = removed.some((n) => !isOwnDropdownNode(n, dropdownEl));
+      return hasExternalAdded || hasExternalRemoved;
+    }
+    return true;
+  }
+
+  function pauseObserver() {
+    const state = window.ANALYTICS_DROPDOWN_STATE;
+    if (state._observer && typeof state._observer.disconnect === 'function') {
+      state._observer.disconnect();
+    }
+  }
+
+  function resumeObserver() {
+    const state = window.ANALYTICS_DROPDOWN_STATE;
+    if (state._observer && state._observedContainer && typeof state._observer.observe === 'function') {
+      state._observer.observe(state._observedContainer, { childList: true, subtree: true });
+    }
+  }
+
+  function computeRenderSignature(summary, isOpen, searchTerm) {
+    const itemsSig = summary.items
+      .map((it) => `${it.codigo || it.nombre}:${it.cajas}:${it.piezas}:${it.registros}`)
+      .join('|');
+    return `${summary.period.startDate}#${isOpen ? 1 : 0}#${searchTerm}#${itemsSig}`;
+  }
+
+  // ============================================================
+  // 4. RENDERIZADO DESPLEGABLE (SIN RECREAR INPUT NI BUCLE ONTOGGLE)
   // ============================================================
   function buildListBodyMarkup(summary, searchTerm = '') {
     const query = stripAccents(searchTerm);
@@ -369,14 +418,24 @@
     const isOpen = Boolean(detailsEl.open);
     const labelEl = detailsEl.querySelector('[data-dropdown-toggle-label]');
     const iconEl = detailsEl.querySelector('[data-dropdown-toggle-icon]');
-    if (labelEl) labelEl.textContent = isOpen ? 'Ocultar' : 'Ver lista';
-    if (iconEl) iconEl.textContent = isOpen ? 'expand_less' : 'expand_more';
+    pauseObserver();
+    try {
+      if (labelEl) labelEl.textContent = isOpen ? 'Ocultar' : 'Ver lista';
+      if (iconEl) iconEl.textContent = isOpen ? 'expand_less' : 'expand_more';
+    } finally {
+      resumeObserver();
+    }
   }
 
   function updateDropdownListOnly(summary) {
     const listBody = document.getElementById(LIST_BODY_ID);
     if (!listBody) return;
-    listBody.innerHTML = buildListBodyMarkup(summary, window.ANALYTICS_DROPDOWN_STATE.searchTerm);
+    pauseObserver();
+    try {
+      listBody.innerHTML = buildListBodyMarkup(summary, window.ANALYTICS_DROPDOWN_STATE.searchTerm);
+    } finally {
+      resumeObserver();
+    }
   }
 
   function renderAnalyticsRefillDropdown(customParams) {
@@ -388,12 +447,20 @@
     const state = window.ANALYTICS_DROPDOWN_STATE;
     state.lastSummary = summary;
 
-    state._isInjecting = true;
-    try {
-      const host = (typeof statsContainer.querySelector === 'function' && statsContainer.querySelector('.analytics-walmart'))
-        || statsContainer;
+    const host = (typeof statsContainer.querySelector === 'function' && statsContainer.querySelector('.analytics-walmart'))
+      || statsContainer;
 
-      let detailsEl = document.getElementById(DROPDOWN_ID);
+    let detailsEl = document.getElementById(DROPDOWN_ID);
+    const nextSig = computeRenderSignature(summary, Boolean(state.isOpen), String(state.searchTerm || ''));
+
+    // Si ya está montado en el host correcto y el contenido es idéntico, evitar reescribir el DOM
+    if (detailsEl && detailsEl.parentNode === host && state.lastRenderSignature === nextSig) {
+      return summary;
+    }
+
+    // Desconectar observer durante nuestras propias escrituras evita disparos asíncronos
+    pauseObserver();
+    try {
       if (!detailsEl) {
         detailsEl = document.createElement('details');
         detailsEl.id = DROPDOWN_ID;
@@ -440,11 +507,17 @@
         </div>
       `;
 
-      // Sin re-renderizar innerHTML en ontoggle (evita doble disparo y pérdida de foco)
+      state.lastRenderSignature = nextSig;
+
       detailsEl.ontoggle = () => {
         const nextOpen = Boolean(detailsEl.open);
         if (nextOpen === Boolean(state.isOpen)) return;
         state.isOpen = nextOpen;
+        state.lastRenderSignature = computeRenderSignature(
+          state.lastSummary || summary,
+          state.isOpen,
+          String(state.searchTerm || '')
+        );
         syncToggleBadge(detailsEl);
       };
 
@@ -455,12 +528,18 @@
           state.searchTerm = e.target.value;
           clearTimeout(debounceId);
           debounceId = setTimeout(() => {
-            updateDropdownListOnly(state.lastSummary || summary);
+            const activeSummary = state.lastSummary || summary;
+            state.lastRenderSignature = computeRenderSignature(
+              activeSummary,
+              Boolean(state.isOpen),
+              String(state.searchTerm || '')
+            );
+            updateDropdownListOnly(activeSummary);
           }, 80);
         });
       }
     } finally {
-      state._isInjecting = false;
+      resumeObserver();
     }
 
     return summary;
@@ -487,16 +566,18 @@
     if (!state._observerInstalled && statsContainer && typeof MutationObserver === 'function') {
       let debounceTimer = null;
       const observer = new MutationObserver((mutations) => {
-        if (state._isInjecting) return;
         const dropdownEl = document.getElementById(DROPDOWN_ID);
-        const touchedOutside = !dropdownEl || mutations.some((m) => !dropdownEl.contains(m.target));
-        if (!touchedOutside) return;
+        const hasExternalChange = mutations.some((m) => isExternalMutation(m, dropdownEl));
+        if (!hasExternalChange && dropdownEl) return;
 
         clearTimeout(debounceTimer);
         debounceTimer = setTimeout(() => {
           renderAnalyticsRefillDropdown();
         }, 80);
       });
+
+      state._observer = observer;
+      state._observedContainer = statsContainer;
       observer.observe(statsContainer, { childList: true, subtree: true });
       state._observerInstalled = true;
     }
@@ -505,14 +586,10 @@
   window.resolveActiveAnalyticsPeriod = resolveActiveAnalyticsPeriod;
   window.buildAnalyticsProductRefillList = buildAnalyticsProductRefillList;
   window.renderAnalyticsRefillDropdown = renderAnalyticsRefillDropdown;
+
+  // Solo instala hooks y renderiza el desplegable; NUNCA llama a loadRefillsToday()
   window.refreshAnalyticsRefillDropdown = () => {
     installAnalyticsHooks();
-    // Si el usuario abrió Datos directo sin cargar el listener de hoy, iniciar en segundo plano
-    if (window.APP_STATE?.activeTab === 'analytics'
-      && typeof window.loadRefillsToday === 'function'
-      && !window.REFILLS_TODAY_STATE?._subscribedDet) {
-      window.loadRefillsToday().catch(() => {});
-    }
     if (window.APP_STATE?.activeTab === 'analytics' || document.getElementById(DROPDOWN_ID)) {
       return renderAnalyticsRefillDropdown();
     }
@@ -528,4 +605,4 @@
   }
 })();
 
-console.log('✅ analytics-refill-dropdown.js cargado correctamente (solo hoy endurecido)');
+console.log('✅ analytics-refill-dropdown.js cargado correctamente (solo hoy, sin recursión)');
