@@ -881,6 +881,7 @@
 
     state._isSubscribing = true;
 
+    let finishedSync = false;
     const runPromise = (async () => {
       try {
         initServerTimeOffsetListener();
@@ -997,14 +998,15 @@
 
         return state.lastReport;
       } finally {
+        finishedSync = true;
         state._isSubscribing = false;
-        if (state._loadingPromise === runPromise) {
-          state._loadingPromise = null;
-        }
+        state._loadingPromise = null;
       }
     })();
 
-    state._loadingPromise = runPromise;
+    if (!finishedSync) {
+      state._loadingPromise = runPromise;
+    }
     return runPromise;
   }
 
