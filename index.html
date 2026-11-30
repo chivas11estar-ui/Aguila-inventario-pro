@@ -622,6 +622,24 @@
             <h2>🔄 Reabastecimiento Inteligente</h2>
             <p style="color: #6b7280; font-size: 13px;">Escanea cualquier código: si es nuevo podrás darlo de alta aquí mismo</p>
 
+            <div id="refills-today-entry-banner" style="margin: 14px 0 18px 0;">
+              <button type="button" id="btn-open-refills-today" data-tab="refills-today"
+                style="width: 100%; min-height: 54px; padding: 12px 14px; border-radius: 14px; border: 1.5px solid var(--border); background: var(--surface-dim); color: var(--text); display: flex; align-items: center; justify-content: space-between; gap: 10px; box-shadow: var(--shadow-sm); text-align: left;">
+                <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
+                  <span style="font-size: 22px; flex-shrink: 0;">📋</span>
+                  <div style="min-width: 0;">
+                    <div style="font-size: 14px; font-weight: 800; color: var(--primary); line-height: 1.2;">Rellenos de hoy</div>
+                    <div style="font-size: 11px; font-weight: 600; color: var(--muted); margin-top: 2px;">Ver hechos hoy y lo que falta</div>
+                  </div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                  <span id="refill-today-badge-done" style="font-size: 11px; font-weight: 800; padding: 4px 8px; border-radius: 999px; background: rgba(16, 185, 129, 0.14); color: var(--success);">✅ 0 hoy</span>
+                  <span id="refill-today-badge-missing" style="font-size: 11px; font-weight: 800; padding: 4px 8px; border-radius: 999px; background: rgba(245, 158, 11, 0.16); color: var(--warning);">⚠️ 0 faltan</span>
+                  <span class="material-icons-round" style="font-size: 20px; color: var(--muted);">chevron_right</span>
+                </div>
+              </button>
+            </div>
+
             <div id="refill-mode-selector"
               style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 20px; border-bottom: 1px solid #e5e7eb; padding-bottom: 20px;">
               <button id="btn-refill-mode-exit" class="primary" style="opacity: 1;">📦 Salida (Rellenar)</button>
@@ -707,6 +725,16 @@
               <p style="font-size:24px;font-weight:700;color:var(--success);">
                 <span id="total-movements">0</span> cajas
               </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB: RELLENOS DE HOY -->
+        <div id="tab-refills-today" class="tab-content hidden">
+          <div id="refills-today-container">
+            <div class="card" style="text-align: center; padding: 32px 20px; color: var(--muted);">
+              <div style="font-size: 36px; margin-bottom: 10px;">📋</div>
+              <p style="font-weight: 700;">Cargando rellenos de hoy...</p>
             </div>
           </div>
         </div>
@@ -916,4 +944,3 @@
 </body>
 
 </html>
-

@@ -41,19 +41,41 @@
     'analytics-ui.js?v=2.0'
   ];
 
+  // Fase 3: módulos opcionales que amplían vistas sin poder bloquear el arranque
+  const ENHANCEMENT_MODULES = [
+    'refills-today.js?v=1.0',
+    'analytics-refill-dropdown.js?v=1.0'
+  ];
+
   let appModulesPromise = null;
 
   function loadScriptOnce(src) {
     const existing = document.querySelector(`script[data-aguila-src="${src}"]`);
-    if (existing) return Promise.resolve();
+    if (existing) {
+      if (existing.dataset.aguilaLoaded === 'true') return Promise.resolve();
+      if (existing.dataset.aguilaFailed === 'true') {
+        existing.remove();
+      } else {
+        return new Promise((resolve, reject) => {
+          existing.addEventListener('load', () => resolve(), { once: true });
+          existing.addEventListener('error', () => reject(new Error(`No se pudo cargar ${src}`)), { once: true });
+        });
+      }
+    }
 
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
       script.src = src;
       script.async = false;
       script.dataset.aguilaSrc = src;
-      script.onload = () => resolve();
-      script.onerror = () => reject(new Error(`No se pudo cargar ${src}`));
+      script.onload = () => {
+        script.dataset.aguilaLoaded = 'true';
+        resolve();
+      };
+      script.onerror = () => {
+        script.dataset.aguilaFailed = 'true';
+        reject(new Error(`No se pudo cargar ${src}`));
+      };
       document.head.appendChild(script);
     });
   }
@@ -75,8 +97,23 @@
     if (appModulesPromise) return appModulesPromise;
 
     appModulesPromise = (async () => {
-      await Promise.all(CORE_MODULES.map(loadScriptOnce));
-      await Promise.all(DEPENDENT_MODULES.map(loadScriptOnce));
+      try {
+        await Promise.all(CORE_MODULES.map(loadScriptOnce));
+        await Promise.all(DEPENDENT_MODULES.map(loadScriptOnce));
+      } catch (coreError) {
+        // Liberar la promesa fallida para permitir reintentos si vuelve la red
+        appModulesPromise = null;
+        throw coreError;
+      }
+
+      // Aislamiento estricto: un fallo en módulos nuevos nunca bloquea la app
+      await Promise.allSettled(
+        ENHANCEMENT_MODULES.map((src) =>
+          loadScriptOnce(src).catch((err) => {
+            console.warn(`⚠️ [app-loader] Módulo opcional no disponible (${src}):`, err.message);
+          })
+        )
+      );
     })();
 
     return appModulesPromise;

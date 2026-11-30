@@ -11,6 +11,9 @@ window.addEventListener('online', () => {
   isOnline = true;
   updateOfflineStatus();
   showToast('Conexión establecida', 'success');
+  if (typeof window.checkRefillsTodayRollover === 'function') {
+    window.checkRefillsTodayRollover();
+  }
 });
 
 window.addEventListener('offline', () => {
@@ -76,8 +79,9 @@ function switchTab(tabName, updateHash = true, isEdit = false) {
   selectedTab.scrollTop = 0;
   window.scrollTo(0, 0);
 
-  document.querySelectorAll('[data-tab]').forEach((item) => {
-    item.classList.toggle('active', item.getAttribute('data-tab') === tabName);
+  const navTarget = tabName === 'refills-today' ? 'refill' : tabName;
+  document.querySelectorAll('.bottom-nav [data-tab], #sidebar [data-tab]').forEach((item) => {
+    item.classList.toggle('active', item.getAttribute('data-tab') === navTarget);
   });
 
   runTabLoader(tabName);
@@ -93,12 +97,38 @@ window.addEventListener('hashchange', () => {
 });
 
 function runTabLoader(tabName) {
+  if (tabName === 'refills-today') {
+    if (typeof window.loadRefillsToday === 'function') {
+      window.loadRefillsToday();
+    } else if (typeof window.renderRefillsTodayUI === 'function') {
+      window.renderRefillsTodayUI();
+    }
+    return;
+  }
+
+  if (tabName === 'refill') {
+    if (typeof window.refreshRefillsTodaySummary === 'function') {
+      window.refreshRefillsTodaySummary();
+    }
+    return;
+  }
+
   if (tabName === 'analytics') {
     const isDirty = Boolean(window.ANALYTICS_STATE && window.ANALYTICS_STATE._dirty);
     if (typeof window.loadStats === 'function') {
-      window.loadStats(isDirty);
+      const maybePromise = window.loadStats(isDirty);
+      if (maybePromise && typeof maybePromise.finally === 'function') {
+        maybePromise.finally(() => {
+          if (typeof window.refreshAnalyticsRefillDropdown === 'function') {
+            window.refreshAnalyticsRefillDropdown();
+          }
+        });
+      }
     } else if (typeof window.renderAnalyticsUI === 'function') {
       window.renderAnalyticsUI();
+    }
+    if (typeof window.refreshAnalyticsRefillDropdown === 'function') {
+      window.refreshAnalyticsRefillDropdown();
     }
     return;
   }
@@ -200,12 +230,13 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ============================================================
-// RECONEXIÓN AL VOLVER DEL SEGUNDO PLANO
-// El celular suspende la conexión en tiempo real de Firebase y a veces queda
-// "muerta". Si 2.5 s después de volver sigue desconectada, se reinicia.
+// RECONEXIÓN AL VOLVER DEL SEGUNDO PLANO + CAMBIO DE DÍA
 // ============================================================
 let reconexionTimer = null;
 function reconectarRTDBSiHaceFalta() {
+  if (typeof window.checkRefillsTodayRollover === 'function') {
+    window.checkRefillsTodayRollover();
+  }
   if (typeof firebase === 'undefined' || typeof firebase.database !== 'function') return;
   clearTimeout(reconexionTimer);
   reconexionTimer = setTimeout(() => {

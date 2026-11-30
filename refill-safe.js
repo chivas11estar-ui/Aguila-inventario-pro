@@ -845,6 +845,10 @@ async function executeRefillOperation(operation) {
         arrivalLoteId: (result?.detalle?.[0]?.loteId || arrival?.loteId)
       });
 
+      if (typeof window.onRefillMovementConfirmed === 'function') {
+        window.onRefillMovementConfirmed(confirmedMov);
+      }
+
       if (window.APP_STATE?.activeTab === 'analytics' && typeof window.renderAnalyticsUI === 'function') {
         window.renderAnalyticsUI();
       }
@@ -977,7 +981,7 @@ window.handleRefillSubmitSafe = function(event) {
     const totalCajas = parseFloat((boxes + (pieces / ppc)).toFixed(2));
 
     if (totalCajas <= 0) {
-      showToast('⚠️️ Cantidad inválida', 'warning');
+      showToast('⚠ Cantidad inválida', 'warning');
       return { success: false, reason: 'INVALID_QUANTITY' };
     }
 
@@ -1068,6 +1072,9 @@ function initRefillSafeBindings() {
   document.getElementById('refill-barcode')?.addEventListener('input', clearSelectionFn);
 
   initRefillAutocomplete();
+  if (typeof window.refreshRefillsTodaySummary === 'function') {
+    window.refreshRefillsTodaySummary();
+  }
 }
 
 if (document.readyState === 'loading') {

@@ -7,7 +7,7 @@
 // - Caché primero únicamente para SDK/fuentes/librerías externas.
 // ============================================================
 
-const CACHE_NAME = 'aguila-inventario-v10';
+const CACHE_NAME = 'aguila-inventario-v12';
 const SDK_CACHE = 'aguila-sdk-v1';
 const NETWORK_WAIT_MS = 4000;
 
@@ -23,6 +23,8 @@ const APP_SHELL = [
   '/inventory-core.js',
   '/inventory-ui.js',
   '/refill-safe.js',
+  '/refills-today.js',
+  '/analytics-refill-dropdown.js',
   '/security-utils.js',
   '/system.js',
   '/manifest.json'
