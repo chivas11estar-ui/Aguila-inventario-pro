@@ -80,6 +80,7 @@
         './custom-styles.css?v=3.0',
         './tailwind-built.css?v=2.2',
         'https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap',
+        'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap',
         'https://fonts.googleapis.com/icon?family=Material+Icons+Round'
       ].forEach((href) => {
         const link = document.createElement('link');
@@ -287,6 +288,35 @@
         }
 
         .btn-icon { min-width: 44px; min-height: 44px; }
+
+/* PILOTO REFILL v1 — Rumbo definido (Claude + ChatGPT + Gemini, R2) */
+/* Solo modo claro, solo #tab-refill, sin tocar lógica */
+:root:not(.dark) #tab-refill {
+  --success: #047857;
+  --success-bg: #ecfdf5;
+  --warning: #f59e0b;
+  --warning-bg: #fef3c7;
+  --warning-text: #92400e;
+  --primary-light: #dbeafe;
+  --text: #0f172a;
+  --muted: #334155;
+  --shadow-xl: 0 1px 2px rgba(15,23,42,.08), 0 6px 16px rgba(15,23,42,.08);
+  font-family: 'Plus Jakarta Sans', Manrope, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg);
+  color: var(--text);
+}
+
+:root:not(.dark) #tab-refill button { transition: transform .08s, filter .08s; }
+:root:not(.dark) #tab-refill button:active:not(:disabled) { transform: scale(.97); filter: brightness(.92); }
+:root:not(.dark) #tab-refill button:disabled { background: #cbd5e1; color: #475569; cursor: not-allowed; }
+:root:not(.dark) #tab-refill .primary { min-height: 56px; font-size: 1.0625rem; }
+:root:not(.dark) #tab-refill .warning { color: #0f172a; }  /* ámbar con texto oscuro */
+:root:not(.dark) #tab-refill .btn-icon { min-width: 48px; min-height: 48px; }
+:root:not(.dark) #tab-refill :is(input, select, textarea) { font-size: 16px; }
+:root:not(.dark) #tab-refill :is(input, select, textarea):focus {
+  outline: 0; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(29,78,216,.25);
+}
       </style>
   <script src="telemetry-auto.js?v=1.6" defer></script>
 </head>
@@ -620,10 +650,10 @@
         <div id="tab-refill" class="tab-content hidden">
           <div class="card">
             <h2>🔄 Reabastecimiento Inteligente</h2>
-            <p style="color: #6b7280; font-size: 13px;">Escanea cualquier código: si es nuevo podrás darlo de alta aquí mismo</p>
+            <p style="color: var(--muted); font-size: 13px;">Escanea cualquier código: si es nuevo podrás darlo de alta aquí mismo</p>
 
             <div id="refill-mode-selector"
-              style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 20px; border-bottom: 1px solid #e5e7eb; padding-bottom: 20px;">
+              style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 20px; border-bottom: 1px solid var(--border); padding-bottom: 20px;">
               <button id="btn-refill-mode-exit" class="primary" style="opacity: 1;">📦 Salida (Rellenar)</button>
               <button id="btn-refill-mode-pieces" class="warning" style="opacity: 0.6;">🧩 Por Piezas</button>
               <button id="btn-refill-mode-entry" class="secondary" style="opacity: 0.6;">➕ Entrada / Alta</button>
@@ -693,7 +723,7 @@
                 <div class="form-group" id="refill-pieces-group">
                 <label for="refill-pieces">🧩 Piezas a Mover</label>
                 <input id="refill-pieces" type="number" placeholder="Ej: 12" min="0" value="0" />
-                <small id="refill-pieces-hint" style="color:#6b7280; margin-top:4px; display:block; display:none;">
+                <small id="refill-pieces-hint" style="color:var(--muted); margin-top:4px; display:block; display:none;">
                   Ej: 36 pzs ÷ 50 pzs/caj = 0.72 cajas equivalentes
                 </small>
             </div>
@@ -704,7 +734,7 @@
 
             <div style="margin-top:30px;">
               <h3>📊 Movimientos Hoy</h3>
-              <p style="font-size:24px;font-weight:700;color:var(--success);">
+              <p style="font-size:32px;font-weight:800;color:var(--success);">
                 <span id="total-movements">0</span> cajas
               </p>
             </div>
