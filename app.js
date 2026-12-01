@@ -7,6 +7,26 @@ let isOnline = navigator.onLine;
 let lastAnalyticsLoad = 0;
 window.APP_STATE = window.APP_STATE || { activeTab: 'inventory' };
 
+function triggerPendingRefillsRetry(trigger = 'online') {
+  const retryFn = window.retryPendingRefillsToday
+    || window.retryPendingRefills
+    || window.reintentarRellenosPendientes
+    || window.reintentarPendientesHoy
+    || window.retryPendingRefillOperations;
+  if (typeof retryFn !== 'function') return null;
+
+  try {
+    return Promise.resolve(retryFn({ trigger, auto: true })).catch((err) => {
+      console.warn('⚠️ [app] Reintento automático de pendientes:', err?.message || err);
+    });
+  } catch (err) {
+    console.warn('⚠️ [app] Reintento automático de pendientes:', err?.message || err);
+    return null;
+  }
+}
+
+window.triggerPendingRefillsRetry = triggerPendingRefillsRetry;
+
 window.addEventListener('online', () => {
   isOnline = true;
   updateOfflineStatus();
@@ -14,6 +34,7 @@ window.addEventListener('online', () => {
   if (typeof window.checkRefillsTodayRollover === 'function') {
     window.checkRefillsTodayRollover();
   }
+  triggerPendingRefillsRetry('online');
 });
 
 window.addEventListener('offline', () => {

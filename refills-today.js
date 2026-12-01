@@ -1,7 +1,8 @@
 // ============================================================
 // Águila Inventario Pro - Módulo: refills-today.js
 // Vista móvil "Rellenos de hoy" (Hechos hoy vs. Lo que falta)
-// Endurecido: sin recursión, debounce en inventario, medianoche y offline
+// Endurecido: dedup sin huella vieja, reintento de pendientes,
+// sin recursión, debounce en inventario, medianoche y offline
 // Copyright © 2026 José A. G. Betancourt
 // ============================================================
 
@@ -32,6 +33,7 @@
     serverTimeOffsetMs: 0,
     clockSkewDetected: false,
     isLoading: false,
+    isRetryingPending: false,
     _isSubscribing: false,
     _loadingPromise: null,
     _isRefreshingSummary: false,
@@ -40,8 +42,13 @@
     _subscribedDate: '',
     _unsubscribe: null,
     _offsetSubscribed: false,
-    _inventoryHooked: false
+    _inventoryHooked: false,
+    _autoRetriedOpIds: new Set()
   };
+
+  if (!(window.REFILLS_TODAY_STATE._autoRetriedOpIds instanceof Set)) {
+    window.REFILLS_TODAY_STATE._autoRetriedOpIds = new Set();
+  }
 
   function escapeText(value) {
     if (typeof window !== 'undefined' && typeof window.escapeHtml === 'function') {
@@ -208,6 +215,15 @@
       || mov.requiereReconciliacion === true;
   }
 
+  function isNeedsReconciliationMovement(mov) {
+    if (!mov || typeof mov !== 'object') return false;
+    const tipo = String(mov.tipo || '').trim();
+    const estado = String(mov.estadoOperacion || '').trim();
+    return mov.requiereReconciliacion === true
+      || tipo === 'fallido'
+      || estado === 'stock_confirmado_movimiento_pendiente';
+  }
+
   function isRefillMovement(mov) {
     if (!mov || typeof mov !== 'object') return false;
     if (isPendingOrUnreconciledMovement(mov)) return false;
@@ -220,6 +236,25 @@
 
   function isMovementToday(mov, todayStr = getTodayLocalStr()) {
     return extractMovementLocalDate(mov) === todayStr;
+  }
+
+  function getMovementStatePriority(mov) {
+    if (!mov || typeof mov !== 'object') return 0;
+    const tipo = String(mov.tipo || '').trim();
+    const estado = String(mov.estadoOperacion || '').trim();
+    if (estado === 'confirmed' || REFILL_TYPES.has(tipo) || tipo === 'entrada' || tipo === 'recepcion') {
+      return 3;
+    }
+    if (CANCELLED_STATES.has(estado) || tipo === 'cancelado') {
+      return 3;
+    }
+    if (isNeedsReconciliationMovement(mov)) {
+      return 2;
+    }
+    if (tipo === 'operacion_pendiente' || estado === 'pending') {
+      return 1;
+    }
+    return 1;
   }
 
   function buildMovementFingerprint(mov) {
@@ -245,6 +280,7 @@
 
   function mergeMovementSources(...sources) {
     const byOpId = new Map();
+    const opIdToFp = new Map();
     const byFingerprint = new Map();
 
     sources.forEach((rawSrc) => {
@@ -255,19 +291,56 @@
         const fp = buildMovementFingerprint(m);
 
         if (opId) {
-          const prev = byOpId.get(opId) || byFingerprint.get(fp) || {};
-          const merged = { ...prev, ...m, operationId: opId };
+          const prevByOp = byOpId.get(opId);
+          const prevByFp = byFingerprint.get(fp);
+          const prev = prevByOp || prevByFp || null;
+          const oldFp = opIdToFp.get(opId) || (prevByOp ? buildMovementFingerprint(prevByOp) : '');
+
+          let merged;
+          if (prev && getMovementStatePriority(prev) > getMovementStatePriority(m)) {
+            // Nunca degradar un registro ya confirmado/cancelado con una copia pendiente vieja
+            merged = { ...m, ...prev, operationId: opId };
+          } else {
+            merged = { ...(prev || {}), ...m, operationId: opId };
+          }
+
+          const mergedFp = buildMovementFingerprint(merged);
+          // Eliminar huella anterior si el tipo, fecha o cantidad cambiaron al confirmar
+          if (oldFp && oldFp !== mergedFp) {
+            byFingerprint.delete(oldFp);
+          }
+          if (fp !== mergedFp && byFingerprint.get(fp) === prev) {
+            byFingerprint.delete(fp);
+          }
+
           byOpId.set(opId, merged);
-          byFingerprint.set(fp, merged);
+          opIdToFp.set(opId, mergedFp);
+          byFingerprint.set(mergedFp, merged);
         } else {
           const existing = byFingerprint.get(fp);
           if (existing) {
-            if (existing.operationId) {
-              const merged = { ...m, ...existing };
-              byOpId.set(existing.operationId, merged);
-              byFingerprint.set(fp, merged);
+            const existingOpId = String(existing.operationId || existing._key || '').trim();
+            if (existingOpId) {
+              const oldFp = opIdToFp.get(existingOpId) || fp;
+              const merged = getMovementStatePriority(existing) >= getMovementStatePriority(m)
+                ? { ...m, ...existing, operationId: existingOpId }
+                : { ...existing, ...m, operationId: existingOpId };
+              const mergedFp = buildMovementFingerprint(merged);
+              if (oldFp && oldFp !== mergedFp) {
+                byFingerprint.delete(oldFp);
+              }
+              byOpId.set(existingOpId, merged);
+              opIdToFp.set(existingOpId, mergedFp);
+              byFingerprint.set(mergedFp, merged);
             } else {
-              byFingerprint.set(fp, { ...existing, ...m });
+              const merged = getMovementStatePriority(existing) > getMovementStatePriority(m)
+                ? { ...m, ...existing }
+                : { ...existing, ...m };
+              const mergedFp = buildMovementFingerprint(merged);
+              if (fp !== mergedFp) {
+                byFingerprint.delete(fp);
+              }
+              byFingerprint.set(mergedFp, merged);
             }
           } else {
             byFingerprint.set(fp, { ...m });
@@ -276,15 +349,19 @@
       });
     });
 
+    const seenOpIds = new Set();
     const unique = new Set();
     const result = [];
-    byOpId.forEach((item) => {
+    byOpId.forEach((item, opId) => {
+      seenOpIds.add(opId);
       if (!unique.has(item)) {
         unique.add(item);
         result.push(item);
       }
     });
     byFingerprint.forEach((item) => {
+      const itemOpId = String(item.operationId || item._key || '').trim();
+      if (itemOpId && seenOpIds.has(itemOpId)) return;
       if (!unique.has(item)) {
         unique.add(item);
         result.push(item);
@@ -313,9 +390,10 @@
       const opId = String(m.operationId || m._key || '');
       const tipo = String(m.tipo || '');
       const estado = String(m.estadoOperacion || '');
+      const rec = m.requiereReconciliacion ? '1' : '0';
       const cajas = Number(m.cajasMovidas ?? m.cajasSolicitadas ?? 0) || 0;
       const ts = extractTimestampMs(m);
-      movHash = hashMix(movHash, `${opId}:${tipo}:${estado}:${cajas.toFixed(2)}:${ts};`);
+      movHash = hashMix(movHash, `${opId}:${tipo}:${estado}:${rec}:${cajas.toFixed(2)}:${ts};`);
     }
 
     const analyticsCount = analyticsPerProduct && typeof analyticsPerProduct === 'object'
@@ -346,13 +424,18 @@
       if (!isMovementToday(mov, todayStr)) return;
 
       if (isPendingOrUnreconciledMovement(mov)) {
+        const needsReview = isNeedsReconciliationMovement(mov);
+        const opId = String(mov.operationId || '').trim();
         pendientes.push({
-          id: String(mov.operationId || `pend_${idx}`),
+          id: opId || `pend_${idx}`,
+          operationId: opId,
           productoNombre: String(mov.productoNombre || 'Producto sin nombre').trim(),
           productoCodigo: String(mov.productoCodigo || mov.codigoBarra || '').trim(),
           cajasSolicitadas: roundBoxes(mov.cajasMovidas ?? mov.cajasSolicitadas ?? 0),
           hora: formatRefillHour(mov),
-          estado: mov.requiereReconciliacion ? 'Por verificar' : 'Pendiente de confirmar'
+          requiereReconciliacion: needsReview,
+          reintentable: !needsReview,
+          estado: needsReview ? 'Por verificar' : 'Pendiente de confirmar'
         });
         return;
       }
@@ -650,6 +733,9 @@
     state.searchTerm = '';
     state._subscribedDet = null;
     state._subscribedDate = '';
+    if (state._autoRetriedOpIds instanceof Set) {
+      state._autoRetriedOpIds.clear();
+    }
   }
 
   function getLocalCacheKey(det, todayStr = getTodayLocalStr()) {
@@ -694,6 +780,38 @@
     } catch (_) {
       // Ignorar si localStorage está lleno o restringido
     }
+  }
+
+  function readLocalPendingRefillsForToday(det, todayStr) {
+    if (typeof window.getPendingRefillsForToday === 'function') {
+      try {
+        return window.getPendingRefillsForToday(det, todayStr) || [];
+      } catch (_) {
+        return [];
+      }
+    }
+    return [];
+  }
+
+  function triggerAutoRetryIfNeeded(report, source = 'open_today') {
+    if (!isRefillsTodayTabVisible()) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (typeof window.retryPendingRefillOperations !== 'function') return;
+
+    const state = window.REFILLS_TODAY_STATE;
+    if (!(state._autoRetriedOpIds instanceof Set)) {
+      state._autoRetriedOpIds = new Set();
+    }
+
+    const retryable = (report?.hechos?.pendientes || []).filter(
+      (p) => p && p.reintentable && p.operationId && !state._autoRetriedOpIds.has(p.operationId)
+    );
+    if (retryable.length === 0) return;
+
+    retryable.forEach((p) => state._autoRetriedOpIds.add(p.operationId));
+    Promise.resolve(
+      window.retryPendingRefillOperations({ source, silent: true })
+    ).catch(() => {});
   }
 
   function initServerTimeOffsetListener() {
@@ -774,9 +892,10 @@
       const force = Boolean(options && options.force);
 
       const needCacheRead = !fromInventoryHook || !state.lastReport || state.lastRenderedDate !== todayStr || force;
+      const localPending = needCacheRead ? readLocalPendingRefillsForToday(det, todayStr) : [];
       const cached = needCacheRead ? readOfflineMovementsCache(det, todayStr) : [];
       const analyticsMovs = window.ANALYTICS_STATE?.movimientos || [];
-      const merged = mergeMovementSources(cached, analyticsMovs, state.movimientos)
+      const merged = mergeMovementSources(localPending, cached, analyticsMovs, state.movimientos)
         .filter((m) => isMovementToday(m, todayStr));
 
       const rawProducts = window.INVENTORY_STATE?.productos || [];
@@ -827,10 +946,14 @@
 
     const effectiveNow = getEffectiveNow();
     const todayStr = getTodayLocalStr(effectiveNow);
+    const existingTs = extractTimestampMs(confirmedMov);
+    const tsToUse = existingTs > 0 && isMovementToday(confirmedMov, todayStr)
+      ? existingTs
+      : effectiveNow.getTime();
     const adjustedMov = {
       ...confirmedMov,
-      fecha: effectiveNow.getTime(),
-      timestamp: effectiveNow.getTime()
+      fecha: tsToUse,
+      timestamp: tsToUse
     };
 
     const merged = mergeMovementSources(
@@ -850,6 +973,9 @@
       state.movimientos = [];
       state.lastRenderedDate = currentToday;
       state.lastDataSignature = '';
+      if (state._autoRetriedOpIds instanceof Set) {
+        state._autoRetriedOpIds.clear();
+      }
       if (!state._isSubscribing) {
         loadRefillsToday(true);
       }
@@ -875,7 +1001,8 @@
       && syncDet
       && state._subscribedDet === syncDet
       && state._subscribedDate === syncToday) {
-      refreshRefillsTodaySummary();
+      const report = refreshRefillsTodaySummary();
+      triggerAutoRetryIfNeeded(report, 'open_today');
       return state.lastReport;
     }
 
@@ -899,7 +1026,8 @@
         }
 
         // 1. Renderizado inmediato (0ms) desde caché offline + memoria
-        refreshRefillsTodaySummary({ force: true });
+        const initialReport = refreshRefillsTodaySummary({ force: true });
+        triggerAutoRetryIfNeeded(initialReport, 'open_today');
 
         if (!det || typeof firebase === 'undefined' || typeof firebase.database !== 'function') {
           return state.lastReport;
@@ -947,6 +1075,7 @@
           }));
 
           const merged = mergeMovementSources(
+            readLocalPendingRefillsForToday(det, activeTodayStr),
             readOfflineMovementsCache(det, activeTodayStr),
             remoteList
           ).filter((m) => isMovementToday(m, activeTodayStr));
@@ -977,6 +1106,7 @@
 
           if (isRefillsTodayTabVisible()) {
             renderRefillsTodayUI(report);
+            triggerAutoRetryIfNeeded(report, 'open_today');
           }
           if (typeof window.refreshAnalyticsRefillDropdown === 'function') {
             window.refreshAnalyticsRefillDropdown();
@@ -1201,9 +1331,16 @@
 
         ${hechos.pendientes.length > 0 ? `
           <div style="margin-bottom: 14px; padding: 12px; border-radius: 12px; background: rgba(245, 158, 11, 0.14); border-left: 4px solid var(--warning); font-size: 12px; color: var(--text);">
-            <strong style="display: block; font-size: 13px; color: var(--warning); margin-bottom: 4px;">
-              ⏳ ${hechos.pendientes.length} movimiento(s) pendiente(s) de red hoy
-            </strong>
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
+              <strong style="font-size: 13px; color: var(--warning);">
+                ⏳ ${hechos.pendientes.length} movimiento(s) pendiente(s) de red hoy
+              </strong>
+              <button type="button" id="btn-retry-pending-refills" class="warning"
+                ${state.isRetryingPending ? 'disabled' : ''}
+                style="min-height: 36px; padding: 6px 12px; font-size: 12px; border-radius: 10px; font-weight: 800;">
+                ${state.isRetryingPending ? '⏳ Reintentando...' : '🔄 Reintentar pendientes'}
+              </button>
+            </div>
             <div style="color: var(--muted); font-weight: 600; margin-bottom: 6px;">
               No vuelvas a escanearlos hasta confirmar conexión:
             </div>
@@ -1368,6 +1505,45 @@
       }
     });
 
+    document.getElementById('btn-retry-pending-refills')?.addEventListener('click', async () => {
+      if (state.isRetryingPending) return;
+      if (typeof window.retryPendingRefillOperations !== 'function') {
+        if (typeof window.showToast === 'function') {
+          window.showToast('⚠️ Módulo de reintento no disponible', 'warning');
+        }
+        return;
+      }
+
+      state.isRetryingPending = true;
+      renderRefillsTodayUI(report);
+      try {
+        const res = await window.retryPendingRefillOperations({ source: 'manual', silent: false });
+        refreshRefillsTodaySummary({ force: true });
+        if (typeof window.showToast === 'function' && res) {
+          if (res.offline) {
+            window.showToast('📴 Sin conexión. Se reintentará al volver internet.', 'warning');
+          } else if (res.confirmed > 0) {
+            window.showToast(`✅ ${res.confirmed} pendiente(s) confirmado(s)`, 'success');
+          } else if (res.markedForReview > 0) {
+            window.showToast(`⚠️ ${res.markedForReview} marcado(s) "Por verificar" para revisión manual`, 'warning');
+          } else if (res.alreadyConfirmed > 0) {
+            window.showToast(`✅ ${res.alreadyConfirmed} operación(es) ya confirmada(s)`, 'info');
+          } else {
+            window.showToast('ℹ️ Pendientes ya revisados o marcados "Por verificar"', 'info');
+          }
+        }
+      } catch (err) {
+        if (typeof window.showToast === 'function') {
+          window.showToast('❌ Error al reintentar pendientes: ' + (err?.message || err), 'error');
+        }
+      } finally {
+        state.isRetryingPending = false;
+        if (isRefillsTodayTabVisible()) {
+          renderRefillsTodayUI(window.REFILLS_TODAY_STATE.lastReport || report);
+        }
+      }
+    });
+
     container.querySelectorAll('[data-missing-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         window.REFILLS_TODAY_STATE.missingFilter = btn.getAttribute('data-missing-filter') || 'actionable';
@@ -1399,6 +1575,7 @@
   window.isMovementToday = isMovementToday;
   window.formatRefillHour = formatRefillHour;
   window.formatPromoterLabel = formatPromoterLabel;
+  window.mergeMovementSources = mergeMovementSources;
   window.summarizeTodayRefills = summarizeTodayRefills;
   window.computeMissingRefillsToday = computeMissingRefillsToday;
   window.buildRefillsTodayReport = buildRefillsTodayReport;
@@ -1414,4 +1591,4 @@
   }
 })();
 
-console.log('✅ refills-today.js cargado correctamente (sin recursión, debounce activo)');
+console.log('✅ refills-today.js cargado correctamente (dedup limpio + reintento pendientes)');

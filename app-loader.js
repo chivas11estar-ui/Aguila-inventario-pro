@@ -13,6 +13,7 @@
   const XLSX_SRC = 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
   const EXCELJS_SRC = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
   const EXCEL_REPORT_SRC = 'excel-report.js?v=1.0';
+  const DEFAULT_ENHANCEMENT_TIMEOUT_MS = 4000;
 
   // Fase 1: módulos base (mismo origin)
   const CORE_MODULES = [
@@ -80,6 +81,36 @@
     });
   }
 
+  function loadOptionalScriptWithTimeout(src, timeoutMs) {
+    return new Promise((resolve) => {
+      let settled = false;
+      let timerId = null;
+
+      const finish = (warningMessage) => {
+        if (settled) return;
+        settled = true;
+        if (timerId !== null) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
+        if (warningMessage) console.warn(warningMessage);
+        resolve();
+      };
+
+      if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+        timerId = setTimeout(() => {
+          finish(`⚠️ [app-loader] Timeout cargando módulo opcional (${src}, ${timeoutMs}ms). Se continúa el arranque.`);
+        }, timeoutMs);
+      }
+
+      loadScriptOnce(src)
+        .then(() => finish(null))
+        .catch((err) => {
+          finish(`⚠️ [app-loader] Módulo opcional no disponible (${src}): ${err?.message || err}`);
+        });
+    });
+  }
+
   window.ensureAguilaXLSX = async function ensureAguilaXLSX() {
     if (window.XLSX) return;
     await loadScriptOnce(XLSX_SRC);
@@ -106,13 +137,14 @@
         throw coreError;
       }
 
-      // Aislamiento estricto: un fallo en módulos nuevos nunca bloquea la app
+      // Aislamiento estricto + timeout: un módulo opcional lento o fallido nunca bloquea el arranque
+      const configuredTimeout = Number(window.AGUILA_ENHANCEMENT_TIMEOUT_MS);
+      const enhancementTimeoutMs = Number.isFinite(configuredTimeout) && configuredTimeout > 0
+        ? configuredTimeout
+        : DEFAULT_ENHANCEMENT_TIMEOUT_MS;
+
       await Promise.allSettled(
-        ENHANCEMENT_MODULES.map((src) =>
-          loadScriptOnce(src).catch((err) => {
-            console.warn(`⚠️ [app-loader] Módulo opcional no disponible (${src}):`, err.message);
-          })
-        )
+        ENHANCEMENT_MODULES.map((src) => loadOptionalScriptWithTimeout(src, enhancementTimeoutMs))
       );
     })();
 
