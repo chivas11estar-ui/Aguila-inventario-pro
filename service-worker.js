@@ -23,6 +23,8 @@ const APP_SHELL = [
   '/inventory-core.js',
   '/inventory-ui.js',
   '/refill-safe.js',
+  '/refills-today.js',
+  '/analytics-refill-dropdown.js',
   '/security-utils.js',
   '/system.js',
   '/manifest.json'
