@@ -32,10 +32,48 @@ function getLocalISOString() {
  * @returns {string} Fecha en formato "YYYY-MM-DD"
  */
 function getLocalDateString(date = new Date()) {
+    if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
+        return '';
+    }
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, '0');
     const day = String(date.getDate()).padStart(2, '0');
     return `${year}-${month}-${day}`;
+}
+
+/**
+ * Parsea una fecha evitando desfases UTC en cadenas YYYY-MM-DD y validando rollover de calendario.
+ *
+ * @param {string|number|Date} value - Valor de fecha a interpretar
+ * @returns {Date|null} Fecha válida en hora local o null si es inválida / 'sin-fecha'
+ */
+function parseLocalDate(value) {
+    if (!value || value === 'sin-fecha') return null;
+    if (value instanceof Date) {
+        return !Number.isNaN(value.getTime()) ? value : null;
+    }
+    if (typeof value === 'number') {
+        return Number.isFinite(value) ? new Date(value) : null;
+    }
+    if (typeof value !== 'string') return null;
+
+    const s = value.trim();
+    if (!s || s === 'sin-fecha') return null;
+
+    const ymdMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (ymdMatch) {
+        const y = Number(ymdMatch[1]);
+        const m = Number(ymdMatch[2]);
+        const d = Number(ymdMatch[3]);
+        const parsed = new Date(y, m - 1, d);
+        if (parsed.getFullYear() === y && parsed.getMonth() === m - 1 && parsed.getDate() === d) {
+            return parsed;
+        }
+        return null;
+    }
+
+    const parsed = new Date(s);
+    return !Number.isNaN(parsed.getTime()) ? parsed : null;
 }
 
 /**
@@ -87,6 +125,7 @@ function isoToLocalDate(isoString) {
 // Exportar funciones globalmente
 window.getLocalISOString = getLocalISOString;
 window.getLocalDateString = getLocalDateString;
+window.parseLocalDate = parseLocalDate;
 window.getLocalDayStart = getLocalDayStart;
 window.getLocalDayEnd = getLocalDayEnd;
 window.isoToLocalDate = isoToLocalDate;

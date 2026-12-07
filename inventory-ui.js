@@ -13,6 +13,38 @@ function formatCajas(value) {
 }
 window.formatCajas = formatCajas;
 
+// Helper local para parsear YYYY-MM-DD en fecha local sin rollover y mantener timestamps ISO
+function parseLocalCalendarDate(value) {
+  if (!value || value === 'sin-fecha' || typeof value === 'boolean') return null;
+  if (typeof window.parseLocalDate === 'function') {
+    const parsed = window.parseLocalDate(value);
+    return parsed && !isNaN(parsed.getTime()) ? parsed : null;
+  }
+  if (value instanceof Date) {
+    return !isNaN(value.getTime()) ? value : null;
+  }
+  const raw = String(value).trim();
+  if (!raw || raw.toLowerCase() === 'sin-fecha') return null;
+  const ymdMatch = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymdMatch) {
+    const y = Number(ymdMatch[1]);
+    const m = Number(ymdMatch[2]);
+    const d = Number(ymdMatch[3]);
+    const dt = new Date(y, m - 1, d);
+    if (
+      isNaN(dt.getTime()) ||
+      dt.getFullYear() !== y ||
+      dt.getMonth() !== m - 1 ||
+      dt.getDate() !== d
+    ) {
+      return null;
+    }
+    return dt;
+  }
+  const dt = new Date(value);
+  return !isNaN(dt.getTime()) ? dt : null;
+}
+
 // Helpers para resolución y gestión de lotes (R2)
 function findGroupedProduct(codigoBarras) {
   const safeCode = String(codigoBarras || '').trim().toLowerCase();
@@ -304,12 +336,25 @@ function renderProductCard(product, targetId) {
     editAction = `if(typeof showToast==="function") showToast("Sin lote/bodega para editar","info")`;
   }
 
-  const moveAction = bodegas.length === 1 && firstBodega?.id
-    ? `event.stopPropagation(); window.moverProducto && window.moverProducto(${firstBodegaIdArg}, ${productCodeArg})`
-    : `if(typeof showToast==="function") showToast("Sin lote/bodega para mover","info")`;
-
   const activeBodegas = bodegas.filter(b => (parseFloat(b.cajas != null ? b.cajas : b.stock) || 0) > 0);
   const tieneMuchasBodegas = activeBodegas.length > 1;
+  let moveAction = '';
+  if (activeBodegas.length === 1) {
+    const singleActiveBodega = activeBodegas[0];
+    const singleActiveId = singleActiveBodega?.id || singleActiveBodega?.loteId || (activeLots.length === 1 ? (activeLots[0].loteId || activeLots[0].id) : '') || '';
+    if (singleActiveId) {
+      const singleActiveIdArg = window.escapeHtml(`'${window.escapeJsStr(singleActiveId)}'`);
+      moveAction = `event.stopPropagation(); window.moverProducto && window.moverProducto(${singleActiveIdArg}, ${productCodeArg})`;
+    } else {
+      moveAction = `if(typeof showToast==="function") showToast("Sin lote/bodega para mover","info")`;
+    }
+  } else if (activeBodegas.length > 1) {
+    moveAction = activeLots.length > 0
+      ? `if(typeof showToast==="function") showToast("Elige Mover en el lote correspondiente","info")`
+      : `if(typeof showToast==="function") showToast("Sin lote/bodega para mover","info")`;
+  } else {
+    moveAction = `if(typeof showToast==="function") showToast("Sin lote/bodega para mover","info")`;
+  }
   const totalCajas = parseFloat(product.totalCajas || product.cajas) || 0;
   const totalPiezas = parseInt(product.totalPiezas || product.piezas || product.piezasSueltas) || 0;
   const totalAntiguo = parseFloat(product.stockTotal) || 0;
@@ -491,7 +536,7 @@ function renderMultipleWarehouses(productOrBodegas, salesAvgOrProductCode = 0) {
           const ubi = bodega.ubicacion || bodega.bodega || 'General';
           const defaultLoteId = bodega.id || bodega.loteId || `${ubi}_${bodega.fechaCaducidad || 'sin-fecha'}`;
           const loteIdArg = window.escapeHtml(`'${window.escapeJsStr(defaultLoteId)}'`);
-          const bodegaExpiry = bodega.fechaCaducidad ? new Date(bodega.fechaCaducidad) : null;
+          const bodegaExpiry = parseLocalCalendarDate(bodega.fechaCaducidad);
           const bodegaDays = (bodegaExpiry && !isNaN(bodegaExpiry.getTime()))
             ? Math.ceil((bodegaExpiry.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24))
             : null;
@@ -571,8 +616,8 @@ function renderSingleWarehouse(product, salesAvg = 0) {
       </div>
     `;
   }
-  const bodegaExpiry = bodega.fechaCaducidad ? new Date(bodega.fechaCaducidad) : null;
-  const bodegaDays = bodegaExpiry 
+  const bodegaExpiry = parseLocalCalendarDate(bodega.fechaCaducidad);
+  const bodegaDays = (bodegaExpiry && !isNaN(bodegaExpiry.getTime()))
     ? Math.ceil((bodegaExpiry.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24))
     : null;
   
@@ -586,8 +631,8 @@ function renderSingleWarehouse(product, salesAvg = 0) {
       </div>
       <div style="font-size: 12px; color: var(--primary); font-weight: 700;">📈 Promedio de venta: ${formattedSalesAvg} pzs/día</div>
       ${bodega.fechaCaducidad ? `
-        <div style="font-size: 12px; color: ${bodegaDays <= 30 ? 'var(--error)' : 'var(--muted)'}; font-weight: 700;">
-          📅 Caducidad: <strong style="color:var(--text);">${window.escapeHtml(bodega.fechaCaducidad)}</strong> (${bodegaDays || '?'} días)
+        <div style="font-size: 12px; color: ${bodegaDays !== null && bodegaDays <= 30 ? 'var(--error)' : 'var(--muted)'}; font-weight: 700;">
+          📅 Caducidad: <strong style="color:var(--text);">${window.escapeHtml(bodega.fechaCaducidad)}</strong> (${bodegaDays !== null && Number.isFinite(bodegaDays) ? bodegaDays : '?'} días)
         </div>
       ` : ''}
     </div>
@@ -720,7 +765,8 @@ window.editarProducto = async function(loteId, codigoBarras = null) {
   const preWarehouse = targetBodegaName || targetLot?.ubicacion || targetLot?.bodega || product?.ubicacion || product?.bodega || 'General';
 
   const rawDate = targetLot?.fechaCaducidad != null ? targetLot.fechaCaducidad : (product?.fechaCaducidad || '');
-  const isDateValid = rawDate && rawDate !== 'sin-fecha' && !isNaN(new Date(rawDate).getTime());
+  const parsedDate = parseLocalCalendarDate(rawDate);
+  const isDateValid = Boolean(parsedDate && !isNaN(parsedDate.getTime()));
   const preDate = isDateValid ? String(rawDate).split('T')[0] : '';
 
   const rawBoxes = targetLot?.cajas != null
@@ -841,8 +887,10 @@ window.abrirSelectorLoteEdicion = function(codigoBarras) {
       const cajasFormatted = typeof formatCajas === 'function' ? formatCajas(lot.cajas) : lot.cajas;
       let fechaText = '📅 Sin fecha de caducidad';
       if (lot.fechaCaducidad && lot.fechaCaducidad !== 'sin-fecha') {
-        const expDate = new Date(lot.fechaCaducidad);
-        const days = !isNaN(expDate.getTime()) ? Math.ceil((expDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24)) : null;
+        const expDate = parseLocalCalendarDate(lot.fechaCaducidad);
+        const days = (expDate && !isNaN(expDate.getTime()))
+          ? Math.ceil((expDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24))
+          : null;
         fechaText = days !== null
           ? `📅 Vence: ${lot.fechaCaducidad} (${days} días)`
           : `📅 Vence: ${lot.fechaCaducidad}`;
@@ -923,7 +971,9 @@ function toggleBrandUI(brandName, containerId) {
   const isExpanded = window.toggleBrandState(brandName);
 
   // Buscar TODOS los elementos con data-brand-section que coincidan con la marca
-  const allSections = document.querySelectorAll(`[data-brand-section="${window.escapeHtml(brandName)}"]`);
+  const allSections = Array.from(document.querySelectorAll('[data-brand-section]')).filter(
+    el => el.getAttribute('data-brand-section') === brandName
+  );
 
   console.log(`📍 Buscando secciones para marca "${brandName}":`, allSections.length, 'encontradas');
 
@@ -968,7 +1018,9 @@ function toggleBrandUI(brandName, containerId) {
 function applyBrandStates() {
   Object.keys(window.INVENTORY_STATE.marcasExpandidas).forEach(marca => {
     const isExpanded = window.INVENTORY_STATE.marcasExpandidas[marca];
-    document.querySelectorAll(`[data-brand-section="${window.escapeHtml(marca)}"]`).forEach(section => {
+    Array.from(document.querySelectorAll('[data-brand-section]'))
+      .filter(el => el.getAttribute('data-brand-section') === marca)
+      .forEach(section => {
       const header = section.querySelector('[data-brand-header]');
       const productsList = section.querySelector('[data-products-list]');
       const arrow = section.querySelector('[data-brand-arrow]');

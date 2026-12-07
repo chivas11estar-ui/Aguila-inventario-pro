@@ -70,21 +70,37 @@ window.SearchController = {
         };
 
         // Búsqueda por texto con debounce (300ms) para evitar re-renders excesivos
-        let searchTimeout;
+        let searchTimeout = null;
         input.addEventListener('input', (e) => {
+            const value = e && e.target ? e.target.value : input.value;
             clearTimeout(searchTimeout);
+            searchTimeout = null;
+            if (String(value || '') === '') {
+                if (typeof window.setSearchTerm === 'function') {
+                    window.setSearchTerm('');
+                }
+                updateSummary('');
+                return;
+            }
             searchTimeout = setTimeout(() => {
                 if (typeof window.setSearchTerm === 'function') {
-                    window.setSearchTerm(e.target.value);
+                    window.setSearchTerm(value);
                 }
-                updateSummary(e.target.value);
+                updateSummary(value);
             }, 300);
         });
 
         clearBtn.addEventListener('click', () => {
+            clearTimeout(searchTimeout);
+            searchTimeout = null;
             input.value = '';
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            input.focus();
+            if (typeof window.setSearchTerm === 'function') {
+                window.setSearchTerm('');
+            }
+            updateSummary('');
+            if (typeof input.focus === 'function') {
+                input.focus();
+            }
         });
 
         // Disparar Escáner (V4.2 - Bridge Integrado)

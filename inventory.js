@@ -48,6 +48,34 @@ const BRAND_EXPIRY_CONFIG = {
   'default': 60
 };
 
+function parseCalendarDateLocal(value) {
+  if (typeof window !== 'undefined' && typeof window.parseLocalDate === 'function') {
+    return window.parseLocalDate(value);
+  }
+  if (!value || value === 'sin-fecha') return null;
+  if (value instanceof Date || Object.prototype.toString.call(value) === '[object Date]') {
+    return !isNaN(value.getTime()) ? value : null;
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return null;
+    const d = new Date(value);
+    return !isNaN(d.getTime()) ? d : null;
+  }
+  if (typeof value !== 'string') return null;
+  const s = value.trim();
+  if (!s || s === 'sin-fecha') return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (match) {
+    const y = Number(match[1]);
+    const m = Number(match[2]);
+    const d = Number(match[3]);
+    const dt = new Date(y, m - 1, d);
+    return (dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d) ? dt : null;
+  }
+  const parsed = new Date(s);
+  return !isNaN(parsed.getTime()) ? parsed : null;
+}
+
 // ============================================================
 // OBTENER DETERMINANTE DEL USUARIO
 // ============================================================
@@ -97,7 +125,12 @@ async function loadInventory() {
   }
   if (typeof window.cargarInventario === 'function') {
       window.INVENTORY_STATE.isRenderingInventory = true;
-      return window.cargarInventario();
+      try {
+        return await window.cargarInventario();
+      } catch (err) {
+        window.INVENTORY_STATE.isRenderingInventory = false;
+        throw err;
+      }
   }
 
   // Fallback: si inventory-core.js aún no cargó, intentar la ruta antigua
@@ -212,7 +245,9 @@ function groupProductsByBarcode(productos) {
       bodegaTarget.id = prod.id;
       bodegaTarget.loteId = prod.loteId || prod.id;
       if (hasValidCad) {
-        if (!bodegaTarget.fechaCaducidad || bodegaTarget.fechaCaducidad === 'sin-fecha' || new Date(prod.fechaCaducidad) < new Date(bodegaTarget.fechaCaducidad)) {
+        const prodDate = parseCalendarDateLocal(prod.fechaCaducidad);
+        const currentDate = parseCalendarDateLocal(bodegaTarget.fechaCaducidad);
+        if (!bodegaTarget.fechaCaducidad || bodegaTarget.fechaCaducidad === 'sin-fecha' || (prodDate && (!currentDate || prodDate < currentDate))) {
           bodegaTarget.fechaCaducidad = prod.fechaCaducidad;
         }
       }
@@ -314,8 +349,8 @@ function calculateExpiryInfo(product, brandConfig) {
       const lCajas = parseFloat(lote.cajas !== undefined ? lote.cajas : (lote.stock !== undefined ? lote.stock : bCajas)) || 0;
       if (lCajas <= 0 || !lote.fechaCaducidad || lote.fechaCaducidad === 'sin-fecha') return;
 
-      const expiryDate = new Date(lote.fechaCaducidad);
-      if (!isNaN(expiryDate.getTime())) {
+      const expiryDate = parseCalendarDateLocal(lote.fechaCaducidad);
+      if (expiryDate && !isNaN(expiryDate.getTime())) {
         const daysToExpiry = Math.ceil((expiryDate.getTime() - now) / ONE_DAY_MS);
         if (daysToExpiry < minDaysToExpiry) {
           minDaysToExpiry = daysToExpiry;
@@ -325,8 +360,8 @@ function calculateExpiryInfo(product, brandConfig) {
   });
 
   if (bodegas.length === 0 && product.fechaCaducidad && product.fechaCaducidad !== 'sin-fecha') {
-    const expiryDate = new Date(product.fechaCaducidad);
-    if (!isNaN(expiryDate.getTime())) {
+    const expiryDate = parseCalendarDateLocal(product.fechaCaducidad);
+    if (expiryDate && !isNaN(expiryDate.getTime())) {
       minDaysToExpiry = Math.ceil((expiryDate.getTime() - now) / ONE_DAY_MS);
     }
   }
@@ -403,8 +438,8 @@ function calculateInventorySummary(groupedProducts, brandConfig) {
         lotesList.forEach(l => {
           const lCajas = parseFloat(l.cajas !== undefined ? l.cajas : (l.stock !== undefined ? l.stock : bCajas)) || 0;
           if (bCajas > 0 && lCajas > 0 && l.fechaCaducidad && l.fechaCaducidad !== 'sin-fecha') {
-            const d = new Date(l.fechaCaducidad);
-            if (!isNaN(d.getTime())) {
+            const d = parseCalendarDateLocal(l.fechaCaducidad);
+            if (d && !isNaN(d.getTime())) {
               const days = Math.ceil((d.getTime() - now) / ONE_DAY_MS);
               if (days < minDays) minDays = days;
               if (days <= 0) hasExpired = true;
@@ -642,7 +677,7 @@ function loadBrandStates() {
 // ============================================================
 // EDITAR PRODUCTO
 // ============================================================
-async function editarProducto(productId) {
+async function editarProductoLegacy(productId) {
   console.log('✏️ Editando producto:', productId);
 
   const product = window.INVENTORY_STATE.productos.find(p => p.id === productId);
@@ -712,7 +747,7 @@ document.addEventListener('DOMContentLoaded', () => {
 window.loadInventory = loadInventory;
 window.setSearchTerm = setSearchTerm;
 window.toggleBrandState = toggleBrandState;
-window.editarProducto = editarProducto;
+if (typeof window.editarProducto !== 'function') { window.editarProducto = editarProductoLegacy; }
 window.handleAddProduct = handleAddProduct;
 window.applyFiltersAndRender = applyFiltersAndRender;
 window.calculateInventorySummary = calculateInventorySummary;
