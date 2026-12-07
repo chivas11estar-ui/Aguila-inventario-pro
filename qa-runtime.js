@@ -234,10 +234,28 @@
       const fetchFn = fetchImpl || options.fetchImpl || global.fetch;
       if (typeof fetchFn !== 'function') throw toError('QA_EMULATOR_REQUIRED');
 
+      const setTimer = typeof global.setTimeout === 'function'
+        ? global.setTimeout.bind(global)
+        : setTimeout;
+      const clearTimer = typeof global.clearTimeout === 'function'
+        ? global.clearTimeout.bind(global)
+        : clearTimeout;
+      const AbortControllerCtor = global.AbortController || (typeof AbortController !== 'undefined' ? AbortController : null);
+      const controller = AbortControllerCtor ? new AbortControllerCtor() : null;
+      const fetchOptions = controller
+        ? { method: 'GET', cache: 'no-store', signal: controller.signal }
+        : { method: 'GET', cache: 'no-store' };
+
       let timeoutId = null;
-      const request = Promise.resolve(fetchFn(url, { method: 'GET', cache: 'no-store' }));
+      const request = Promise.resolve(fetchFn(url, fetchOptions));
+      request.catch(() => {});
       const timeout = new Promise((_, reject) => {
-        timeoutId = global.setTimeout(() => reject(toError('QA_EMULATOR_REQUIRED')), 1800);
+        timeoutId = setTimer(() => {
+          if (controller) {
+            controller.abort(toError('QA_EMULATOR_REQUIRED'));
+          }
+          reject(toError('QA_EMULATOR_REQUIRED'));
+        }, 1800);
       });
 
       try {
@@ -246,7 +264,7 @@
         state.networkTargets.push({ url, status: Number(response.status) || 0 });
         return response;
       } finally {
-        if (timeoutId !== null) global.clearTimeout(timeoutId);
+        if (timeoutId !== null) clearTimer(timeoutId);
       }
     }
 
@@ -303,4 +321,4 @@
   global.createAguilaQaRuntime = createRuntime;
   global.QA_RUNTIME = createRuntime();
   global.markAguilaBoot?.('T2_QA_DETECTED', { enabled: global.QA_RUNTIME.enabled });
-})(window);
+})(typeof window !== 'undefined' ? window : globalThis);

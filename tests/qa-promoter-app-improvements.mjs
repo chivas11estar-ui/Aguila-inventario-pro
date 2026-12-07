@@ -52,6 +52,11 @@ const testResults = {
   suites: []
 };
 
+// Helper para generar fechas relativas en formato YYYY-MM-DD
+function relativeDate(daysOffset) {
+  return new Date(Date.now() + daysOffset * 86400000).toISOString().split('T')[0];
+}
+
 // Helper para registrar suite
 function startSuite(suiteName) {
   console.log(`\n================================================================================`);
@@ -511,8 +516,9 @@ async function runSuite1_CumulativeMerchandise() {
   await runTest(suite, '1.1 Alta acumulativa a lote existente (misma bodega y fecha)', async () => {
     const harness = createPromoterHarness();
     const { window, store } = harness;
+    const fechaCaducidad = relativeDate(365);
 
-    // Inicializar producto con 10 cajas en "Galleta 1" (caducidad 2026-12-31, 24 piezas/caja)
+    // Inicializar producto con 10 cajas en "Galleta 1" (caducidad futura, 24 piezas/caja)
     await window.guardarProducto({
       codigoBarras: '7501000123456',
       nombre: 'Galletas Emperador Chocolate 100g',
@@ -521,7 +527,7 @@ async function runSuite1_CumulativeMerchandise() {
       bodega: 'Galleta 1',
       cajas: 10,
       piezasPorCaja: 24,
-      fechaCaducidad: '2026-12-31'
+      fechaCaducidad
     });
 
     // Segunda llegada: promotor agrega 5.5 cajas adicionales al MISMO lote
@@ -533,7 +539,7 @@ async function runSuite1_CumulativeMerchandise() {
       bodega: 'Galleta 1',
       cajas: 5.5,
       piezasPorCaja: 24,
-      fechaCaducidad: '2026-12-31'
+      fechaCaducidad
     });
 
     const prod = store.productos['99922']['7501000123456'];
@@ -554,8 +560,10 @@ async function runSuite1_CumulativeMerchandise() {
   await runTest(suite, '1.2 Fechas distintas en la misma bodega crean lotes independientes', async () => {
     const harness = createPromoterHarness();
     const { window, store } = harness;
+    const fechaLote1 = relativeDate(180);
+    const fechaLote2 = relativeDate(365);
 
-    // Lote 1: 8 cajas, caduca 2026-10-31
+    // Lote 1: 8 cajas, caduca en +180 días
     await window.guardarProducto({
       codigoBarras: '7501000999999',
       nombre: 'Papas Sabritas Sal 45g',
@@ -564,10 +572,10 @@ async function runSuite1_CumulativeMerchandise() {
       bodega: 'Botana 1',
       cajas: 8,
       piezasPorCaja: 20,
-      fechaCaducidad: '2026-10-31'
+      fechaCaducidad: fechaLote1
     });
 
-    // Lote 2: 4 cajas, caduca 2026-12-15 (misma bodega, distinta fecha)
+    // Lote 2: 4 cajas, caduca en +365 días (misma bodega, distinta fecha)
     await window.guardarProducto({
       codigoBarras: '7501000999999',
       nombre: 'Papas Sabritas Sal 45g',
@@ -576,18 +584,18 @@ async function runSuite1_CumulativeMerchandise() {
       bodega: 'Botana 1',
       cajas: 4,
       piezasPorCaja: 20,
-      fechaCaducidad: '2026-12-15'
+      fechaCaducidad: fechaLote2
     });
 
     const prod = store.productos['99922']['7501000999999'];
     const lotes = Object.values(prod.lotes || {});
     assert.equal(lotes.length, 2, 'Deben existir 2 lotes independientes en Botana 1');
 
-    const loteOct = lotes.find(l => l.fechaCaducidad === '2026-10-31');
-    const loteDic = lotes.find(l => l.fechaCaducidad === '2026-12-15');
-    assert.ok(loteOct && loteDic, 'Ambos lotes con sus respectivas fechas deben existir');
-    assert.equal(loteOct.stock, 8, 'Lote de octubre debe conservar 8 cajas');
-    assert.equal(loteDic.stock, 4, 'Lote de diciembre debe tener 4 cajas');
+    const lote1 = lotes.find(l => l.fechaCaducidad === fechaLote1);
+    const lote2 = lotes.find(l => l.fechaCaducidad === fechaLote2);
+    assert.ok(lote1 && lote2, 'Ambos lotes con sus respectivas fechas deben existir');
+    assert.equal(lote1.stock, 8, 'Lote 1 debe conservar 8 cajas');
+    assert.equal(lote2.stock, 4, 'Lote 2 debe tener 4 cajas');
 
     assert.equal(prod.stockTotal, 12, 'stockTotal debe sumar 12 cajas');
     assert.equal(prod.totalCajas, 12, 'totalCajas debe ser 12');
@@ -598,6 +606,7 @@ async function runSuite1_CumulativeMerchandise() {
   await runTest(suite, '1.3 Bodegas distintas para el mismo producto no colisionan', async () => {
     const harness = createPromoterHarness();
     const { window, store } = harness;
+    const fechaCaducidad = relativeDate(180);
 
     await window.guardarProducto({
       codigoBarras: '7501000555555',
@@ -607,7 +616,7 @@ async function runSuite1_CumulativeMerchandise() {
       bodega: 'Botana 1',
       cajas: 6,
       piezasPorCaja: 15,
-      fechaCaducidad: '2026-11-20'
+      fechaCaducidad
     });
 
     await window.guardarProducto({
@@ -618,7 +627,7 @@ async function runSuite1_CumulativeMerchandise() {
       bodega: 'Botana 2',
       cajas: 9,
       piezasPorCaja: 15,
-      fechaCaducidad: '2026-11-20'
+      fechaCaducidad
     });
 
     const prod = store.productos['99922']['7501000555555'];
@@ -654,7 +663,7 @@ async function runSuite1_CumulativeMerchandise() {
       bodega: 'General',
       cajas: 6,
       piezasPorCaja: 10,
-      fechaCaducidad: '2026-12-31'
+      fechaCaducidad: relativeDate(365)
     });
 
     const prod = store.productos['99922']['7501000888888'];
@@ -673,8 +682,8 @@ async function runSuite1_CumulativeMerchandise() {
 
     // Bodega con nombre largo de más de 25 caracteres
     const bodegaLarga = 'Bodega Secundaria Desborde Galletas';
-    const idFecha1 = window.generarLoteId(bodegaLarga, '2026-10-31');
-    const idFecha2 = window.generarLoteId(bodegaLarga, '2026-12-31');
+    const idFecha1 = window.generarLoteId(bodegaLarga, relativeDate(180));
+    const idFecha2 = window.generarLoteId(bodegaLarga, relativeDate(365));
 
     assert.notEqual(
       idFecha1,
@@ -687,6 +696,7 @@ async function runSuite1_CumulativeMerchandise() {
   await runTest(suite, '1.6 Aislamiento de modo edición al registrar nueva mercancía', async () => {
     const harness = createPromoterHarness();
     const { window, store } = harness;
+    const fechaCaducidad = relativeDate(365);
 
     // Crear producto previo con 10 cajas
     await window.guardarProducto({
@@ -697,7 +707,7 @@ async function runSuite1_CumulativeMerchandise() {
       bodega: 'Galleta 1',
       cajas: 10,
       piezasPorCaja: 20,
-      fechaCaducidad: '2026-12-31'
+      fechaCaducidad
     });
 
     // Simular que quedó activo un EDITING_PRODUCT_ID residual
@@ -712,7 +722,7 @@ async function runSuite1_CumulativeMerchandise() {
       bodega: 'Galleta 1',
       cajas: 5,
       piezasPorCaja: 20,
-      fechaCaducidad: '2026-12-31'
+      fechaCaducidad
     });
 
     const prod = store.productos['99922']['7501000111111'];
@@ -730,6 +740,7 @@ async function runSuite2_WarehouseTransfers() {
   await runTest(suite, '2.1 Traspaso atómico descuenta origen e incrementa destino', async () => {
     const harness = createPromoterHarness();
     const { window, store } = harness;
+    const fechaCaducidad = relativeDate(180);
 
     // Crear producto con lote en "Botana 1" (10 cajas) y en "Botana 2" (3 cajas)
     await window.guardarProducto({
@@ -740,7 +751,7 @@ async function runSuite2_WarehouseTransfers() {
       bodega: 'Botana 1',
       cajas: 10,
       piezasPorCaja: 25,
-      fechaCaducidad: '2026-11-30'
+      fechaCaducidad
     });
 
     await window.guardarProducto({
@@ -751,7 +762,7 @@ async function runSuite2_WarehouseTransfers() {
       bodega: 'Botana 2',
       cajas: 3,
       piezasPorCaja: 25,
-      fechaCaducidad: '2026-11-30'
+      fechaCaducidad
     });
 
     const prodAntes = store.productos['99922']['7501000777777'];
@@ -788,7 +799,7 @@ async function runSuite2_WarehouseTransfers() {
       bodega: 'Botana 1',
       cajas: 10,
       piezasPorCaja: 20,
-      fechaCaducidad: '2026-11-30'
+      fechaCaducidad: relativeDate(180)
     });
 
     const prodAntes = store.productos['99922']['7501000333333'];
@@ -832,7 +843,7 @@ async function runSuite2_WarehouseTransfers() {
       bodega: 'Galleta 1',
       cajas: 3,
       piezasPorCaja: 12,
-      fechaCaducidad: '2026-12-01'
+      fechaCaducidad: relativeDate(180)
     });
 
     const prod = store.productos['99922']['7501000444444'];
@@ -910,7 +921,7 @@ async function runSuite3_MerchandiseViewAndFilters() {
         nombre: 'Prod Con Stock',
         marca: 'Gamesa',
         totalCajas: 10,
-        bodegas: [{ ubicacion: 'Galleta 1', cajas: 10, fechaCaducidad: '2026-12-31' }]
+        bodegas: [{ ubicacion: 'Galleta 1', cajas: 10, fechaCaducidad: relativeDate(365) }]
       },
       {
         codigoBarras: '102',
@@ -931,7 +942,7 @@ async function runSuite3_MerchandiseViewAndFilters() {
         nombre: 'Prod Caducado',
         marca: 'Quaker',
         totalCajas: 3,
-        bodegas: [{ ubicacion: 'Galleta 2', cajas: 3, fechaCaducidad: '2026-09-01' }] // Pasado
+        bodegas: [{ ubicacion: 'Galleta 2', cajas: 3, fechaCaducidad: relativeDate(-90) }] // Pasado
       }
     ];
 

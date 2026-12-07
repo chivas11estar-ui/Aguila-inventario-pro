@@ -8,11 +8,15 @@
     "playstore:init": "bubblewrap init --manifest=https://aguilainventario.netlify.app/manifest.json",
     "playstore:build": "bubblewrap build",
     "start": "npx serve -l 3000 .",
-    "test": "node --check inventory-core.js && node --check inventory-ui.js && node --check inventory.js && node ./tests/qa-register-login-determinante.mjs && node ./tests/qa-add-product-instant-totals.mjs && node ./tests/qa-daily-refill-average.mjs && node ./tests/qa-expiry-and-warehouse-selector.mjs && node ./tests/qa-audit-decimal-cantidad.mjs",
+    "lint:syntax": "node -e \"const fs=require('fs'),path=require('path'),{execFileSync}=require('child_process');const targets=[['.','.js'],['functions','.js'],['tests','.mjs']];for(const [d,ext] of targets){if(!fs.existsSync(d))continue;for(const e of fs.readdirSync(d,{withFileTypes:true})){if(e.isFile()&&e.name.endsWith(ext))execFileSync(process.execPath,['--check',path.join(d,e.name)],{stdio:'inherit'});}}\"",
+    "test": "npm run lint:syntax && npm run test:register && npm run test:totals && npm run test:averages && npm run test:inventory && npm run test:audit && npm run test:refills && npm run test:promoter",
     "test:register": "node ./tests/qa-register-login-determinante.mjs",
     "test:inventory": "node ./tests/qa-expiry-and-warehouse-selector.mjs",
     "test:totals": "node ./tests/qa-add-product-instant-totals.mjs",
-    "test:averages": "node ./tests/qa-daily-refill-average.mjs"
+    "test:averages": "node ./tests/qa-daily-refill-average.mjs",
+    "test:audit": "node ./tests/qa-audit-decimal-cantidad.mjs",
+    "test:refills": "node ./tests/qa-refills-today.mjs",
+    "test:promoter": "node ./tests/qa-promoter-app-improvements.mjs"
   },
   "keywords": [
     "inventario",

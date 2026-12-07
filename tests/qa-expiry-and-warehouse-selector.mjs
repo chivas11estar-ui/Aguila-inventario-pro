@@ -47,6 +47,10 @@ const rootDir = resolveProjectRoot();
 console.log(`📁 Directorio raíz detectado: ${rootDir}`);
 console.log('🧪 Iniciando Suite E2E: Lógica de Caducidades, Edición Precisa de Lotes y Selector de Bodega (R1-R5)...\n');
 
+function relativeDate(daysOffset) {
+  return new Date(Date.now() + daysOffset * 86400000).toISOString().split('T')[0];
+}
+
 const testResults = {
   total: 0,
   passed: 0,
@@ -751,8 +755,8 @@ async function runSuite1_ExpiryZeroStockDecoupling() {
       totalCajas: 5,
       stockTotal: 5,
       bodegas: [
-        { ubicacion: 'Botana 1', cajas: 0, fechaCaducidad: '2023-01-01' },
-        { ubicacion: '📥 Recepción', cajas: 5, fechaCaducidad: '2027-12-31' }
+        { ubicacion: 'Botana 1', cajas: 0, fechaCaducidad: relativeDate(-365) },
+        { ubicacion: '📥 Recepción', cajas: 5, fechaCaducidad: relativeDate(365) }
       ]
     };
 
@@ -767,6 +771,8 @@ async function runSuite1_ExpiryZeroStockDecoupling() {
   await runTest(suite, '1.3 calculateInventorySummary no suma productos con stock <= 0 a caducados ni proximosCaducar', async () => {
     const harness = createTestHarness();
     const { window } = harness;
+    const fechaFutura = relativeDate(365);
+    const fechaPasada = relativeDate(-365);
 
     const groupedProducts = [
       {
@@ -776,8 +782,8 @@ async function runSuite1_ExpiryZeroStockDecoupling() {
         totalCajas: 0,
         stockTotal: 0,
         cajas: 0,
-        fechaCaducidad: '2023-01-01',
-        bodegas: [{ ubicacion: 'Galleta 1', cajas: 0, fechaCaducidad: '2023-01-01' }]
+        fechaCaducidad: fechaPasada,
+        bodegas: [{ ubicacion: 'Galleta 1', cajas: 0, fechaCaducidad: fechaPasada }]
       },
       {
         codigoBarras: '75010002',
@@ -786,8 +792,8 @@ async function runSuite1_ExpiryZeroStockDecoupling() {
         totalCajas: 10,
         stockTotal: 10,
         cajas: 10,
-        fechaCaducidad: '2027-01-01',
-        bodegas: [{ ubicacion: 'Galleta 1', cajas: 10, fechaCaducidad: '2027-01-01' }]
+        fechaCaducidad: fechaFutura,
+        bodegas: [{ ubicacion: 'Galleta 1', cajas: 10, fechaCaducidad: fechaFutura }]
       }
     ];
 
@@ -804,6 +810,8 @@ async function runSuite1_ExpiryZeroStockDecoupling() {
   await runTest(suite, '1.4 calculateInventorySummary no cuenta sub-lotes zombis con stock 0 en producto activo', async () => {
     const harness = createTestHarness();
     const { window } = harness;
+    const fechaFutura = relativeDate(365);
+    const fechaPasada = relativeDate(-365);
 
     const groupedProducts = [
       {
@@ -816,10 +824,10 @@ async function runSuite1_ExpiryZeroStockDecoupling() {
           {
             ubicacion: 'Galleta 2',
             cajas: 8,
-            fechaCaducidad: '2027-05-20',
+            fechaCaducidad: fechaFutura,
             lotes: [
-              { cajas: 0, fechaCaducidad: '2023-01-01' },
-              { cajas: 8, fechaCaducidad: '2027-05-20' }
+              { cajas: 0, fechaCaducidad: fechaPasada },
+              { cajas: 8, fechaCaducidad: fechaFutura }
             ]
           }
         ]
@@ -837,6 +845,8 @@ async function runSuite1_ExpiryZeroStockDecoupling() {
   await runTest(suite, '1.5 groupProductsByBarcode ignora fechas de lotes con stock 0 al asignar fecha de bodega', async () => {
     const harness = createTestHarness();
     const { window } = harness;
+    const fechaFutura = relativeDate(365);
+    const fechaPasada = relativeDate(-365);
 
     const flatProducts = [
       {
@@ -848,7 +858,7 @@ async function runSuite1_ExpiryZeroStockDecoupling() {
         bodega: 'Botana 1',
         cajas: 0,
         stockTotal: 0,
-        fechaCaducidad: '2023-01-01'
+        fechaCaducidad: fechaPasada
       },
       {
         id: 'lote_activo',
@@ -859,7 +869,7 @@ async function runSuite1_ExpiryZeroStockDecoupling() {
         bodega: 'Botana 1',
         cajas: 6,
         stockTotal: 6,
-        fechaCaducidad: '2027-11-15'
+        fechaCaducidad: fechaFutura
       }
     ];
 
@@ -869,13 +879,14 @@ async function runSuite1_ExpiryZeroStockDecoupling() {
     assert.equal(prod.totalCajas, 6);
     assert.equal(prod.bodegas.length, 1);
     const b = prod.bodegas[0];
-    assert.equal(b.fechaCaducidad, '2027-11-15', 'La fecha de la bodega debe ser la del lote con stock > 0');
+    assert.equal(b.fechaCaducidad, fechaFutura, 'La fecha de la bodega debe ser la del lote con stock > 0');
   });
 
   // 1.6 renderProductCard no muestra etiquetas de alerta de vencimiento en tarjetas de productos agotados
   await runTest(suite, '1.6 renderProductCard no dibuja insignias de vencimiento en producto con stock 0', async () => {
     const harness = createTestHarness();
     const { window } = harness;
+    const fechaPasada = relativeDate(-365);
 
     const agotadoConFechaVieja = {
       codigoBarras: '75010005',
@@ -884,8 +895,8 @@ async function runSuite1_ExpiryZeroStockDecoupling() {
       totalCajas: 0,
       stockTotal: 0,
       cajas: 0,
-      fechaCaducidad: '2023-01-01',
-      bodegas: [{ ubicacion: 'Botana 1', cajas: 0, fechaCaducidad: '2023-01-01' }]
+      fechaCaducidad: fechaPasada,
+      bodegas: [{ ubicacion: 'Botana 1', cajas: 0, fechaCaducidad: fechaPasada }]
     };
 
     const cardHtml = window.renderProductCard(agotadoConFechaVieja, { showStockActions: false });
@@ -903,6 +914,7 @@ async function runSuite2_FerrariArrivalAndDateEditing() {
 
   // 2.1 Mercancía nueva en 📥 Recepción para producto previamente agotado no hereda fecha vencida antigua
   await runTest(suite, '2.1 Llegada Ferrari en 📥 Recepción no hereda fecha vencida de lote previo en 0', async () => {
+    const fechaPasada = relativeDate(-365);
     const harness = createTestHarness({
       initialStore: {
         productos: {
@@ -916,11 +928,11 @@ async function runSuite2_FerrariArrivalAndDateEditing() {
               totalCajas: 0,
               totalPiezas: 0,
               stock: 0,
-              fechaCaducidad: '2023-01-01',
+              fechaCaducidad: fechaPasada,
               lotes: {
                 'lote_viejo_0': {
                   bodega: 'Galleta 1',
-                  fechaCaducidad: '2023-01-01',
+                  fechaCaducidad: fechaPasada,
                   stock: 0,
                   actualizado: 1700000000000
                 }
@@ -952,8 +964,8 @@ async function runSuite2_FerrariArrivalAndDateEditing() {
     // Verificar que la fecha raíz no conserve la fecha vencida antigua
     assert.notEqual(
       savedProd.fechaCaducidad,
-      '2023-01-01',
-      'El producto no debe conservar la fecha vieja vencida de 2023 en su raíz'
+      fechaPasada,
+      'El producto no debe conservar la fecha vieja vencida en su raíz'
     );
 
     // Evaluar que calculateExpiryInfo no considere vencido este producto
@@ -971,6 +983,8 @@ async function runSuite2_FerrariArrivalAndDateEditing() {
 
   // 2.2 Edición de fecha a una fecha futura actualiza el lote y desactiva inmediatamente la alerta de caducado
   await runTest(suite, '2.2 Edición de fecha a fecha futura actualiza el lote y desactiva alerta caducado', async () => {
+    const fechaPasada = relativeDate(-365);
+    const fechaFutura = relativeDate(365);
     const harness = createTestHarness({
       initialStore: {
         productos: {
@@ -984,11 +998,11 @@ async function runSuite2_FerrariArrivalAndDateEditing() {
               totalCajas: 4,
               totalPiezas: 120,
               stock: 4,
-              fechaCaducidad: '2023-05-01',
+              fechaCaducidad: fechaPasada,
               lotes: {
                 'lote_cheetos_1': {
                   bodega: 'Botana 2',
-                  fechaCaducidad: '2023-05-01',
+                  fechaCaducidad: fechaPasada,
                   stock: 4,
                   actualizado: 1700000000000
                 }
@@ -1008,7 +1022,7 @@ async function runSuite2_FerrariArrivalAndDateEditing() {
     elements['add-warehouse'].value = 'Botana 2';
     elements['add-boxes'].value = '4';
     elements['add-pieces-per-box'].value = '30';
-    elements['add-expiry-date'].value = '2027-10-31';
+    elements['add-expiry-date'].value = fechaFutura;
     elements['add-lote-id'].value = 'lote_cheetos_1';
 
     const fakeFormEvent = new MockEvent('submit');
@@ -1023,7 +1037,7 @@ async function runSuite2_FerrariArrivalAndDateEditing() {
     assert.ok(lotesArr.length > 0, 'Debe haber lotes');
     const lot = lotesArr.find(l => l.bodega === 'Botana 2');
     assert.ok(lot, 'Debe existir lote en Botana 2');
-    assert.equal(lot.fechaCaducidad, '2027-10-31', 'La fecha debe haberse actualizado a 2027-10-31');
+    assert.equal(lot.fechaCaducidad, fechaFutura, `La fecha debe haberse actualizado a ${fechaFutura}`);
 
     // Verificar expiryInfo
     const grouped = window.groupProductsByBarcode(
@@ -1048,8 +1062,8 @@ async function runSuite2_FerrariArrivalAndDateEditing() {
     const { window } = harness;
 
     const sampleLotes = {
-      lot1: { bodega: 'Galleta 1', stock: 10, fechaCaducidad: '2026-12-31' },
-      lot2: { bodega: 'Galleta 2', stock: 0, fechaCaducidad: '2023-01-01' },
+      lot1: { bodega: 'Galleta 1', stock: 10, fechaCaducidad: relativeDate(365) },
+      lot2: { bodega: 'Galleta 2', stock: 0, fechaCaducidad: relativeDate(-365) },
       lot3: { bodega: '📥 Recepción', stock: 5.5, fechaCaducidad: 'sin-fecha' }
     };
 
@@ -1081,7 +1095,7 @@ async function runSuite3_SmartMultiLotEditing() {
       totalCajas: 8,
       stockTotal: 8,
       bodegas: [
-        { ubicacion: 'Botana 1', cajas: 5, fechaCaducidad: '2026-11-30', lotes: [{ id: 'L1', loteId: 'L1', cajas: 5, fechaCaducidad: '2026-11-30' }] },
+        { ubicacion: 'Botana 1', cajas: 5, fechaCaducidad: relativeDate(180), lotes: [{ id: 'L1', loteId: 'L1', cajas: 5, fechaCaducidad: relativeDate(180) }] },
         { ubicacion: '📥 Recepción', cajas: 3, fechaCaducidad: '', lotes: [{ id: 'L2', loteId: 'L2', cajas: 3, fechaCaducidad: '' }] }
       ]
     };
@@ -1101,7 +1115,7 @@ async function runSuite3_SmartMultiLotEditing() {
       totalCajas: 4,
       stockTotal: 4,
       bodegas: [
-        { id: 'single_lot_id', loteId: 'single_lot_id', ubicacion: 'Galleta 1', cajas: 4, fechaCaducidad: '2027-01-15' }
+        { id: 'single_lot_id', loteId: 'single_lot_id', ubicacion: 'Galleta 1', cajas: 4, fechaCaducidad: relativeDate(240) }
       ]
     };
 
@@ -1125,8 +1139,8 @@ async function runSuite3_SmartMultiLotEditing() {
           ubicacion: 'Botana 1',
           cajas: 7,
           lotes: [
-            { id: 'sub_lote_a', loteId: 'sub_lote_a', cajas: 3, fechaCaducidad: '2026-10-31' },
-            { id: 'sub_lote_b', loteId: 'sub_lote_b', cajas: 4, fechaCaducidad: '2026-12-31' }
+            { id: 'sub_lote_a', loteId: 'sub_lote_a', cajas: 3, fechaCaducidad: relativeDate(180) },
+            { id: 'sub_lote_b', loteId: 'sub_lote_b', cajas: 4, fechaCaducidad: relativeDate(300) }
           ]
         }
       ]
@@ -1173,6 +1187,8 @@ async function runSuite3_SmartMultiLotEditing() {
 
   // 3.4 handleAddProductV2 actualiza específicamente el lote seleccionado sin alterar los demás lotes
   await runTest(suite, '3.4 handleAddProductV2 actualiza únicamente el lote específico preservando los demás', async () => {
+    const fechaBotana = relativeDate(180);
+    const fechaRecepcion = relativeDate(365);
     const harness = createTestHarness({
       initialStore: {
         productos: {
@@ -1195,7 +1211,7 @@ async function runSuite3_SmartMultiLotEditing() {
                 },
                 'lote_botana_fija': {
                   bodega: 'Botana 1',
-                  fechaCaducidad: '2026-11-30',
+                  fechaCaducidad: fechaBotana,
                   stock: 3,
                   actualizado: 1710000000000
                 }
@@ -1215,7 +1231,7 @@ async function runSuite3_SmartMultiLotEditing() {
     elements['add-warehouse'].value = '📥 Recepción';
     elements['add-boxes'].value = '7';
     elements['add-pieces-per-box'].value = '25';
-    elements['add-expiry-date'].value = '2027-04-15';
+    elements['add-expiry-date'].value = fechaRecepcion;
     elements['add-lote-id'].value = 'lote_rec_ferrari';
 
     const evt = new MockEvent('submit');
@@ -1224,11 +1240,11 @@ async function runSuite3_SmartMultiLotEditing() {
     const saved = store.productos['99922']['75010012'];
     assert.ok(saved, 'Producto debe existir en store');
 
-    // Verificar que 'lote_botana_fija' sigue existiendo con exactamente 3 cajas y fecha 2026-11-30
+    // Verificar que 'lote_botana_fija' sigue existiendo con exactamente 3 cajas y fecha intacta
     const botanaLot = saved.lotes['lote_botana_fija'];
     assert.ok(botanaLot, 'El lote de Botana 1 debe preservarse intacto');
     assert.equal(botanaLot.stock, 3, 'El stock del lote de Botana 1 no debe cambiar');
-    assert.equal(botanaLot.fechaCaducidad, '2026-11-30', 'La fecha del lote de Botana 1 debe mantenerse');
+    assert.equal(botanaLot.fechaCaducidad, fechaBotana, 'La fecha del lote de Botana 1 debe mantenerse');
 
     // Totales deben ser 7 + 3 = 10 cajas
     assert.equal(saved.totalCajas, 10, 'totalCajas debe ser 10 (7 + 3)');
@@ -1240,6 +1256,8 @@ async function runSuite3_SmartMultiLotEditing() {
   await runTest(suite, '3.5 window.editarProducto precarga con exactitud sub-lotes no iniciales en multi-lote', async () => {
     const harness = createTestHarness();
     const { window, elements } = harness;
+    const fechaBotana = relativeDate(200);
+    const fechaDulces = relativeDate(365);
 
     // Catálogo plano tal como lo expone cargarInventario() desde Firebase RTDB
     window.INVENTORY_STATE.productos = [
@@ -1265,7 +1283,7 @@ async function runSuite3_SmartMultiLotEditing() {
         ubicacion: 'Botana 2',
         stockTotal: 4,
         cajas: 4,
-        fechaCaducidad: '2026-12-31'
+        fechaCaducidad: fechaBotana
       },
       {
         id: 'lot_2_dulces',
@@ -1277,11 +1295,11 @@ async function runSuite3_SmartMultiLotEditing() {
         ubicacion: 'Dulces 1',
         stockTotal: 18,
         cajas: 18,
-        fechaCaducidad: '2027-08-20'
+        fechaCaducidad: fechaDulces
       }
     ];
 
-    // Caso A: Seleccionar sub-lote #2 (Dulces 1, 18 cajas, 2027-08-20)
+    // Caso A: Seleccionar sub-lote #2 (Dulces 1, 18 cajas)
     await window.editarProducto('lot_2_dulces', '75010099');
     assert.equal(elements['add-barcode'].value, '75010099');
     assert.equal(elements['add-product-name'].value, 'Papas Onduladas Queso 120g');
@@ -1289,16 +1307,16 @@ async function runSuite3_SmartMultiLotEditing() {
     assert.equal(String(elements['add-pieces-per-box'].value), '20');
     assert.equal(elements['add-warehouse'].value, 'Dulces 1', 'Debe precargar Dulces 1, NO 📥 Recepción');
     assert.equal(String(elements['add-boxes'].value), '18', 'Debe precargar 18 cajas del sub-lote puntual');
-    assert.equal(elements['add-expiry-date'].value, '2027-08-20', 'Debe precargar la fecha del sub-lote puntual');
+    assert.equal(elements['add-expiry-date'].value, fechaDulces, 'Debe precargar la fecha del sub-lote puntual');
     assert.equal(elements['add-lote-id'].value, 'lot_2_dulces');
     assert.equal(window.EDITING_LOTE_ID, 'lot_2_dulces');
     assert.equal(window._lastSwitchIsEdit, true);
 
-    // Caso B: Seleccionar sub-lote #1 (Botana 2, 4 cajas, 2026-12-31)
+    // Caso B: Seleccionar sub-lote #1 (Botana 2, 4 cajas)
     await window.editarProducto('lot_1_botana', '75010099');
     assert.equal(elements['add-warehouse'].value, 'Botana 2', 'Debe precargar Botana 2');
     assert.equal(String(elements['add-boxes'].value), '4', 'Debe precargar 4 cajas');
-    assert.equal(elements['add-expiry-date'].value, '2026-12-31');
+    assert.equal(elements['add-expiry-date'].value, fechaBotana);
     assert.equal(elements['add-lote-id'].value, 'lot_1_botana');
 
     // Caso C: Invocación con sólo código de barras en producto multi-lote debe disparar el selector modal

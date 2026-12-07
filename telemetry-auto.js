@@ -11,6 +11,7 @@ window.AguilaTelemetry = {
   endpoint: "https://136.67.102.100.sslip.io/errors",
   apiKey: "aguila-telemetry-v1",
   determinante: "desconocido",
+  _handlersInstalled: false,
 
   init: function(userDeterminante) {
     this.determinante = userDeterminante || "desconocido";
@@ -18,6 +19,9 @@ window.AguilaTelemetry = {
   },
 
   setupGlobalHandlers: function() {
+    if (this._handlersInstalled) return;
+    this._handlersInstalled = true;
+
     // Solo capturamos errores fatales no controlados a nivel de ventana
     window.addEventListener('error', (event) => {
       this.sendError('Uncaught Error', event.message, event.filename, event.lineno, event.error?.stack);
