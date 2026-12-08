@@ -76,8 +76,8 @@
   <script>
     window.addEventListener('load', () => {
       [
-        './styles.css?v=2.2',
-        './custom-styles.css?v=3.0',
+        './styles.css?v=2.3',
+        './custom-styles.css?v=3.1',
         './tailwind-built.css?v=2.2',
         'https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap',
         'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap',
@@ -91,8 +91,8 @@
     }, { once: true });
   </script>
   <noscript>
-    <link rel="stylesheet" href="./styles.css?v=2.2">
-    <link rel="stylesheet" href="./custom-styles.css?v=3.0">
+    <link rel="stylesheet" href="./styles.css?v=2.3">
+    <link rel="stylesheet" href="./custom-styles.css?v=3.1">
     <link rel="stylesheet" href="./tailwind-built.css?v=2.2">
   </noscript>
 
@@ -329,17 +329,21 @@
        ============================================================ -->
   <div id="scanner-modal" class="scanner-modal hidden">
     <div class="scanner-container">
-      <div style="position:absolute;top:0;width:100%;text-align:center;padding:15px;background:var(--primary);">
-        <h3 style="color:white;margin:0;font-size:1.1em;">📷 Escáner de Código de Barras</h3>
+      <div class="scanner-header">
+        <h3>📷 Escáner de Código de Barras</h3>
+        <button type="button" id="close-scanner-top" class="scanner-header-close" data-close-scanner aria-label="Cerrar escáner" title="Cerrar escáner">✕</button>
       </div>
       <div class="scanner-video-wrapper">
-        <video id="scanner-video" autoplay playsinline></video>
+        <video id="scanner-video" autoplay playsinline muted></video>
         <div class="scanner-overlay">
           <div class="scanner-frame"></div>
           <div class="scanner-instruction">Apunta la cámara al código de barras</div>
         </div>
+        <button type="button" id="btn-toggle-torch" class="scanner-torch-btn hidden" aria-label="Alternar linterna" aria-pressed="false" title="Linterna">
+          <span class="material-icons-round" aria-hidden="true">flashlight_on</span>
+        </button>
       </div>
-      <button id="close-scanner" class="scanner-close-btn">Cerrar Escáner</button>
+      <button type="button" id="close-scanner" class="scanner-close-btn" data-close-scanner>Cerrar Escáner</button>
     </div>
   </div>
 
@@ -926,7 +930,7 @@
   <script src="qa-runtime.js?v=1.1" defer></script>
   <script src="firebase-config.js?v=1.9" defer></script>
   <script src="date-utils.js?v=1.2" defer></script>
-  <script src="app-loader.js?v=2.1" defer></script>
+  <script src="app-loader.js?v=2.2" defer></script>
 
   <!-- ============================================================
        AUTENTICACIÓN Y APP (SIEMPRE AL FINAL)

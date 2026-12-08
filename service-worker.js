@@ -7,7 +7,7 @@
 // - Caché primero únicamente para SDK/fuentes/librerías externas.
 // ============================================================
 
-const CACHE_NAME = 'aguila-inventario-v11'; // Piloto diseño Rellenar: invalida caché anterior
+const CACHE_NAME = 'aguila-inventario-v12'; // Modal escáner móvil + linterna: invalida caché anterior
 const SDK_CACHE = 'aguila-sdk-v1';
 const NETWORK_WAIT_MS = 4000;
 

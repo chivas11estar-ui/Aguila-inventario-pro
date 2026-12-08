@@ -216,7 +216,10 @@ window.ScannerService = {
             torchBtn.classList?.remove('hidden');
             torchBtn.onclick = () => this.toggleTorch();
             if (icon) icon.textContent = this.torchEnabled ? 'flashlight_off' : 'flashlight_on';
-            if (torchBtn.style) torchBtn.style.background = this.torchEnabled ? '#fbbf24' : 'rgba(0,0,0,0.5)';
+            if (torchBtn.style) {
+                torchBtn.style.background = this.torchEnabled ? '#fbbf24' : 'rgba(0,0,0,0.5)';
+                torchBtn.style.color = this.torchEnabled ? '#0f172a' : '#ffffff';
+            }
             if (typeof torchBtn.setAttribute === 'function') {
                 torchBtn.setAttribute('aria-pressed', String(this.torchEnabled));
             }
@@ -224,7 +227,10 @@ window.ScannerService = {
             torchBtn.classList?.add('hidden');
             torchBtn.onclick = null;
             if (icon) icon.textContent = 'flashlight_on';
-            if (torchBtn.style) torchBtn.style.background = 'rgba(0,0,0,0.5)';
+            if (torchBtn.style) {
+                torchBtn.style.background = 'rgba(0,0,0,0.5)';
+                torchBtn.style.color = '#ffffff';
+            }
             if (typeof torchBtn.setAttribute === 'function') {
                 torchBtn.setAttribute('aria-pressed', 'false');
             }

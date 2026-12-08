@@ -225,7 +225,7 @@ document.getElementById('btn-scanner')?.addEventListener('click', () => {
   }
 });
 
-document.getElementById('close-scanner')?.addEventListener('click', () => {
+function handleCloseScannerRequest() {
   if (typeof window.closeScanner === 'function') {
     window.closeScanner();
   } else if (typeof closeScanner === 'function') {
@@ -238,7 +238,10 @@ document.getElementById('close-scanner')?.addEventListener('click', () => {
       modal.classList.remove('active');
     }
   }
-});
+}
+
+document.getElementById('close-scanner')?.addEventListener('click', handleCloseScannerRequest);
+document.getElementById('close-scanner-top')?.addEventListener('click', handleCloseScannerRequest);
 
 document.getElementById('btn-add-product')?.addEventListener('click', () => {
   showToast('Función de agregar producto en desarrollo', 'info');
@@ -273,15 +276,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     const modal = document.getElementById('scanner-modal');
     if (modal && !modal.classList.contains('hidden')) {
-      if (typeof window.closeScanner === 'function') {
-        window.closeScanner();
-      } else if (typeof closeScanner === 'function') {
-        closeScanner();
-      } else {
-        window.ScannerService?.hardStop?.();
-        modal.classList.add('hidden');
-        modal.classList.remove('active');
-      }
+      handleCloseScannerRequest();
     }
   }
 });

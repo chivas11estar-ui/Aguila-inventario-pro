@@ -10,9 +10,9 @@
  * Cobertura integral:
  * - Área A (R1–R10): Reintentos de refills, contrato real, idempotencia por operationId,
  *   anti-degradación, options.silent, 0 toasts duplicados, initRefillAutocomplete idempotente y null-checks.
- * - Área B (S1–S11): AudioContext singleton/cierre seguro, carreras getUserMedia/attachToElement/scan,
+ * - Área B (S1–S12): AudioContext singleton/cierre seguro, carreras getUserMedia/attachToElement/scan,
  *   readyState >= 1, torchSupported/torchEnabled, puentes closeScanner/bridgeScanToSearch,
- *   enrutamiento determinista en openScanner y hardStop() idempotente.
+ *   enrutamiento determinista en openScanner, hardStop() idempotente y modal móvil (#close-scanner-top/#btn-toggle-torch/CSS).
  * - Área C (U1–U9): Apagado de cámara en Auditoría Rápida (normal, cancelación, cambio de pantalla,
  *   salida inesperada, reentrada), normalizeAuditWarehouse/saveBodega/matching, payload intacto (campo `codigo`)
  *   y texto legible en showToast (Sonric's sin &#39;) conservando escape XSS en innerHTML.
@@ -1375,9 +1375,9 @@ await runTest(suiteA, 'R10: Null-checks en renderLoteSelector y handleRefillSubm
 });
 
 // =============================================================================
-// ÁREA B: ESCÁNER, CÁMARA Y CICLO DE VIDA (S1–S11)
+// ÁREA B: ESCÁNER, CÁMARA Y CICLO DE VIDA (S1–S12)
 // =============================================================================
-const suiteB = startSuite('Área B: Escáner, Cámara y Ciclo de Vida (S1–S11)');
+const suiteB = startSuite('Área B: Escáner, Cámara y Ciclo de Vida (S1–S12)');
 
 function createMockAudioContextClass() {
   const instances = [];
@@ -1851,6 +1851,223 @@ await runTest(suiteB, 'S11: hardStop() y closeScanner() liberan todas las pistas
   assert.equal(env.ctx.ScannerService.torchEnabled, false);
   assert.equal(env.video.srcObject, null);
   assert.equal(env.modal.classList.contains('hidden'), true);
+});
+
+await runTest(suiteB, 'S12: Modal móvil (#btn-toggle-torch, #close-scanner-top, contraste linterna, CSS dvh/z-index) contra archivos reales', async () => {
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+  const stylesCss = fs.readFileSync(path.join(rootDir, 'styles.css'), 'utf8');
+  const customStylesCss = fs.readFileSync(path.join(rootDir, 'custom-styles.css'), 'utf8');
+
+  const extractDivBlock = (html, attrPattern, label) => {
+    const startMatch = attrPattern.exec(html);
+    assert.ok(startMatch, `index.html debe contener ${label}`);
+    let depth = 0;
+    const tagRegex = /<\/?div\b[^>]*>/gi;
+    tagRegex.lastIndex = startMatch.index;
+    let m;
+    while ((m = tagRegex.exec(html)) !== null) {
+      if (m[0].startsWith('</')) {
+        depth -= 1;
+        if (depth === 0) return html.slice(startMatch.index, tagRegex.lastIndex);
+      } else if (!m[0].endsWith('/>')) {
+        depth += 1;
+      }
+    }
+    assert.fail(`No se pudo delimitar el bloque ${label} en index.html`);
+  };
+
+  // 1) Validar estructura real de index.html dentro de #scanner-modal
+  const scannerModalHtml = extractDivBlock(indexHtml, /<div\b[^>]*\bid=["']scanner-modal["'][^>]*>/i, '#scanner-modal');
+  const videoWrapperHtml = extractDivBlock(scannerModalHtml, /<div\b[^>]*\bclass=["'][^"']*\bscanner-video-wrapper\b[^"']*["'][^>]*>/i, '.scanner-video-wrapper');
+
+  const modalTagMatch = /<div\b[^>]*\bid=["']scanner-modal["'][^>]*>/i.exec(scannerModalHtml);
+  const modalClassMatch = /\bclass=["']([^"']*)["']/i.exec(modalTagMatch[0]);
+  assert.ok(modalClassMatch && modalClassMatch[1].split(/\s+/).includes('hidden'), '#scanner-modal debe iniciar con clase hidden en index.html');
+
+  const torchBtnMatch = /<button\b([^>]*\bid=["']btn-toggle-torch["'][^>]*)>([\s\S]*?)<\/button>/i.exec(videoWrapperHtml);
+  assert.ok(torchBtnMatch, '#btn-toggle-torch debe existir dentro de #scanner-modal > .scanner-video-wrapper');
+  const torchClassMatch = /\bclass=["']([^"']*)["']/i.exec(torchBtnMatch[1]);
+  const torchClasses = torchClassMatch ? torchClassMatch[1].split(/\s+/).filter(Boolean) : [];
+  assert.ok(torchClasses.includes('hidden'), '#btn-toggle-torch debe iniciar con clase hidden en index.html');
+  assert.ok(/<span\b[^>]*>[\s\S]*?<\/span>/i.test(torchBtnMatch[2]), '#btn-toggle-torch debe contener un <span> para el ícono de linterna');
+
+  assert.ok(/<button\b[^>]*\bid=["']close-scanner["'][^>]*>/i.test(scannerModalHtml), '#scanner-modal debe contener #close-scanner');
+  assert.ok(/<button\b[^>]*\bid=["']close-scanner-top["'][^>]*>/i.test(scannerModalHtml), '#scanner-modal debe contener #close-scanner-top');
+
+  // 2) Validar reglas reales en styles.css y custom-styles.css
+  const parseTopLevelCssRules = (cssText) => {
+    const clean = cssText.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rules = new Map();
+    let i = 0;
+    let depth = 0;
+    let selectorStart = 0;
+    let bodyStart = -1;
+    let currentSelector = '';
+
+    while (i < clean.length) {
+      const ch = clean[i];
+      if (ch === '"' || ch === "'") {
+        const quote = ch;
+        i += 1;
+        while (i < clean.length && clean[i] !== quote) {
+          if (clean[i] === '\\') i += 1;
+          i += 1;
+        }
+        i += 1;
+        continue;
+      }
+      if (ch === '{') {
+        if (depth === 0) {
+          currentSelector = clean.slice(selectorStart, i).trim();
+          bodyStart = i + 1;
+        }
+        depth += 1;
+      } else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          const body = clean.slice(bodyStart, i);
+          if (!currentSelector.startsWith('@')) {
+            for (const sel of currentSelector.split(',')) {
+              const s = sel.trim();
+              if (!s) continue;
+              rules.set(s, `${rules.get(s) || ''}\n${body}`);
+            }
+          }
+          selectorStart = i + 1;
+        }
+      }
+      i += 1;
+    }
+    return rules;
+  };
+
+  for (const [fileName, cssText] of [['styles.css', stylesCss], ['custom-styles.css', customStylesCss]]) {
+    const rules = parseTopLevelCssRules(cssText);
+    const modalCss = rules.get('.scanner-modal') || '';
+    const wrapperCss = rules.get('.scanner-video-wrapper') || '';
+    const overlayCss = rules.get('.scanner-overlay') || '';
+    const torchCss = rules.get('.scanner-torch-btn') || '';
+    const torchHiddenCss = rules.get('.scanner-torch-btn.hidden') || '';
+
+    assert.match(modalCss, /height\s*:\s*100dvh\b/i, `${fileName}: .scanner-modal debe usar 100dvh`);
+    assert.match(wrapperCss, /min-height\s*:\s*0(?:px)?\s*(?:!important)?\s*;/i, `${fileName}: .scanner-video-wrapper debe definir min-height: 0`);
+    assert.match(overlayCss, /position\s*:\s*absolute\s*(?:!important)?\s*;/i, `${fileName}: .scanner-overlay debe tener position: absolute`);
+    assert.match(overlayCss, /inset\s*:\s*0(?:px)?\s*(?:!important)?\s*;/i, `${fileName}: .scanner-overlay debe tener inset: 0`);
+    assert.match(overlayCss, /pointer-events\s*:\s*none\s*(?:!important)?\s*;/i, `${fileName}: .scanner-overlay debe tener pointer-events: none`);
+    assert.match(torchCss, /pointer-events\s*:\s*auto\s*(?:!important)?\s*;/i, `${fileName}: .scanner-torch-btn debe aceptar pointer-events: auto`);
+    assert.match(torchHiddenCss, /display\s*:\s*none\s*!important/i, `${fileName}: .scanner-torch-btn.hidden debe ocultar el botón`);
+
+    const overlayZMatch = /z-index\s*:\s*(-?\d+)\s*(?:!important)?\s*;/i.exec(overlayCss);
+    const torchZMatch = /z-index\s*:\s*(-?\d+)\s*(?:!important)?\s*;/i.exec(torchCss);
+    assert.ok(overlayZMatch, `${fileName}: .scanner-overlay debe declarar z-index numérico`);
+    assert.ok(torchZMatch, `${fileName}: .scanner-torch-btn debe declarar z-index numérico`);
+    assert.ok(
+      Number(torchZMatch[1]) > Number(overlayZMatch[1]),
+      `${fileName}: .scanner-torch-btn z-index (${torchZMatch[1]}) debe ser mayor que .scanner-overlay (${overlayZMatch[1]})`
+    );
+  }
+
+  // 3) Flujo real de scanner-mlkit.js + app.js con DOM fiel a index.html
+  const tracks = [];
+  const env = setupScannerBase({
+    mediaDevices: {
+      getUserMedia: async () => {
+        const track = createMockTrack({ torchSupported: true });
+        tracks.push(track);
+        return createMockStream(track);
+      }
+    }
+  });
+  env.modal.className = modalClassMatch[1];
+  env.torchBtn.className = torchClassMatch[1];
+  const closeBtn = env.doc.registerElement(new MockElement('close-scanner', 'BUTTON'));
+  const closeTopBtn = env.doc.registerElement(new MockElement('close-scanner-top', 'BUTTON'));
+  env.modal.appendChild(closeBtn);
+  env.modal.appendChild(closeTopBtn);
+
+  loadScripts(env.ctx, ['search-controller.js', 'scanner-mlkit.js', 'app.js']);
+
+  // Sesión 1: openScanner muestra #btn-toggle-torch, alterna torchEnabled con contraste y #close-scanner-top cierra todo
+  env.video.readyState = 2;
+  await env.ctx.window.openScanner(() => {});
+  assert.equal(env.modal.classList.contains('hidden'), false, 'openScanner debe mostrar #scanner-modal');
+  assert.equal(env.ctx.ScannerService.torchSupported, true);
+  assert.equal(env.torchBtn.classList.contains('hidden'), false, '#btn-toggle-torch debe mostrarse cuando torchSupported es true');
+  assert.equal(env.torchBtn.style.color, '#ffffff');
+  assert.equal(env.torchIcon.textContent, 'flashlight_on');
+
+  await env.torchBtn.click();
+  assert.equal(env.ctx.ScannerService.torchEnabled, true, 'Primer clic debe encender torchEnabled');
+  assert.equal(env.torchIcon.textContent, 'flashlight_off');
+  assert.equal(env.torchBtn.style.background, '#fbbf24');
+  assert.equal(env.torchBtn.style.color, '#0f172a', 'Con torchEnabled=true sobre #fbbf24 el ícono debe tener contraste oscuro #0f172a');
+  assert.equal(env.torchBtn.getAttribute('aria-pressed'), 'true');
+
+  await env.torchBtn.click();
+  assert.equal(env.ctx.ScannerService.torchEnabled, false, 'Segundo clic debe apagar torchEnabled');
+  assert.equal(env.torchIcon.textContent, 'flashlight_on');
+  assert.equal(env.torchBtn.style.background, 'rgba(0,0,0,0.5)');
+  assert.equal(env.torchBtn.style.color, '#ffffff');
+  assert.equal(env.torchBtn.getAttribute('aria-pressed'), 'false');
+
+  await env.torchBtn.click();
+  assert.equal(env.ctx.ScannerService.torchEnabled, true);
+
+  await closeTopBtn.click();
+  assert.equal(env.modal.classList.contains('hidden'), true, 'Clic en #close-scanner-top debe ocultar #scanner-modal');
+  assert.equal(env.modal.classList.contains('active'), false);
+  assert.equal(tracks[0].stopped, true, 'Clic en #close-scanner-top debe detener la cámara');
+  assert.equal(env.ctx.ScannerService.persistentStream, null);
+  assert.equal(env.ctx.ScannerService.torchEnabled, false);
+  assert.equal(env.ctx.ScannerService.torchSupported, false);
+  assert.equal(env.torchBtn.classList.contains('hidden'), true, 'hardStop() debe volver a ocultar #btn-toggle-torch');
+  assert.equal(env.torchBtn.style.color, '#ffffff');
+  assert.equal(env.torchIcon.textContent, 'flashlight_on');
+
+  // Sesión 2: clic en #close-scanner cierra #scanner-modal y detiene ScannerService
+  env.video.readyState = 2;
+  await env.ctx.window.openScanner(() => {});
+  assert.equal(env.torchBtn.classList.contains('hidden'), false);
+  await closeBtn.click();
+  assert.equal(env.modal.classList.contains('hidden'), true, 'Clic en #close-scanner debe ocultar #scanner-modal');
+  assert.equal(tracks[1].stopped, true);
+  assert.equal(env.ctx.ScannerService.persistentStream, null);
+  assert.equal(env.torchBtn.classList.contains('hidden'), true);
+
+  // Sesión 3: tecla Escape cierra #scanner-modal y detiene ScannerService
+  env.video.readyState = 2;
+  await env.ctx.window.openScanner(() => {});
+  await env.doc.dispatchEvent(new MockEvent('keydown', { key: 'Escape' }));
+  assert.equal(env.modal.classList.contains('hidden'), true, 'Tecla Escape debe ocultar #scanner-modal');
+  assert.equal(tracks[2].stopped, true);
+  assert.equal(env.ctx.ScannerService.persistentStream, null);
+  assert.equal(env.torchBtn.classList.contains('hidden'), true);
+
+  // Sesión 4: hardStop() directo con torch encendido vuelve a ocultar #btn-toggle-torch
+  env.video.readyState = 2;
+  await env.ctx.window.openScanner(() => {});
+  await env.torchBtn.click();
+  assert.equal(env.torchBtn.classList.contains('hidden'), false);
+  env.ctx.ScannerService.hardStop();
+  assert.equal(env.torchBtn.classList.contains('hidden'), true, 'hardStop() directo debe ocultar #btn-toggle-torch');
+  assert.equal(tracks[3].stopped, true);
+
+  // 4) Ruta fallback de app.js (sin window.closeScanner) también responde a #close-scanner-top
+  const fallbackCtx = createBaseContext({ quiet: true });
+  const fbModal = fallbackCtx.doc.registerElement(new MockElement('scanner-modal', 'DIV'));
+  fbModal.classList.add('active');
+  const fbCloseBtn = fallbackCtx.doc.registerElement(new MockElement('close-scanner', 'BUTTON'));
+  const fbCloseTopBtn = fallbackCtx.doc.registerElement(new MockElement('close-scanner-top', 'BUTTON'));
+  fallbackCtx.doc.body.appendChild(fbModal);
+  fbModal.appendChild(fbCloseBtn);
+  fbModal.appendChild(fbCloseTopBtn);
+  let fbHardStops = 0;
+  fallbackCtx.ctx.window.ScannerService = { hardStop() { fbHardStops++; } };
+  loadScripts(fallbackCtx.ctx, ['app.js']);
+  await fbCloseTopBtn.click();
+  assert.equal(fbHardStops, 1, 'Fallback de app.js debe invocar ScannerService.hardStop() desde #close-scanner-top');
+  assert.equal(fbModal.classList.contains('hidden'), true);
+  assert.equal(fbModal.classList.contains('active'), false);
 });
 
 // =============================================================================
