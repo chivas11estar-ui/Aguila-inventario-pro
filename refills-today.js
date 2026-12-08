@@ -43,6 +43,7 @@
     _unsubscribe: null,
     _offsetSubscribed: false,
     _inventoryHooked: false,
+    _subscriptionToken: 0,
     _autoRetriedOpIds: new Set()
   };
 
@@ -242,19 +243,78 @@
     if (!mov || typeof mov !== 'object') return 0;
     const tipo = String(mov.tipo || '').trim();
     const estado = String(mov.estadoOperacion || '').trim();
+    if (isNeedsReconciliationMovement(mov)) {
+      return 2;
+    }
     if (estado === 'confirmed' || REFILL_TYPES.has(tipo) || tipo === 'entrada' || tipo === 'recepcion') {
-      return 3;
+      return 4;
     }
     if (CANCELLED_STATES.has(estado) || tipo === 'cancelado') {
       return 3;
-    }
-    if (isNeedsReconciliationMovement(mov)) {
-      return 2;
     }
     if (tipo === 'operacion_pendiente' || estado === 'pending') {
       return 1;
     }
     return 1;
+  }
+
+  function mergeMovementRecords(prev, incoming, canonicalOpId = '') {
+    if (!prev) {
+      return canonicalOpId ? { ...incoming, operationId: canonicalOpId } : { ...incoming };
+    }
+    const prevPrio = getMovementStatePriority(prev);
+    const nextPrio = getMovementStatePriority(incoming);
+
+    let winner;
+    let loser;
+    if (prevPrio > nextPrio) {
+      winner = prev;
+      loser = incoming;
+    } else if (nextPrio > prevPrio) {
+      winner = incoming;
+      loser = prev;
+    } else {
+      const prevTs = extractTimestampMs(prev);
+      const nextTs = extractTimestampMs(incoming);
+      if (prevTs > nextTs) {
+        winner = prev;
+        loser = incoming;
+      } else {
+        winner = incoming;
+        loser = prev;
+      }
+    }
+
+    const merged = { ...loser, ...winner };
+    if (canonicalOpId) merged.operationId = canonicalOpId;
+
+    // Preservar historial descriptivo no vacío cuando un registro de reconciliación es parcial
+    if (!String(merged.productoNombre || '').trim() && String(loser.productoNombre || '').trim()) {
+      merged.productoNombre = loser.productoNombre;
+    }
+    if (!String(merged.productoCodigo || merged.codigoBarra || '').trim()) {
+      const fallbackCode = String(loser.productoCodigo || loser.codigoBarra || '').trim();
+      if (fallbackCode) merged.productoCodigo = fallbackCode;
+    }
+    if (!String(merged.marca || '').trim() && String(loser.marca || '').trim()) {
+      merged.marca = loser.marca;
+    }
+    if ((merged.cajasSolicitadas === undefined || merged.cajasSolicitadas === null) && loser.cajasSolicitadas !== undefined) {
+      merged.cajasSolicitadas = loser.cajasSolicitadas;
+    }
+
+    // Nunca contaminar un registro confirmado o cancelado con banderas obsoletas de reconciliación/error
+    const winnerPrio = getMovementStatePriority(winner);
+    if (winnerPrio >= 3) {
+      if (winner.requiereReconciliacion !== true) {
+        delete merged.requiereReconciliacion;
+      }
+      if (!winner.errorMovimiento) {
+        delete merged.errorMovimiento;
+      }
+    }
+
+    return merged;
   }
 
   function buildMovementFingerprint(mov) {
@@ -292,21 +352,18 @@
 
         if (opId) {
           const prevByOp = byOpId.get(opId);
-          const prevByFp = byFingerprint.get(fp);
+          const fpCandidate = byFingerprint.get(fp);
+          const fpCandidateOpId = fpCandidate ? String(fpCandidate.operationId || fpCandidate._key || '').trim() : '';
+          // Evitar colisiones por huella entre dos operationId distintos
+          const prevByFp = (fpCandidate && (!fpCandidateOpId || fpCandidateOpId === opId)) ? fpCandidate : null;
           const prev = prevByOp || prevByFp || null;
           const oldFp = opIdToFp.get(opId) || (prevByOp ? buildMovementFingerprint(prevByOp) : '');
 
-          let merged;
-          if (prev && getMovementStatePriority(prev) > getMovementStatePriority(m)) {
-            // Nunca degradar un registro ya confirmado/cancelado con una copia pendiente vieja
-            merged = { ...m, ...prev, operationId: opId };
-          } else {
-            merged = { ...(prev || {}), ...m, operationId: opId };
-          }
+          const merged = mergeMovementRecords(prev, m, opId);
 
           const mergedFp = buildMovementFingerprint(merged);
           // Eliminar huella anterior si el tipo, fecha o cantidad cambiaron al confirmar
-          if (oldFp && oldFp !== mergedFp) {
+          if (oldFp && oldFp !== mergedFp && byFingerprint.get(oldFp) === prevByOp) {
             byFingerprint.delete(oldFp);
           }
           if (fp !== mergedFp && byFingerprint.get(fp) === prev) {
@@ -322,20 +379,16 @@
             const existingOpId = String(existing.operationId || existing._key || '').trim();
             if (existingOpId) {
               const oldFp = opIdToFp.get(existingOpId) || fp;
-              const merged = getMovementStatePriority(existing) >= getMovementStatePriority(m)
-                ? { ...m, ...existing, operationId: existingOpId }
-                : { ...existing, ...m, operationId: existingOpId };
+              const merged = mergeMovementRecords(existing, m, existingOpId);
               const mergedFp = buildMovementFingerprint(merged);
-              if (oldFp && oldFp !== mergedFp) {
+              if (oldFp && oldFp !== mergedFp && byFingerprint.get(oldFp) === existing) {
                 byFingerprint.delete(oldFp);
               }
               byOpId.set(existingOpId, merged);
               opIdToFp.set(existingOpId, mergedFp);
               byFingerprint.set(mergedFp, merged);
             } else {
-              const merged = getMovementStatePriority(existing) > getMovementStatePriority(m)
-                ? { ...m, ...existing }
-                : { ...existing, ...m };
+              const merged = mergeMovementRecords(existing, m, '');
               const mergedFp = buildMovementFingerprint(merged);
               if (fp !== mergedFp) {
                 byFingerprint.delete(fp);
@@ -733,6 +786,7 @@
     state.searchTerm = '';
     state._subscribedDet = null;
     state._subscribedDate = '';
+    state._subscriptionToken = (state._subscriptionToken || 0) + 1;
     if (state._autoRetriedOpIds instanceof Set) {
       state._autoRetriedOpIds.clear();
     }
@@ -808,10 +862,17 @@
     );
     if (retryable.length === 0) return;
 
-    retryable.forEach((p) => state._autoRetriedOpIds.add(p.operationId));
+    const opIds = retryable.map((p) => p.operationId);
+    opIds.forEach((opId) => state._autoRetriedOpIds.add(opId));
     Promise.resolve(
       window.retryPendingRefillOperations({ source, silent: true })
-    ).catch(() => {});
+    ).then((res) => {
+      if (res && res.skipped && (res.reason === 'offline' || res.reason === 'in_progress')) {
+        opIds.forEach((opId) => state._autoRetriedOpIds.delete(opId));
+      }
+    }).catch(() => {
+      opIds.forEach((opId) => state._autoRetriedOpIds.delete(opId));
+    });
   }
 
   function initServerTimeOffsetListener() {
@@ -939,30 +1000,53 @@
     }
   }
 
-  function onRefillMovementConfirmed(confirmedMov) {
-    if (!confirmedMov) return;
+  function resolveSafeTodayTimestamp(mov, effectiveNow, todayStr) {
+    const existingTs = extractTimestampMs(mov);
+    if (existingTs > 0) {
+      if (isMovementToday(mov, todayStr)) return existingTs;
+      // Si se acaba de generar con reloj local desfasado respecto al servidor, alinear con hora del servidor
+      if (Math.abs(existingTs - Date.now()) < 60 * 1000) return effectiveNow.getTime();
+      return existingTs;
+    }
+    return effectiveNow.getTime();
+  }
+
+  function applyMovementUpdateToState(mov, options = {}) {
+    if (!mov || typeof mov !== 'object') return;
     const det = getActiveDeterminanteSync();
     resetStateIfStoreChanged(det);
 
     const effectiveNow = getEffectiveNow();
     const todayStr = getTodayLocalStr(effectiveNow);
-    const existingTs = extractTimestampMs(confirmedMov);
-    const tsToUse = existingTs > 0 && isMovementToday(confirmedMov, todayStr)
-      ? existingTs
-      : effectiveNow.getTime();
+    const tsToUse = resolveSafeTodayTimestamp(mov, effectiveNow, todayStr);
     const adjustedMov = {
-      ...confirmedMov,
+      ...mov,
       fecha: tsToUse,
       timestamp: tsToUse
     };
+    if (options.forceConfirmed) {
+      adjustedMov.estadoOperacion = 'confirmed';
+      delete adjustedMov.requiereReconciliacion;
+      delete adjustedMov.errorMovimiento;
+    }
+
+    if (!isMovementToday(adjustedMov, todayStr)) return;
 
     const merged = mergeMovementSources(
       window.REFILLS_TODAY_STATE.movimientos,
       [adjustedMov]
-    );
+    ).filter((m) => isMovementToday(m, todayStr));
     window.REFILLS_TODAY_STATE.movimientos = merged;
     writeOfflineMovementsCache(det, merged, todayStr);
     refreshRefillsTodaySummary({ force: true });
+  }
+
+  function onRefillMovementConfirmed(confirmedMov) {
+    applyMovementUpdateToState(confirmedMov, { forceConfirmed: true });
+  }
+
+  function onRefillMovementUpdated(updatedMov) {
+    applyMovementUpdateToState(updatedMov, { forceConfirmed: false });
   }
 
   function checkRefillsTodayRollover() {
@@ -1052,6 +1136,8 @@
         state._subscribedDet = det;
         state._subscribedDate = currentTodayStr;
         state.isLoading = true;
+        const subscriptionToken = (state._subscriptionToken || 0) + 1;
+        state._subscriptionToken = subscriptionToken;
 
         // Ventana numérica de 72h sobre el índice 'fecha' (rápida en red móvil y segura en zona horaria)
         const nowRef = getEffectiveNow();
@@ -1065,6 +1151,10 @@
           : baseRef.limitToLast(400);
 
         movsQuery.on('value', (snapshot) => {
+          // Ignorar respuestas tardías de suscripciones previas o de otra tienda
+          if (state._subscriptionToken !== subscriptionToken || (state.determinante && state.determinante !== det)) {
+            return;
+          }
           state.isLoading = false;
           // Calcular SIEMPRE la fecha actual dinámicamente (evita congelación en medianoche)
           const activeTodayStr = getTodayLocalStr(getEffectiveNow());
@@ -1074,9 +1164,11 @@
             ...(item || {})
           }));
 
+          const prevInMem = state.determinante === det ? state.movimientos : [];
           const merged = mergeMovementSources(
             readLocalPendingRefillsForToday(det, activeTodayStr),
             readOfflineMovementsCache(det, activeTodayStr),
+            prevInMem,
             remoteList
           ).filter((m) => isMovementToday(m, activeTodayStr));
 
@@ -1112,6 +1204,7 @@
             window.refreshAnalyticsRefillDropdown();
           }
         }, () => {
+          if (state._subscriptionToken !== subscriptionToken) return;
           state.isLoading = false;
           refreshRefillsTodaySummary({ force: true });
         });
@@ -1505,6 +1598,80 @@
       }
     });
 
+    const formatManualRetryResultToast = (res) => {
+      if (!res || typeof res !== 'object') return null;
+
+      if (res.skipped && res.reason === 'offline') {
+        return { message: '📴 Sin conexión. Se reintentará al volver internet.', type: 'warning' };
+      }
+      if (res.reason === 'in_progress') {
+        return { message: '⏳ Ya hay un reintento de pendientes en curso', type: 'info' };
+      }
+      if (res.skipped === true) {
+        return { message: '⚠️ No se pudo ejecutar el reintento en este momento', type: 'warning' };
+      }
+
+      const total = Number(res.total) || 0;
+      const confirmed = Number(res.confirmed) || 0;
+      const alreadyConfirmed = Number(res.alreadyConfirmed) || 0;
+      const needsReconciliation = Number(res.needsReconciliation) || 0;
+      const failed = Number(res.failed) || 0;
+      const totalOk = confirmed + alreadyConfirmed;
+
+      if (needsReconciliation > 0 && failed > 0) {
+        return {
+          message: totalOk > 0
+            ? `⚠️ ${totalOk} confirmado(s) · ${needsReconciliation} "Por verificar" · ${failed} sin conexión estable`
+            : `⚠️ ${needsReconciliation} marcado(s) "Por verificar" · ${failed} sin conexión estable`,
+          type: 'warning'
+        };
+      }
+      if (needsReconciliation > 0) {
+        return {
+          message: totalOk > 0
+            ? `⚠️ ${totalOk} confirmado(s) · ${needsReconciliation} marcado(s) "Por verificar" para revisión manual`
+            : `⚠️ ${needsReconciliation} marcado(s) "Por verificar" para revisión manual`,
+          type: 'warning'
+        };
+      }
+      if (failed > 0) {
+        return {
+          message: totalOk > 0
+            ? `⚠️ ${totalOk} confirmado(s) · ${failed} pendiente(s) siguen sin conexión estable`
+            : `⚠️ ${failed} pendiente(s) siguen sin conexión estable. Intenta de nuevo.`,
+          type: 'warning'
+        };
+      }
+      if (confirmed > 0 && alreadyConfirmed > 0) {
+        return {
+          message: `✅ ${confirmed} pendiente(s) confirmado(s) y ${alreadyConfirmed} ya confirmado(s)`,
+          type: 'success'
+        };
+      }
+      if (confirmed > 0) {
+        return {
+          message: `✅ ${confirmed} pendiente(s) confirmado(s)`,
+          type: 'success'
+        };
+      }
+      if (alreadyConfirmed > 0) {
+        return {
+          message: `✅ ${alreadyConfirmed} operación(es) ya confirmada(s)`,
+          type: 'info'
+        };
+      }
+      if (total === 0) {
+        return {
+          message: '✅ No hay pendientes de hoy por reintentar',
+          type: 'info'
+        };
+      }
+      return {
+        message: 'ℹ️ Pendientes ya revisados o marcados "Por verificar"',
+        type: 'info'
+      };
+    };
+
     document.getElementById('btn-retry-pending-refills')?.addEventListener('click', async () => {
       if (state.isRetryingPending) return;
       if (typeof window.retryPendingRefillOperations !== 'function') {
@@ -1517,19 +1684,13 @@
       state.isRetryingPending = true;
       renderRefillsTodayUI(report);
       try {
-        const res = await window.retryPendingRefillOperations({ source: 'manual', silent: false });
+        // silent: true delega a esta vista la única notificación exacta del resultado (evita doble toast)
+        const res = await window.retryPendingRefillOperations({ source: 'manual', silent: true });
         refreshRefillsTodaySummary({ force: true });
         if (typeof window.showToast === 'function' && res) {
-          if (res.offline) {
-            window.showToast('📴 Sin conexión. Se reintentará al volver internet.', 'warning');
-          } else if (res.confirmed > 0) {
-            window.showToast(`✅ ${res.confirmed} pendiente(s) confirmado(s)`, 'success');
-          } else if (res.markedForReview > 0) {
-            window.showToast(`⚠️ ${res.markedForReview} marcado(s) "Por verificar" para revisión manual`, 'warning');
-          } else if (res.alreadyConfirmed > 0) {
-            window.showToast(`✅ ${res.alreadyConfirmed} operación(es) ya confirmada(s)`, 'info');
-          } else {
-            window.showToast('ℹ️ Pendientes ya revisados o marcados "Por verificar"', 'info');
+          const toastInfo = formatManualRetryResultToast(res);
+          if (toastInfo) {
+            window.showToast(toastInfo.message, toastInfo.type);
           }
         }
       } catch (err) {
@@ -1561,7 +1722,7 @@
     if (searchInput) {
       let debounceId = null;
       searchInput.addEventListener('input', (e) => {
-        window.REFILLS_TODAY_STATE.searchTerm = e.target.value;
+        window.REFILLS_TODAY_STATE.searchTerm = e.target?.value ?? '';
         clearTimeout(debounceId);
         debounceId = setTimeout(() => {
           renderMissingListOnly(report);
@@ -1581,6 +1742,7 @@
   window.buildRefillsTodayReport = buildRefillsTodayReport;
   window.refreshRefillsTodaySummary = refreshRefillsTodaySummary;
   window.onRefillMovementConfirmed = onRefillMovementConfirmed;
+  window.onRefillMovementUpdated = onRefillMovementUpdated;
   window.checkRefillsTodayRollover = checkRefillsTodayRollover;
   window.loadRefillsToday = loadRefillsToday;
   window.renderRefillsTodayUI = renderRefillsTodayUI;

@@ -205,9 +205,20 @@ document.getElementById('btn-menu')?.addEventListener('click', () => {
 });
 
 document.getElementById('btn-scanner')?.addEventListener('click', () => {
-  if (typeof openScanner === 'function') {
-    openScanner((barcode) => {
-      showToast(`Código detectado: ${barcode}`, 'success');
+  const openFn = typeof window.openScanner === 'function'
+    ? window.openScanner
+    : (typeof openScanner === 'function' ? openScanner : null);
+  if (openFn) {
+    openFn((barcode) => {
+      const activeTab = window.APP_STATE?.activeTab || 'inventory';
+      if (activeTab === 'inventory' && typeof window.bridgeScanToSearch === 'function') {
+        const bridged = window.bridgeScanToSearch(barcode);
+        if (bridged === false) {
+          showToast(`Código detectado: ${barcode}`, 'success');
+        }
+      } else if (!['add', 'refill', 'audit', 'analytics'].includes(activeTab)) {
+        showToast(`Código detectado: ${barcode}`, 'success');
+      }
     });
   } else {
     showToast('El escáner no está disponible', 'error');
@@ -215,7 +226,18 @@ document.getElementById('btn-scanner')?.addEventListener('click', () => {
 });
 
 document.getElementById('close-scanner')?.addEventListener('click', () => {
-  if (typeof closeScanner === 'function') closeScanner();
+  if (typeof window.closeScanner === 'function') {
+    window.closeScanner();
+  } else if (typeof closeScanner === 'function') {
+    closeScanner();
+  } else {
+    window.ScannerService?.hardStop?.();
+    const modal = document.getElementById('scanner-modal');
+    if (modal) {
+      modal.classList.add('hidden');
+      modal.classList.remove('active');
+    }
+  }
 });
 
 document.getElementById('btn-add-product')?.addEventListener('click', () => {
@@ -250,8 +272,16 @@ document.addEventListener('keydown', (e) => {
 
   if (e.key === 'Escape') {
     const modal = document.getElementById('scanner-modal');
-    if (modal && !modal.classList.contains('hidden') && typeof closeScanner === 'function') {
-      closeScanner();
+    if (modal && !modal.classList.contains('hidden')) {
+      if (typeof window.closeScanner === 'function') {
+        window.closeScanner();
+      } else if (typeof closeScanner === 'function') {
+        closeScanner();
+      } else {
+        window.ScannerService?.hardStop?.();
+        modal.classList.add('hidden');
+        modal.classList.remove('active');
+      }
     }
   }
 });

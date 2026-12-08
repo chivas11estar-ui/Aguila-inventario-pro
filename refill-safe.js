@@ -20,7 +20,22 @@ const CONFIRMED_MOVEMENT_TYPES = new Set([
   'recepcion'
 ]);
 const retryingOperationIds = new Set();
-let retryPendingInFlight = null;
+const activeExecuteOperationIds = new Set();
+const PENDING_STAGE_RANK = {
+  reserving: 1,
+  reserved_before_stock: 2,
+  stock_in_flight: 3,
+  stock_confirmed_pending_mov: 4
+};
+let retryPendingInFlight = false;
+let refillAutocompleteState = {
+  input: null,
+  suggestions: null,
+  onInput: null,
+  onKeydown: null,
+  onDocumentClick: null,
+  debounceTimer: null
+};
 
 function safeEscape(str) {
   if (typeof window !== 'undefined' && typeof window.escapeHtml === 'function' && window.escapeHtml !== safeEscape) {
@@ -117,13 +132,25 @@ function writePendingRefillQueue(det, queueObj, todayStr = getTodayDateStrSafe()
 function savePendingRefillEntry(det, todayStr, entry) {
   if (!det || !entry?.operationId) return;
   const queue = readPendingRefillQueue(det, todayStr);
-  queue[entry.operationId] = {
-    ...(queue[entry.operationId] || {}),
+  const existing = queue[entry.operationId] || null;
+  const existingRank = existing ? (PENDING_STAGE_RANK[existing.stage] || 0) : 0;
+  const nextRank = PENDING_STAGE_RANK[entry.stage] || 0;
+  const keepExistingStage = existing && existingRank > nextRank;
+
+  const mergedEntry = {
+    ...(existing || {}),
     ...entry,
     determinante: det,
     todayStr,
     updatedAt: Date.now()
   };
+  if (keepExistingStage) {
+    mergedEntry.stage = existing.stage;
+    if (existing.confirmedPayload && !entry.confirmedPayload) {
+      mergedEntry.confirmedPayload = existing.confirmedPayload;
+    }
+  }
+  queue[entry.operationId] = mergedEntry;
   writePendingRefillQueue(det, queue, todayStr);
 }
 
@@ -228,12 +255,28 @@ async function reserveRefillOperation(det, operationId, data) {
 }
 
 async function cancelPendingRefillOperation(det, operationId) {
-  await getRefillMovementRef(det, operationId).update({
+  const opRef = getRefillMovementRef(det, operationId);
+  if (typeof opRef.once === 'function') {
+    try {
+      const snap = await opRef.once('value');
+      const current = snap && typeof snap.val === 'function' ? snap.val() : null;
+      if (isRemoteAlreadyConfirmed(current)) {
+        return { ok: false, alreadyConfirmed: true, remote: current };
+      }
+      if (isRemoteFinalizedNotConfirmed(current)) {
+        return { ok: true, alreadyFinalized: true, remote: current };
+      }
+    } catch (_) {
+      // Si falla la lectura previa, intentar update directo (reglas RTDB protegen confirmados)
+    }
+  }
+  await opRef.update({
     tipo: 'cancelado',
     estadoOperacion: 'cancelled',
     fecha: firebase.database.ServerValue.TIMESTAMP,
     canceladoEn: firebase.database.ServerValue.TIMESTAMP
   });
+  return { ok: true };
 }
 
 async function confirmRefillOperation(det, operationId, movement) {
@@ -245,18 +288,123 @@ async function confirmRefillOperation(det, operationId, movement) {
   });
 }
 
-async function markRefillReconciliationRequired(det, operationId, error) {
+function buildReconciliationMetadata(opId, remote, candidateMov, localEntry) {
+  const payload = localEntry?.confirmedPayload || {};
+  const op = localEntry?.operation || {};
+  const prod = op.product || {};
+  const ppcRaw = remote?.piezasPorCaja ?? candidateMov?.piezasPorCaja ?? payload.piezasPorCaja ?? op.ppc ?? prod.piezasPorCaja;
+  const ppc = Number.isFinite(Number(ppcRaw)) && Number(ppcRaw) > 0 ? Math.round(Number(ppcRaw)) : 1;
+  const cajasRaw = remote?.cajasSolicitadas ?? remote?.cajasMovidas
+    ?? candidateMov?.cajasSolicitadas ?? candidateMov?.cajasMovidas
+    ?? payload.cajasMovidas ?? op.totalCajas ?? localEntry?.cajasSolicitadas ?? 0;
+  const cajasSolicitadas = Number.isFinite(Number(cajasRaw)) && Number(cajasRaw) >= 0 ? Number(cajasRaw) : 0;
+  const piezasRaw = remote?.piezasSolicitadas ?? remote?.piezasMovidas
+    ?? candidateMov?.piezasSolicitadas ?? candidateMov?.piezasMovidas
+    ?? payload.piezasMovidas;
+  const piezasSolicitadas = Number.isFinite(Number(piezasRaw)) && Number(piezasRaw) >= 0
+    ? Math.round(Number(piezasRaw))
+    : Math.round(cajasSolicitadas * ppc);
+
+  return {
+    operationId: String(opId || ''),
+    productoNombre: String(
+      remote?.productoNombre || candidateMov?.productoNombre || payload.productoNombre || prod.nombre || localEntry?.productoNombre || 'Producto sin nombre'
+    ).trim(),
+    productoCodigo: String(
+      remote?.productoCodigo || remote?.codigoBarra || candidateMov?.productoCodigo || candidateMov?.codigoBarra
+      || payload.productoCodigo || prod.codigoBarras || prod.codigo || localEntry?.productoCodigo || ''
+    ).trim(),
+    marca: String(
+      remote?.marca || candidateMov?.marca || payload.marca || prod.marca || 'Otra'
+    ).trim(),
+    piezasPorCaja: ppc,
+    cajasSolicitadas,
+    piezasSolicitadas,
+    usuario: String(
+      remote?.usuario || candidateMov?.usuario || payload.usuario || localEntry?.usuario || 'sistema'
+    ).trim()
+  };
+}
+
+async function markRefillReconciliationRequired(det, operationId, error, extraMetadata = null) {
+  const opRef = getRefillMovementRef(det, operationId);
+  let current = null;
+  if (typeof opRef.once === 'function') {
+    try {
+      const snap = await opRef.once('value');
+      current = snap && typeof snap.val === 'function' ? snap.val() : null;
+      if (isRemoteAlreadyConfirmed(current)) {
+        return { ok: false, alreadyConfirmed: true, remote: current };
+      }
+      if (isRemoteFinalizedNotConfirmed(current)) {
+        return { ok: true, alreadyFinalized: true, remote: current };
+      }
+    } catch (readErr) {
+      if (isTransientNetworkError(readErr)) {
+        return { ok: false, transientError: true, error: readErr };
+      }
+    }
+  }
+
+  const patch = {
+    tipo: 'fallido',
+    estadoOperacion: 'stock_confirmado_movimiento_pendiente',
+    errorMovimiento: String(error?.message || error || 'unknown'),
+    requiereReconciliacion: true,
+    fecha: firebase.database.ServerValue.TIMESTAMP
+  };
+
+  if (extraMetadata && typeof extraMetadata === 'object') {
+    const fillIfMissing = (key, val) => {
+      if (val === undefined || val === null || val === '') return;
+      if (!current || current[key] === undefined || current[key] === null || current[key] === '') {
+        patch[key] = val;
+      }
+    };
+    fillIfMissing('operationId', extraMetadata.operationId || operationId);
+    fillIfMissing('productoNombre', extraMetadata.productoNombre);
+    fillIfMissing('productoCodigo', extraMetadata.productoCodigo);
+    fillIfMissing('marca', extraMetadata.marca);
+    fillIfMissing('usuario', extraMetadata.usuario);
+    if (Number.isFinite(Number(extraMetadata.piezasPorCaja)) && Number(extraMetadata.piezasPorCaja) > 0) {
+      if (!current || current.piezasPorCaja === undefined || current.piezasPorCaja === null) {
+        patch.piezasPorCaja = Math.round(Number(extraMetadata.piezasPorCaja));
+      }
+    }
+    if (Number.isFinite(Number(extraMetadata.cajasSolicitadas)) && Number(extraMetadata.cajasSolicitadas) >= 0) {
+      if (!current || current.cajasSolicitadas === undefined || current.cajasSolicitadas === null) {
+        patch.cajasSolicitadas = Number(extraMetadata.cajasSolicitadas);
+      }
+    }
+    if (Number.isFinite(Number(extraMetadata.piezasSolicitadas)) && Number(extraMetadata.piezasSolicitadas) >= 0) {
+      if (!current || current.piezasSolicitadas === undefined || current.piezasSolicitadas === null) {
+        patch.piezasSolicitadas = Math.round(Number(extraMetadata.piezasSolicitadas));
+      }
+    }
+  }
+
   try {
-    await getRefillMovementRef(det, operationId).update({
-      tipo: 'fallido',
-      estadoOperacion: 'stock_confirmado_movimiento_pendiente',
-      errorMovimiento: String(error?.message || error || 'unknown'),
-      requiereReconciliacion: true,
-      fecha: firebase.database.ServerValue.TIMESTAMP
-    });
+    await opRef.update(patch);
+    return { ok: true, remote: current ? { ...current, ...patch } : patch };
   } catch (markError) {
     console.error('❌ No se pudo marcar reconciliación para ' + operationId +
       ' (probablemente ya confirmado):', markError.message);
+    return {
+      ok: false,
+      transientError: isTransientNetworkError(markError),
+      error: markError
+    };
+  }
+}
+
+function syncUpdatedMovementToTodayUI(updatedMov) {
+  if (!updatedMov) return;
+  try {
+    if (typeof window.onRefillMovementUpdated === 'function') {
+      window.onRefillMovementUpdated(updatedMov);
+    }
+  } catch (uiErr) {
+    console.warn('⚠️ [refill] No se pudo sincronizar estado de movimiento en Hoy:', uiErr?.message || uiErr);
   }
 }
 
@@ -361,42 +509,82 @@ window.setRefillModeSafe = function(mode) {
 };
 
 // AUTOCOMPLETE DE PRODUCTOS POR NOMBRE
+function cleanupRefillAutocomplete() {
+  if (refillAutocompleteState.debounceTimer) {
+    clearTimeout(refillAutocompleteState.debounceTimer);
+    refillAutocompleteState.debounceTimer = null;
+  }
+  if (refillAutocompleteState.input && typeof refillAutocompleteState.input.removeEventListener === 'function') {
+    if (refillAutocompleteState.onInput) {
+      refillAutocompleteState.input.removeEventListener('input', refillAutocompleteState.onInput);
+    }
+    if (refillAutocompleteState.onKeydown) {
+      refillAutocompleteState.input.removeEventListener('keydown', refillAutocompleteState.onKeydown);
+    }
+  }
+  if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function' && refillAutocompleteState.onDocumentClick) {
+    document.removeEventListener('click', refillAutocompleteState.onDocumentClick);
+  }
+  refillAutocompleteState.input = null;
+  refillAutocompleteState.suggestions = null;
+  refillAutocompleteState.onInput = null;
+  refillAutocompleteState.onKeydown = null;
+  refillAutocompleteState.onDocumentClick = null;
+}
+
 function initRefillAutocomplete() {
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
   const input = document.getElementById('refill-name-search');
   const suggestions = document.getElementById('refill-name-suggestions');
-  if (!input || !suggestions) return;
+  if (!input || !suggestions) {
+    cleanupRefillAutocomplete();
+    return;
+  }
 
-  let timeout;
+  // Idempotencia: evitar listeners duplicados si ya está enlazado al mismo input y dropdown
+  if (refillAutocompleteState.input === input && refillAutocompleteState.suggestions === suggestions) {
+    return;
+  }
+
+  // Si se re-inicializa sobre otro input/dropdown, limpiar listeners previos
+  cleanupRefillAutocomplete();
 
   const selectProduct = async (code, name) => {
     const barcodeInput = document.getElementById('refill-barcode');
     if (barcodeInput) barcodeInput.value = code;
     input.value = name || '';
-    suggestions.style.display = 'none';
-    await window.searchProductForRefillSafe(code);
+    if (suggestions.style) suggestions.style.display = 'none';
+    if (typeof window.searchProductForRefillSafe === 'function') {
+      await window.searchProductForRefillSafe(code);
+    }
 
     // UX Ferrari: Pasar de inmediato a la cantidad de cajas
     setTimeout(() => {
       const boxesInput = document.getElementById('refill-boxes');
       if (boxesInput) {
         if (boxesInput.value === '0') boxesInput.value = '';
-        boxesInput.focus();
-        boxesInput.select();
+        if (typeof boxesInput.focus === 'function') boxesInput.focus();
+        if (typeof boxesInput.select === 'function') boxesInput.select();
       }
     }, 80);
   };
 
-  input.addEventListener('input', () => {
-    clearTimeout(timeout);
-    const query = input.value.trim();
+  const onInput = () => {
+    clearTimeout(refillAutocompleteState.debounceTimer);
+    const query = String(input.value || '').trim();
     if (query.length < 2) {
-      suggestions.style.display = 'none';
+      if (suggestions.style) suggestions.style.display = 'none';
       return;
     }
 
-    timeout = setTimeout(async () => {
-      const results = await window.buscarCatalogoPorNombre(query);
-      if (results.length > 0) {
+    refillAutocompleteState.debounceTimer = setTimeout(async () => {
+      const results = typeof window.buscarCatalogoPorNombre === 'function'
+        ? await window.buscarCatalogoPorNombre(query)
+        : [];
+      if (refillAutocompleteState.input !== input || refillAutocompleteState.suggestions !== suggestions) {
+        return;
+      }
+      if (Array.isArray(results) && results.length > 0) {
         suggestions.innerHTML = results.map(p => `
           <div class="suggestion-item" data-code="${safeEscape(p.codigo)}" data-name="${safeEscape(p.nombre)}">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
@@ -410,51 +598,73 @@ function initRefillAutocomplete() {
             </small>
           </div>
         `).join('');
-        suggestions.style.display = 'block';
+        if (suggestions.style) suggestions.style.display = 'block';
 
-        suggestions.querySelectorAll('.suggestion-item').forEach(item => {
-          let handled = false;
-          const handler = (e) => {
-            if (handled) return;
-            handled = true;
-            e.preventDefault();
-            e.stopPropagation();
-            selectProduct(item.dataset.code, item.dataset.name);
-          };
-          item.addEventListener('pointerdown', handler);
-          item.addEventListener('mousedown', handler);
-          item.addEventListener('click', handler);
-        });
-      } else {
+        if (typeof suggestions.querySelectorAll === 'function') {
+          suggestions.querySelectorAll('.suggestion-item').forEach(item => {
+            let handled = false;
+            const handler = (e) => {
+              if (handled) return;
+              handled = true;
+              e.preventDefault();
+              e.stopPropagation();
+              selectProduct(item.dataset.code, item.dataset.name);
+            };
+            item.addEventListener('pointerdown', handler);
+            item.addEventListener('mousedown', handler);
+            item.addEventListener('click', handler);
+          });
+        }
+      } else if (suggestions.style) {
         suggestions.style.display = 'none';
       }
     }, 120);
-  });
+  };
 
-  input.addEventListener('keydown', async (e) => {
+  const onKeydown = async (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      const firstItem = suggestions.querySelector('.suggestion-item');
-      if (firstItem && suggestions.style.display === 'block') {
+      const firstItem = typeof suggestions.querySelector === 'function'
+        ? suggestions.querySelector('.suggestion-item')
+        : null;
+      if (firstItem && suggestions.style?.display === 'block') {
         await selectProduct(firstItem.dataset.code, firstItem.dataset.name);
       } else {
-        const q = input.value.trim();
-        if (q.length >= 2) {
+        const q = String(input.value || '').trim();
+        if (q.length >= 2 && typeof window.buscarCatalogoPorNombre === 'function') {
           const results = await window.buscarCatalogoPorNombre(q);
-          if (results && results.length > 0) {
+          if (Array.isArray(results) && results.length > 0) {
             await selectProduct(results[0].codigo, results[0].nombre);
           }
         }
       }
     }
-  });
+  };
 
-  document.addEventListener('click', (e) => {
-    if (!input.contains(e.target) && !suggestions.contains(e.target)) {
+  const onDocumentClick = (e) => {
+    const insideInput = typeof input.contains === 'function' && input.contains(e.target);
+    const insideSuggestions = typeof suggestions.contains === 'function' && suggestions.contains(e.target);
+    if (!insideInput && !insideSuggestions && suggestions.style) {
       suggestions.style.display = 'none';
     }
-  });
+  };
+
+  input.addEventListener('input', onInput);
+  input.addEventListener('keydown', onKeydown);
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('click', onDocumentClick);
+  }
+
+  refillAutocompleteState = {
+    input,
+    suggestions,
+    onInput,
+    onKeydown,
+    onDocumentClick,
+    debounceTimer: null
+  };
 }
+window.initRefillAutocomplete = initRefillAutocomplete;
 
 setTimeout(initRefillAutocomplete, 1000);
 
@@ -694,7 +904,8 @@ function renderLoteSelector(lotes) {
     const defaultWh = (currentWh && bodegasEstandar.includes(currentWh)) ? currentWh : (bodegasEstandar[0] || 'Botana 1');
     window.seleccionarBodegaDestino(defaultWh);
   } else {
-    document.getElementById('refill-warehouse').value = '';
+    const whInput = document.getElementById('refill-warehouse');
+    if (whInput) whInput.value = '';
     actualizarVisibilidadManualEntry();
   }
 }
@@ -785,7 +996,7 @@ function sincronizarStockEnMemoriaRefill(params) {
 
   if (justSynced) return;
 
-  const prodNombre = product?.nombre || document.getElementById('refill-nombre')?.value.trim() || 'Sin nombre';
+  const prodNombre = product?.nombre || document.getElementById('refill-nombre')?.value?.trim() || 'Sin nombre';
   const prodMarca = product?.marca || document.getElementById('refill-marca')?.value || 'Otra';
   const piecesPerCase = Number(ppc || product?.piezasPorCaja || 24);
 
@@ -903,7 +1114,7 @@ window.sincronizarRefillEnMemoria = sincronizarStockEnMemoriaRefill;
 async function applyStockMutationForOperation(operation) {
   const { product, mode, selectedLoteId, warehouse, expiryDate, totalCajas, ppc } = operation;
   const targetCode = product.codigoBarras || product.codigo || product.id || '';
-  const prodNombre = product.nombre || document.getElementById('refill-nombre')?.value.trim() || 'Sin nombre';
+  const prodNombre = product.nombre || document.getElementById('refill-nombre')?.value?.trim() || 'Sin nombre';
   const prodMarca = product.marca || document.getElementById('refill-marca')?.value || 'Otra';
 
   let result;
@@ -983,191 +1194,282 @@ async function executeRefillOperation(operation) {
     ppc
   } = operation;
 
-  const det = (typeof window.getCachedDeterminante === 'function')
-    ? await window.getCachedDeterminante()
-    : (typeof getCachedDeterminante === 'function' ? await getCachedDeterminante() : null);
-  if (!det) throw new Error('Sin determinante');
-
-  const usuario = firebase.auth().currentUser?.email || 'sistema';
-  const fecha = firebase.database.ServerValue.TIMESTAMP;
-  const effectiveNow = getEffectiveNowRefill();
-  const todayStr = getTodayDateStrSafe(effectiveNow);
-  const opCreatedAt = effectiveNow.getTime();
-  const targetCode = product.codigoBarras || product.codigo || product.id || '';
-  const prodNombre = document.getElementById('refill-nombre')?.value.trim() || product.nombre || 'Sin nombre';
-  const prodMarca = document.getElementById('refill-marca')?.value || product.marca || 'Otra';
-
-  const serializableOperation = {
-    operationId,
-    mode,
-    selectedLoteId: selectedLoteId || null,
-    warehouse: warehouse || 'General',
-    expiryDate: expiryDate || '',
-    totalCajas,
-    ppc,
-    product: {
-      codigoBarras: targetCode,
-      nombre: prodNombre,
-      marca: prodMarca,
-      piezasPorCaja: ppc,
-      stockTotal: parseFloat(product.stockTotal) || 0
-    }
-  };
-
-  savePendingRefillEntry(det, todayStr, {
-    operationId,
-    stage: 'reserving',
-    createdAt: opCreatedAt,
-    usuario,
-    operation: serializableOperation
-  });
-
-  const reserved = await reserveRefillOperation(det, operationId, {
-    productoNombre: prodNombre,
-    productoCodigo: targetCode,
-    marca: prodMarca,
-    piezasPorCaja: ppc,
-    cajasSolicitadas: totalCajas,
-    piezasSolicitadas: Math.round(totalCajas * ppc),
-    fecha,
-    usuario
-  });
-
-  if (!reserved) {
-    removePendingRefillEntry(det, todayStr, operationId);
+  if (!operationId || activeExecuteOperationIds.has(operationId)) {
     if (typeof showToast === 'function') showToast('⚠️ Esta operación ya fue procesada', 'warning');
     return { duplicate: true, operationId };
   }
 
-  savePendingRefillEntry(det, todayStr, {
-    operationId,
-    stage: 'reserved_before_stock',
-    createdAt: opCreatedAt,
-    usuario,
-    operation: serializableOperation
-  });
-
-  let stockMutationAttempted = false;
-  let stockMutationConfirmed = false;
-
+  activeExecuteOperationIds.add(operationId);
   try {
+    const det = (typeof window.getCachedDeterminante === 'function')
+      ? await window.getCachedDeterminante()
+      : (typeof getCachedDeterminante === 'function' ? await getCachedDeterminante() : null);
+    if (!det) throw new Error('Sin determinante');
+
+    const usuario = firebase.auth().currentUser?.email || 'sistema';
+    const fecha = firebase.database.ServerValue.TIMESTAMP;
+    const effectiveNow = getEffectiveNowRefill();
+    const todayStr = getTodayDateStrSafe(effectiveNow);
+    const opCreatedAt = effectiveNow.getTime();
+    const targetCode = product.codigoBarras || product.codigo || product.id || '';
+    const prodNombre = document.getElementById('refill-nombre')?.value?.trim() || product.nombre || 'Sin nombre';
+    const prodMarca = document.getElementById('refill-marca')?.value || product.marca || 'Otra';
+
+    const serializableOperation = {
+      operationId,
+      mode,
+      selectedLoteId: selectedLoteId || null,
+      warehouse: warehouse || 'General',
+      expiryDate: expiryDate || '',
+      totalCajas,
+      ppc,
+      product: {
+        codigoBarras: targetCode,
+        nombre: prodNombre,
+        marca: prodMarca,
+        piezasPorCaja: ppc,
+        stockTotal: parseFloat(product.stockTotal) || 0
+      }
+    };
+
+    const existingLocal = readPendingRefillQueue(det, todayStr)[operationId] || null;
+    const hadAdvancedLocalStage = Boolean(
+      existingLocal && (PENDING_STAGE_RANK[existingLocal.stage] || 0) >= PENDING_STAGE_RANK.stock_in_flight
+    );
+
     savePendingRefillEntry(det, todayStr, {
       operationId,
-      stage: 'stock_in_flight',
+      stage: 'reserving',
       createdAt: opCreatedAt,
       usuario,
       operation: serializableOperation
     });
-    stockMutationAttempted = true;
 
-    const mutation = await applyStockMutationForOperation(serializableOperation);
-    stockMutationConfirmed = true;
+    let reserved = false;
+    try {
+      reserved = await reserveRefillOperation(det, operationId, {
+        productoNombre: prodNombre,
+        productoCodigo: targetCode,
+        marca: prodMarca,
+        piezasPorCaja: ppc,
+        cajasSolicitadas: totalCajas,
+        piezasSolicitadas: Math.round(totalCajas * ppc),
+        fecha,
+        usuario
+      });
+    } catch (reserveErr) {
+      if (!isTransientNetworkError(reserveErr) && !hadAdvancedLocalStage) {
+        removePendingRefillEntry(det, todayStr, operationId);
+      }
+      throw reserveErr;
+    }
 
-    const confirmedPayload = {
-      tipo: mutation.movementType,
-      productoNombre: mutation.prodNombre,
-      productoCodigo: mutation.targetCode,
-      marca: mutation.prodMarca,
-      piezasPorCaja: ppc,
-      cajasMovidas: mutation.cajasConfirmadas,
-      piezasMovidas: Math.round(mutation.cajasConfirmadas * ppc),
-      bodegasafectadas: mutation.bodegasAfectadas,
-      origenStock: mutation.origenStock,
-      stockBodegaDescontado: mutation.stockBodegaDescontado,
-      fecha,
-      usuario
-    };
+    if (!reserved) {
+      let shouldRemoveLocal = !hadAdvancedLocalStage;
+      try {
+        const opRef = getRefillMovementRef(det, operationId);
+        if (typeof opRef.once === 'function') {
+          const checkSnap = await opRef.once('value');
+          const checkVal = checkSnap && typeof checkSnap.val === 'function' ? checkSnap.val() : null;
+          if (isRemoteAlreadyConfirmed(checkVal)) {
+            shouldRemoveLocal = true;
+            syncConfirmedMovementToMemoryAndUI({
+              ...checkVal,
+              operationId,
+              estadoOperacion: 'confirmed'
+            }, null);
+          } else if (isRemoteFinalizedNotConfirmed(checkVal)) {
+            shouldRemoveLocal = true;
+            syncUpdatedMovementToTodayUI({ ...checkVal, operationId });
+          }
+        }
+      } catch (_) {}
+      if (shouldRemoveLocal) {
+        removePendingRefillEntry(det, todayStr, operationId);
+      }
+      if (typeof showToast === 'function') showToast('⚠️ Esta operación ya fue procesada', 'warning');
+      return { duplicate: true, operationId };
+    }
 
-    // Persistir resultado ANTES de confirmar en RTDB para que un timeout de 20s
-    // pueda reintentar solo la confirmación sin volver a descontar stock.
     savePendingRefillEntry(det, todayStr, {
       operationId,
-      stage: 'stock_confirmed_pending_mov',
+      stage: 'reserved_before_stock',
       createdAt: opCreatedAt,
       usuario,
+      operation: serializableOperation
+    });
+
+    let stockMutationAttempted = false;
+    let stockMutationConfirmed = false;
+    const reconMeta = buildReconciliationMetadata(operationId, null, null, {
       operation: serializableOperation,
-      confirmedPayload: {
+      usuario,
+      createdAt: opCreatedAt
+    });
+
+    try {
+      savePendingRefillEntry(det, todayStr, {
+        operationId,
+        stage: 'stock_in_flight',
+        createdAt: opCreatedAt,
+        usuario,
+        operation: serializableOperation
+      });
+      stockMutationAttempted = true;
+
+      const mutation = await applyStockMutationForOperation(serializableOperation);
+      stockMutationConfirmed = true;
+
+      const confirmedPayload = {
+        tipo: mutation.movementType,
+        productoNombre: mutation.prodNombre,
+        productoCodigo: mutation.targetCode,
+        marca: mutation.prodMarca,
+        piezasPorCaja: ppc,
+        cajasMovidas: mutation.cajasConfirmadas,
+        piezasMovidas: Math.round(mutation.cajasConfirmadas * ppc),
+        bodegasafectadas: mutation.bodegasAfectadas,
+        origenStock: mutation.origenStock,
+        stockBodegaDescontado: mutation.stockBodegaDescontado,
+        fecha,
+        usuario
+      };
+
+      // Persistir resultado ANTES de confirmar en RTDB para que un timeout de 20s
+      // pueda reintentar solo la confirmación sin volver a descontar stock.
+      savePendingRefillEntry(det, todayStr, {
+        operationId,
+        stage: 'stock_confirmed_pending_mov',
+        createdAt: opCreatedAt,
+        usuario,
+        operation: serializableOperation,
+        confirmedPayload: {
+          ...confirmedPayload,
+          fecha: opCreatedAt
+        }
+      });
+
+      await confirmRefillOperation(det, operationId, confirmedPayload);
+      removePendingRefillEntry(det, todayStr, operationId);
+
+      const confirmedTs = getEffectiveNowRefill().getTime();
+      const confirmedMov = {
         ...confirmedPayload,
-        fecha: opCreatedAt
+        codigoBarra: mutation.targetCode,
+        fecha: confirmedTs,
+        timestamp: confirmedTs,
+        operationId,
+        estadoOperacion: 'confirmed'
+      };
+
+      syncConfirmedMovementToMemoryAndUI(confirmedMov, {
+        targetCode: mutation.targetCode,
+        mode,
+        movementType: mutation.movementType,
+        cajasConfirmadas: mutation.cajasConfirmadas,
+        bodegasAfectadas: mutation.bodegasAfectadas,
+        warehouse,
+        expiryDate,
+        product: serializableOperation.product,
+        ppc,
+        selectedLoteId,
+        arrivalLoteId: (mutation.result?.detalle?.[0]?.loteId || mutation.arrival?.loteId)
+      });
+
+      // Si ya hubo timeout, la pantalla siguió adelante: no borrar lo que el promotor captura ahora
+      if (refillActiveOperationId !== operationId) {
+        if (typeof showToast === 'function') showToast('✅ Operación pendiente completada. Revisa Movimientos.', 'success');
+        return { success: true, operationId, cajasConfirmadas: mutation.cajasConfirmadas, movementType: mutation.movementType, late: true };
       }
-    });
 
-    await confirmRefillOperation(det, operationId, confirmedPayload);
-    removePendingRefillEntry(det, todayStr, operationId);
+      if (typeof showToast === 'function') showToast('✅ Éxito: Inventario actualizado', 'success');
+      limpiarFormularioRefillSafe();
 
-    const confirmedMov = {
-      ...confirmedPayload,
-      codigoBarra: mutation.targetCode,
-      fecha: Date.now(),
-      timestamp: Date.now(),
-      operationId,
-      estadoOperacion: 'confirmed'
-    };
-
-    syncConfirmedMovementToMemoryAndUI(confirmedMov, {
-      targetCode: mutation.targetCode,
-      mode,
-      movementType: mutation.movementType,
-      cajasConfirmadas: mutation.cajasConfirmadas,
-      bodegasAfectadas: mutation.bodegasAfectadas,
-      warehouse,
-      expiryDate,
-      product: serializableOperation.product,
-      ppc,
-      selectedLoteId,
-      arrivalLoteId: (mutation.result?.detalle?.[0]?.loteId || mutation.arrival?.loteId)
-    });
-
-    // Si ya hubo timeout, la pantalla siguió adelante: no borrar lo que el promotor captura ahora
-    if (refillActiveOperationId !== operationId) {
-      if (typeof showToast === 'function') showToast('✅ Operación pendiente completada. Revisa Movimientos.', 'success');
-      return { success: true, operationId, cajasConfirmadas: mutation.cajasConfirmadas, movementType: mutation.movementType, late: true };
-    }
-
-    if (typeof showToast === 'function') showToast('✅ Éxito: Inventario actualizado', 'success');
-    limpiarFormularioRefillSafe();
-
-    if (refillMode === 'reception') {
-      const searchEl = document.getElementById('refill-name-search');
-      if (typeof searchEl?.focus === 'function') searchEl.focus();
-    } else {
-      const barEl = document.getElementById('refill-barcode');
-      if (typeof barEl?.focus === 'function') barEl.focus();
-    }
-
-    if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate([50, 30, 50]);
-
-    return { success: true, operationId, cajasConfirmadas: mutation.cajasConfirmadas, movementType: mutation.movementType };
-  } catch (error) {
-    const errMsg = String(error?.message || error || '');
-    const isInsufficientStock = errMsg.includes('STOCK_INSUFICIENTE') || errMsg.includes('Stock total insuficiente');
-
-    if (stockMutationConfirmed) {
-      if (!isTransientNetworkError(error)) {
-        await markRefillReconciliationRequired(det, operationId, error);
-        removePendingRefillEntry(det, todayStr, operationId);
+      if (refillMode === 'reception') {
+        const searchEl = document.getElementById('refill-name-search');
+        if (typeof searchEl?.focus === 'function') searchEl.focus();
+      } else {
+        const barEl = document.getElementById('refill-barcode');
+        if (typeof barEl?.focus === 'function') barEl.focus();
       }
-      // Si es error transitorio de red, se conserva stage='stock_confirmed_pending_mov'
-      // en la cola local para reintento seguro al recuperar conexión.
-    } else if (stockMutationAttempted && !isInsufficientStock) {
-      if (!isTransientNetworkError(error)) {
-        await markRefillReconciliationRequired(det, operationId, error);
-        removePendingRefillEntry(det, todayStr, operationId);
-      }
-      // Si es error transitorio en stock_in_flight, el reintento lo marcará 'Por verificar'
-      // sin volver a descontar stock a ciegas.
-    } else {
-      try {
-        await cancelPendingRefillOperation(det, operationId);
-        removePendingRefillEntry(det, todayStr, operationId);
-      } catch (cancelError) {
-        if (!isTransientNetworkError(cancelError)) {
-          await markRefillReconciliationRequired(det, operationId, cancelError);
+
+      if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate([50, 30, 50]);
+
+      return { success: true, operationId, cajasConfirmadas: mutation.cajasConfirmadas, movementType: mutation.movementType };
+    } catch (error) {
+      const errMsg = String(error?.message || error || '');
+      const isInsufficientStock = errMsg.includes('STOCK_INSUFICIENTE') || errMsg.includes('Stock total insuficiente');
+
+      if (stockMutationConfirmed || (stockMutationAttempted && !isInsufficientStock)) {
+        if (!isTransientNetworkError(error)) {
+          const markRes = await markRefillReconciliationRequired(det, operationId, error, reconMeta);
+          if (markRes?.alreadyConfirmed && markRes.remote) {
+            removePendingRefillEntry(det, todayStr, operationId);
+            syncConfirmedMovementToMemoryAndUI({
+              ...markRes.remote,
+              operationId,
+              estadoOperacion: 'confirmed'
+            }, null);
+          } else if (!markRes?.transientError) {
+            removePendingRefillEntry(det, todayStr, operationId);
+            syncUpdatedMovementToTodayUI({
+              ...reconMeta,
+              tipo: 'fallido',
+              estadoOperacion: 'stock_confirmado_movimiento_pendiente',
+              requiereReconciliacion: true,
+              errorMovimiento: errMsg || 'unknown',
+              fecha: opCreatedAt
+            });
+          }
+        }
+        // Si es error transitorio de red, se conserva la etapa local ('stock_confirmed_pending_mov'
+        // o 'stock_in_flight') para reintento seguro al recuperar conexión.
+      } else {
+        try {
+          const cancelRes = await cancelPendingRefillOperation(det, operationId);
           removePendingRefillEntry(det, todayStr, operationId);
+          if (cancelRes?.alreadyConfirmed && cancelRes.remote) {
+            syncConfirmedMovementToMemoryAndUI({
+              ...cancelRes.remote,
+              operationId,
+              estadoOperacion: 'confirmed'
+            }, null);
+          } else {
+            syncUpdatedMovementToTodayUI({
+              ...reconMeta,
+              tipo: 'cancelado',
+              estadoOperacion: 'cancelled',
+              fecha: opCreatedAt
+            });
+          }
+        } catch (cancelError) {
+          if (!isTransientNetworkError(cancelError)) {
+            const markRes = await markRefillReconciliationRequired(det, operationId, cancelError, reconMeta);
+            if (markRes?.alreadyConfirmed && markRes.remote) {
+              removePendingRefillEntry(det, todayStr, operationId);
+              syncConfirmedMovementToMemoryAndUI({
+                ...markRes.remote,
+                operationId,
+                estadoOperacion: 'confirmed'
+              }, null);
+            } else if (!markRes?.transientError) {
+              removePendingRefillEntry(det, todayStr, operationId);
+              syncUpdatedMovementToTodayUI({
+                ...reconMeta,
+                tipo: 'fallido',
+                estadoOperacion: 'stock_confirmado_movimiento_pendiente',
+                requiereReconciliacion: true,
+                errorMovimiento: String(cancelError?.message || cancelError || 'unknown'),
+                fecha: opCreatedAt
+              });
+            }
+          }
         }
       }
+      throw error;
     }
-    throw error;
+  } finally {
+    activeExecuteOperationIds.delete(operationId);
   }
 }
 
@@ -1181,15 +1483,18 @@ async function executeRefillOperation(operation) {
 //      NO descuenta ni confirma a ciegas; marca 'Por verificar' (requiereReconciliacion).
 // ============================================================
 async function retrySinglePendingOperation(det, todayStr, opId, localEntry, candidateMov) {
-  if (!opId || retryingOperationIds.has(opId)) {
+  if (!opId || retryingOperationIds.has(opId) || activeExecuteOperationIds.has(opId)) {
     return { status: 'skipped' };
   }
   retryingOperationIds.add(opId);
 
+  const opRef = getRefillMovementRef(det, opId);
+  let remote = null;
+  let stockConfirmedInRetry = Boolean(localEntry && localEntry.stage === 'stock_confirmed_pending_mov');
+
   try {
-    const opRef = getRefillMovementRef(det, opId);
     const snap = await opRef.once('value');
-    const remote = snap && typeof snap.val === 'function' ? snap.val() : null;
+    remote = snap && typeof snap.val === 'function' ? snap.val() : null;
 
     // 1. Verificar fecha: solo movimientos DEL DÍA
     const dateReference = remote || candidateMov || localEntry;
@@ -1209,9 +1514,10 @@ async function retrySinglePendingOperation(det, todayStr, opId, localEntry, cand
       return { status: 'already_confirmed' };
     }
 
-    // 3. Si ya fue cancelado o marcado para revisión manual en Firebase, limpiar cola local
+    // 3. Si ya fue cancelado o marcado para revisión manual en Firebase, limpiar cola local y reflejar en UI
     if (isRemoteFinalizedNotConfirmed(remote)) {
       removePendingRefillEntry(det, todayStr, opId);
+      syncUpdatedMovementToTodayUI({ ...remote, operationId: opId });
       return { status: 'skipped_finalized' };
     }
 
@@ -1239,6 +1545,11 @@ async function retrySinglePendingOperation(det, todayStr, opId, localEntry, cand
             removePendingRefillEntry(det, todayStr, opId);
             syncConfirmedMovementToMemoryAndUI({ ...checkVal, operationId: opId, estadoOperacion: 'confirmed' }, null);
             return { status: 'already_confirmed' };
+          }
+          if (isRemoteFinalizedNotConfirmed(checkVal)) {
+            removePendingRefillEntry(det, todayStr, opId);
+            syncUpdatedMovementToTodayUI({ ...checkVal, operationId: opId });
+            return { status: 'skipped_finalized' };
           }
         }
       }
@@ -1287,6 +1598,7 @@ async function retrySinglePendingOperation(det, todayStr, opId, localEntry, cand
           }
           if (isRemoteFinalizedNotConfirmed(checkVal)) {
             removePendingRefillEntry(det, todayStr, opId);
+            syncUpdatedMovementToTodayUI({ ...checkVal, operationId: opId });
             return { status: 'skipped_finalized' };
           }
         }
@@ -1299,6 +1611,7 @@ async function retrySinglePendingOperation(det, todayStr, opId, localEntry, cand
       });
 
       const mutation = await applyStockMutationForOperation(op);
+      stockConfirmedInRetry = true;
 
       const confirmedPayload = {
         tipo: mutation.movementType,
@@ -1354,43 +1667,173 @@ async function retrySinglePendingOperation(det, todayStr, opId, localEntry, cand
     }
 
     // 6. Caso C: Estado de stock incierto ('stock_in_flight' o sin registro local seguro)
-    // NO descontar ni confirmar a ciegas; marcar 'Por verificar' para revisión manual.
-    if (remote) {
-      await markRefillReconciliationRequired(
-        det,
-        opId,
-        new Error('Estado de stock incierto tras interrupción de red; requiere verificación manual')
-      );
+    // NO descontar ni confirmar a ciegas; marcar 'Por verificar' para revisión manual preservando historial.
+    const reconErr = new Error('Estado de stock incierto tras interrupción de red; requiere verificación manual');
+    const reconMeta = buildReconciliationMetadata(opId, remote, candidateMov, localEntry);
+    const markRes = await markRefillReconciliationRequired(det, opId, reconErr, reconMeta);
+
+    if (markRes?.alreadyConfirmed && markRes.remote) {
+      removePendingRefillEntry(det, todayStr, opId);
+      syncConfirmedMovementToMemoryAndUI({
+        ...markRes.remote,
+        operationId: opId,
+        estadoOperacion: 'confirmed'
+      }, null);
+      return { status: 'already_confirmed' };
     }
+    if (markRes?.transientError) {
+      return { status: 'failed_transient', error: markRes.error };
+    }
+
     removePendingRefillEntry(det, todayStr, opId);
+    const reconTs = (typeof remote?.fecha === 'number' && remote.fecha > 0)
+      ? remote.fecha
+      : (typeof candidateMov?.fecha === 'number' && candidateMov.fecha > 0)
+        ? candidateMov.fecha
+        : (localEntry?.createdAt || getEffectiveNowRefill().getTime());
+    syncUpdatedMovementToTodayUI({
+      ...reconMeta,
+      ...(remote || {}),
+      operationId: opId,
+      tipo: 'fallido',
+      estadoOperacion: 'stock_confirmado_movimiento_pendiente',
+      requiereReconciliacion: true,
+      errorMovimiento: reconErr.message,
+      fecha: reconTs
+    });
     return { status: 'needs_reconciliation' };
   } catch (error) {
     if (isTransientNetworkError(error)) {
       return { status: 'failed_transient', error };
     }
+
+    // Re-consultar estado remoto antes de marcar reconciliación/cancelación por si ya se confirmó
+    if (typeof opRef.once === 'function') {
+      try {
+        const latestSnap = await opRef.once('value');
+        const latestRemote = latestSnap && typeof latestSnap.val === 'function' ? latestSnap.val() : null;
+        if (isRemoteAlreadyConfirmed(latestRemote)) {
+          removePendingRefillEntry(det, todayStr, opId);
+          syncConfirmedMovementToMemoryAndUI({
+            ...latestRemote,
+            operationId: opId,
+            estadoOperacion: 'confirmed'
+          }, null);
+          return { status: 'already_confirmed' };
+        }
+        if (isRemoteFinalizedNotConfirmed(latestRemote)) {
+          removePendingRefillEntry(det, todayStr, opId);
+          syncUpdatedMovementToTodayUI({ ...latestRemote, operationId: opId });
+          return { status: 'skipped_finalized' };
+        }
+        if (latestRemote) remote = latestRemote;
+      } catch (_) {}
+    }
+
     const errMsg = String(error?.message || error || '');
     const isInsufficientStock = errMsg.includes('STOCK_INSUFICIENTE') || errMsg.includes('Stock total insuficiente');
-    try {
-      if (isInsufficientStock
-        && localEntry
-        && (localEntry.stage === 'reserved_before_stock' || localEntry.stage === 'reserving')) {
-        await cancelPendingRefillOperation(det, opId);
-      } else {
-        await markRefillReconciliationRequired(det, opId, error);
+    const reconMeta = buildReconciliationMetadata(opId, remote, candidateMov, localEntry);
+    const fallbackTs = (typeof remote?.fecha === 'number' && remote.fecha > 0)
+      ? remote.fecha
+      : (localEntry?.createdAt || getEffectiveNowRefill().getTime());
+
+    if (isInsufficientStock
+      && !stockConfirmedInRetry
+      && localEntry
+      && (localEntry.stage === 'reserved_before_stock' || localEntry.stage === 'reserving')) {
+      try {
+        const cancelRes = await cancelPendingRefillOperation(det, opId);
+        removePendingRefillEntry(det, todayStr, opId);
+        if (cancelRes?.alreadyConfirmed && cancelRes.remote) {
+          syncConfirmedMovementToMemoryAndUI({
+            ...cancelRes.remote,
+            operationId: opId,
+            estadoOperacion: 'confirmed'
+          }, null);
+          return { status: 'already_confirmed' };
+        }
+        syncUpdatedMovementToTodayUI({
+          ...reconMeta,
+          operationId: opId,
+          tipo: 'cancelado',
+          estadoOperacion: 'cancelled',
+          fecha: fallbackTs
+        });
+        return { status: 'skipped_finalized', error };
+      } catch (cancelErr) {
+        if (isTransientNetworkError(cancelErr)) {
+          return { status: 'failed_transient', error: cancelErr };
+        }
       }
+    }
+
+    const markRes = await markRefillReconciliationRequired(det, opId, error, reconMeta);
+    if (markRes?.alreadyConfirmed && markRes.remote) {
       removePendingRefillEntry(det, todayStr, opId);
-    } catch (_) {}
+      syncConfirmedMovementToMemoryAndUI({
+        ...markRes.remote,
+        operationId: opId,
+        estadoOperacion: 'confirmed'
+      }, null);
+      return { status: 'already_confirmed' };
+    }
+    if (markRes?.transientError) {
+      return { status: 'failed_transient', error: markRes.error || error };
+    }
+
+    removePendingRefillEntry(det, todayStr, opId);
+    syncUpdatedMovementToTodayUI({
+      ...reconMeta,
+      ...(remote || {}),
+      operationId: opId,
+      tipo: 'fallido',
+      estadoOperacion: 'stock_confirmado_movimiento_pendiente',
+      requiereReconciliacion: true,
+      errorMovimiento: errMsg || 'unknown',
+      fecha: fallbackTs
+    });
     return { status: 'needs_reconciliation', error };
   } finally {
     retryingOperationIds.delete(opId);
   }
 }
 
+/**
+ * Reintenta de forma idempotente las operaciones pendientes del día.
+ *
+ * Opciones aceptadas:
+ *   - silent?: boolean   // true: 0 toasts; false: emitir toast de resultado; ausente: hereda de Boolean(options.auto)
+ *   - auto?: boolean     // compatibilidad con callers automáticos (ej. app.js online)
+ *   - source?: string    // origen del disparo ('manual' | 'open_today' | ...)
+ *   - trigger?: string   // origen alternativo ('online' | 'manual' | ...)
+ *   - todayStr?: string  // fecha local YYYY-MM-DD a evaluar
+ *
+ * Contrato real del objeto retornado:
+ *   {
+ *     total: number,               // Total de candidatos pendientes del día evaluados (0 si se omitió globalmente)
+ *     confirmed: number,           // Pendientes confirmados en esta ejecución
+ *     alreadyConfirmed: number,    // Pendientes ya confirmados en Firebase RTDB (idempotencia)
+ *     needsReconciliation: number, // Operaciones marcadas «Por verificar» (requiereReconciliacion = true)
+ *     failed: number,              // Operaciones fallidas por error transitorio de red (siguen pendientes)
+ *     skipped: boolean | number,   // true cuando toda la ejecución se omitió (ver `reason`); número (>=0) de ítems omitidos en ejecución normal
+ *     reason?: 'offline' | 'in_progress' | 'no_determinante' | 'no_firebase' | 'read_error'
+ *   }
+ */
 async function retryPendingRefillOperations(options = {}) {
+  const isSilent = typeof options?.silent === 'boolean'
+    ? options.silent
+    : Boolean(options?.auto);
+
+  const notifyRetryToast = (msg, type) => {
+    if (isSilent) return;
+    const toastFn = (typeof window !== 'undefined' && typeof window.showToast === 'function')
+      ? window.showToast
+      : (typeof showToast === 'function' ? showToast : null);
+    if (toastFn) toastFn(msg, type);
+  };
+
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    if (!options?.auto && typeof showToast === 'function') {
-      showToast('📴 Sin conexión: conéctate a internet para reintentar pendientes', 'warning');
-    }
+    notifyRetryToast('📴 Sin conexión: conéctate a internet para reintentar pendientes', 'warning');
     return {
       skipped: true,
       reason: 'offline',
@@ -1403,154 +1846,212 @@ async function retryPendingRefillOperations(options = {}) {
   }
 
   if (retryPendingInFlight) {
-    return retryPendingInFlight;
+    notifyRetryToast('⏳ Ya hay un reintento de pendientes en curso', 'info');
+    return {
+      skipped: true,
+      reason: 'in_progress',
+      total: 0,
+      confirmed: 0,
+      alreadyConfirmed: 0,
+      needsReconciliation: 0,
+      failed: 0
+    };
   }
 
-  let finishedSync = false;
-  const runPromise = (async () => {
-    try {
-      const det = getActiveDetSync()
-        || (typeof window.getCachedDeterminante === 'function' ? await window.getCachedDeterminante() : '');
-      if (!det || typeof firebase === 'undefined' || typeof firebase.database !== 'function') {
-        return {
-          total: 0,
-          confirmed: 0,
-          alreadyConfirmed: 0,
-          needsReconciliation: 0,
-          failed: 0
-        };
-      }
-
-      const effectiveNow = getEffectiveNowRefill();
-      const todayStr = (options && options.todayStr) || getTodayDateStrSafe(effectiveNow);
-      pruneOldPendingQueues(todayStr);
-
-      const localQueue = readPendingRefillQueue(det, todayStr);
-      const candidates = new Map();
-
-      // 1) Entradas de la cola local de HOY
-      Object.values(localQueue).forEach((entry) => {
-        if (!entry || !entry.operationId) return;
-        if (entry.todayStr && entry.todayStr !== todayStr) return;
-        candidates.set(entry.operationId, { localEntry: entry, candidateMov: null });
-      });
-
-      // 2) Movimientos pendientes de HOY ya conocidos en memoria
-      const memMovs = Array.isArray(window.REFILLS_TODAY_STATE?.movimientos)
-        ? window.REFILLS_TODAY_STATE.movimientos
-        : [];
-      memMovs.forEach((mov) => {
-        if (!mov || typeof mov !== 'object') return;
-        const opId = String(mov.operationId || '').trim();
-        if (!opId) return;
-        if (isRemoteAlreadyConfirmed(mov) || isRemoteFinalizedNotConfirmed(mov)) return;
-        const tipo = String(mov.tipo || '').trim();
-        const estado = String(mov.estadoOperacion || '').trim();
-        if (tipo !== 'operacion_pendiente' && estado !== 'pending') return;
-        if (getMovementDateStrSafe(mov) !== todayStr) return;
-        const existing = candidates.get(opId) || { localEntry: localQueue[opId] || null, candidateMov: null };
-        existing.candidateMov = mov;
-        candidates.set(opId, existing);
-      });
-
-      // 3) Movimientos pendientes de HOY en Firebase RTDB (ventana segura de 72h sobre índice 'fecha')
-      try {
-        const dayStart = new Date(
-          effectiveNow.getFullYear(),
-          effectiveNow.getMonth(),
-          effectiveNow.getDate()
-        ).getTime();
-        const windowStartMs = dayStart - 24 * 60 * 60 * 1000;
-        const windowEndMs = dayStart + 48 * 60 * 60 * 1000 - 1;
-        const baseRef = firebase.database().ref(`movimientos/${det}`);
-        const movsQuery = typeof baseRef.orderByChild === 'function'
-          ? baseRef.orderByChild('fecha').startAt(windowStartMs).endAt(windowEndMs)
-          : baseRef;
-        const snap = typeof movsQuery.once === 'function' ? await movsQuery.once('value') : null;
-        const remoteVal = snap && typeof snap.val === 'function' ? snap.val() : null;
-
-        if (remoteVal && typeof remoteVal === 'object') {
-          Object.entries(remoteVal).forEach(([key, mov]) => {
-            if (!mov || typeof mov !== 'object') return;
-            const opId = String(mov.operationId || key || '').trim();
-            if (!opId) return;
-            if (isRemoteAlreadyConfirmed(mov) || isRemoteFinalizedNotConfirmed(mov)) return;
-            const tipo = String(mov.tipo || '').trim();
-            const estado = String(mov.estadoOperacion || '').trim();
-            if (tipo !== 'operacion_pendiente' && estado !== 'pending') return;
-            if (getMovementDateStrSafe(mov) !== todayStr) return;
-
-            const existing = candidates.get(opId) || { localEntry: localQueue[opId] || null, candidateMov: null };
-            existing.candidateMov = { operationId: opId, ...mov };
-            candidates.set(opId, existing);
-          });
-        }
-      } catch (readErr) {
-        if (!isTransientNetworkError(readErr)) {
-          console.warn('⚠️ [refill-retry] No se pudo leer pendientes remotos:', readErr?.message || readErr);
-        }
-      }
-
-      const summary = {
-        total: candidates.size,
+  retryPendingInFlight = true;
+  try {
+    const det = getActiveDetSync()
+      || (typeof window.getCachedDeterminante === 'function' ? await window.getCachedDeterminante() : '');
+    if (!det || typeof firebase === 'undefined' || typeof firebase.database !== 'function') {
+      const reason = !det ? 'no_determinante' : 'no_firebase';
+      notifyRetryToast('⚠️ No se pudo verificar pendientes (tienda o base de datos no disponible)', 'warning');
+      return {
+        skipped: true,
+        reason,
+        total: 0,
         confirmed: 0,
         alreadyConfirmed: 0,
         needsReconciliation: 0,
-        failed: 0,
-        skipped: 0
+        failed: 0
       };
-
-      for (const [opId, entry] of candidates.entries()) {
-        const outcome = await retrySinglePendingOperation(
-          det,
-          todayStr,
-          opId,
-          entry.localEntry,
-          entry.candidateMov
-        );
-        if (outcome.status === 'confirmed') summary.confirmed += 1;
-        else if (outcome.status === 'already_confirmed') summary.alreadyConfirmed += 1;
-        else if (outcome.status === 'needs_reconciliation') summary.needsReconciliation += 1;
-        else if (outcome.status === 'failed_transient') summary.failed += 1;
-        else summary.skipped += 1;
-      }
-
-      if (summary.confirmed > 0 || summary.alreadyConfirmed > 0 || summary.needsReconciliation > 0) {
-        if (typeof window.refreshRefillsTodaySummary === 'function') {
-          window.refreshRefillsTodaySummary({ force: true });
-        }
-        if (typeof window.refreshAnalyticsRefillDropdown === 'function') {
-          window.refreshAnalyticsRefillDropdown();
-        }
-      }
-
-      if (!options?.auto && typeof showToast === 'function') {
-        const totalOk = summary.confirmed + summary.alreadyConfirmed;
-        if (summary.total === 0) {
-          showToast('✅ No hay pendientes de hoy por reintentar', 'info');
-        } else if (totalOk > 0 && summary.needsReconciliation === 0 && summary.failed === 0) {
-          showToast(`✅ ${totalOk} relleno(s) pendiente(s) confirmado(s)`, 'success');
-        } else if (summary.needsReconciliation > 0) {
-          showToast(
-            `⚠️ ${totalOk} confirmado(s) · ${summary.needsReconciliation} marcado(s) «Por verificar»`,
-            'warning'
-          );
-        } else if (summary.failed > 0) {
-          showToast(`⚠️ ${summary.failed} pendiente(s) siguen sin conexión estable`, 'warning');
-        }
-      }
-
-      return summary;
-    } finally {
-      finishedSync = true;
-      retryPendingInFlight = null;
     }
-  })();
 
-  if (!finishedSync) {
-    retryPendingInFlight = runPromise;
+    const effectiveNow = getEffectiveNowRefill();
+    const todayStr = (options && options.todayStr) || getTodayDateStrSafe(effectiveNow);
+    pruneOldPendingQueues(todayStr);
+
+    const localQueue = readPendingRefillQueue(det, todayStr);
+    const candidates = new Map();
+
+    // 1) Entradas de la cola local de HOY
+    Object.values(localQueue).forEach((entry) => {
+      if (!entry || !entry.operationId) return;
+      if (entry.todayStr && entry.todayStr !== todayStr) return;
+      candidates.set(entry.operationId, { localEntry: entry, candidateMov: null });
+    });
+
+    // 2) Movimientos pendientes de HOY ya conocidos en memoria
+    const memMovs = Array.isArray(window.REFILLS_TODAY_STATE?.movimientos)
+      ? window.REFILLS_TODAY_STATE.movimientos
+      : [];
+    memMovs.forEach((mov) => {
+      if (!mov || typeof mov !== 'object') return;
+      const opId = String(mov.operationId || '').trim();
+      if (!opId) return;
+      if (isRemoteAlreadyConfirmed(mov) || isRemoteFinalizedNotConfirmed(mov)) return;
+      const tipo = String(mov.tipo || '').trim();
+      const estado = String(mov.estadoOperacion || '').trim();
+      if (tipo !== 'operacion_pendiente' && estado !== 'pending') return;
+      if (getMovementDateStrSafe(mov) !== todayStr) return;
+      const existing = candidates.get(opId) || { localEntry: localQueue[opId] || null, candidateMov: null };
+      existing.candidateMov = mov;
+      candidates.set(opId, existing);
+    });
+
+    // 3) Movimientos pendientes de HOY en Firebase RTDB (ventana segura de 72h sobre índice 'fecha')
+    let remoteReadError = null;
+    try {
+      const dayStart = new Date(
+        effectiveNow.getFullYear(),
+        effectiveNow.getMonth(),
+        effectiveNow.getDate()
+      ).getTime();
+      const windowStartMs = dayStart - 24 * 60 * 60 * 1000;
+      const windowEndMs = dayStart + 48 * 60 * 60 * 1000 - 1;
+      const baseRef = firebase.database().ref(`movimientos/${det}`);
+      const movsQuery = typeof baseRef.orderByChild === 'function'
+        ? baseRef.orderByChild('fecha').startAt(windowStartMs).endAt(windowEndMs)
+        : baseRef;
+      const snap = typeof movsQuery.once === 'function' ? await movsQuery.once('value') : null;
+      const remoteVal = snap && typeof snap.val === 'function' ? snap.val() : null;
+
+      if (remoteVal && typeof remoteVal === 'object') {
+        Object.entries(remoteVal).forEach(([key, mov]) => {
+          if (!mov || typeof mov !== 'object') return;
+          const opId = String(mov.operationId || key || '').trim();
+          if (!opId) return;
+          if (isRemoteAlreadyConfirmed(mov) || isRemoteFinalizedNotConfirmed(mov)) return;
+          const tipo = String(mov.tipo || '').trim();
+          const estado = String(mov.estadoOperacion || '').trim();
+          if (tipo !== 'operacion_pendiente' && estado !== 'pending') return;
+          if (getMovementDateStrSafe(mov) !== todayStr) return;
+
+          const existing = candidates.get(opId) || { localEntry: localQueue[opId] || null, candidateMov: null };
+          existing.candidateMov = { operationId: opId, ...mov };
+          candidates.set(opId, existing);
+        });
+      }
+    } catch (readErr) {
+      remoteReadError = readErr;
+      if (!isTransientNetworkError(readErr)) {
+        console.warn('⚠️ [refill-retry] No se pudo leer pendientes remotos:', readErr?.message || readErr);
+      }
+    }
+
+    if (candidates.size === 0 && remoteReadError) {
+      const isOfflineErr = isTransientNetworkError(remoteReadError);
+      notifyRetryToast(
+        isOfflineErr
+          ? '📴 Sin conexión estable para consultar pendientes'
+          : '⚠️ No se pudieron consultar pendientes en este momento',
+        'warning'
+      );
+      return {
+        skipped: true,
+        reason: isOfflineErr ? 'offline' : 'read_error',
+        total: 0,
+        confirmed: 0,
+        alreadyConfirmed: 0,
+        needsReconciliation: 0,
+        failed: 0
+      };
+    }
+
+    const summary = {
+      total: candidates.size,
+      confirmed: 0,
+      alreadyConfirmed: 0,
+      needsReconciliation: 0,
+      failed: 0,
+      skipped: 0
+    };
+
+    let stateChanged = false;
+    for (const [opId, entry] of candidates.entries()) {
+      const outcome = await retrySinglePendingOperation(
+        det,
+        todayStr,
+        opId,
+        entry.localEntry,
+        entry.candidateMov
+      );
+      if (outcome.status === 'confirmed') {
+        summary.confirmed += 1;
+        stateChanged = true;
+      } else if (outcome.status === 'already_confirmed') {
+        summary.alreadyConfirmed += 1;
+        stateChanged = true;
+      } else if (outcome.status === 'needs_reconciliation') {
+        summary.needsReconciliation += 1;
+        stateChanged = true;
+      } else if (outcome.status === 'failed_transient') {
+        summary.failed += 1;
+      } else {
+        summary.skipped += 1;
+        if (outcome.status === 'skipped_finalized') stateChanged = true;
+      }
+    }
+
+    if (stateChanged) {
+      if (typeof window.refreshRefillsTodaySummary === 'function') {
+        window.refreshRefillsTodaySummary({ force: true });
+      }
+      if (typeof window.refreshAnalyticsRefillDropdown === 'function') {
+        window.refreshAnalyticsRefillDropdown();
+      }
+    }
+
+    const totalOk = summary.confirmed + summary.alreadyConfirmed;
+    if (summary.total === 0) {
+      notifyRetryToast('✅ No hay pendientes de hoy por reintentar', 'info');
+    } else if (summary.needsReconciliation > 0 && summary.failed > 0) {
+      notifyRetryToast(
+        totalOk > 0
+          ? `⚠️ ${totalOk} confirmado(s) · ${summary.needsReconciliation} «Por verificar» · ${summary.failed} sin conexión estable`
+          : `⚠️ ${summary.needsReconciliation} marcado(s) «Por verificar» · ${summary.failed} sin conexión estable`,
+        'warning'
+      );
+    } else if (summary.needsReconciliation > 0) {
+      notifyRetryToast(
+        totalOk > 0
+          ? `⚠️ ${totalOk} confirmado(s) · ${summary.needsReconciliation} marcado(s) «Por verificar»`
+          : `⚠️ ${summary.needsReconciliation} marcado(s) «Por verificar» para revisión manual`,
+        'warning'
+      );
+    } else if (summary.failed > 0) {
+      notifyRetryToast(
+        totalOk > 0
+          ? `⚠️ ${totalOk} confirmado(s) · ${summary.failed} pendiente(s) siguen sin conexión estable`
+          : `⚠️ ${summary.failed} pendiente(s) siguen sin conexión estable`,
+        'warning'
+      );
+    } else if (summary.confirmed > 0 && summary.alreadyConfirmed > 0) {
+      notifyRetryToast(
+        `✅ ${summary.confirmed} pendiente(s) confirmado(s) y ${summary.alreadyConfirmed} ya confirmado(s)`,
+        'success'
+      );
+    } else if (summary.confirmed > 0) {
+      notifyRetryToast(`✅ ${summary.confirmed} relleno(s) pendiente(s) confirmado(s)`, 'success');
+    } else if (summary.alreadyConfirmed > 0) {
+      notifyRetryToast(`✅ ${summary.alreadyConfirmed} operación(es) ya confirmada(s)`, 'info');
+    } else {
+      notifyRetryToast('ℹ️ Pendientes ya revisados o sin cambios', 'info');
+    }
+
+    return summary;
+  } finally {
+    retryPendingInFlight = false;
   }
-  return runPromise;
 }
 
 window.retryPendingRefillOperations = retryPendingRefillOperations;
@@ -1581,7 +2082,7 @@ window.handleRefillSubmitSafe = function(event) {
 
         if (results && results.length > 0) {
           const cleanQuery = query.toLowerCase();
-          const best = results.find(r => r.nombre.toLowerCase().includes(cleanQuery)) || results[0];
+          const best = results.find(r => String(r?.nombre || '').toLowerCase().includes(cleanQuery)) || results[0];
           const barcodeInput = document.getElementById('refill-barcode');
           if (barcodeInput) barcodeInput.value = best.codigo;
           await window.searchProductForRefillSafe(best.codigo);
@@ -1590,7 +2091,7 @@ window.handleRefillSubmitSafe = function(event) {
           const barcodeInput = document.getElementById('refill-barcode');
           if (barcodeInput) barcodeInput.value = autoBarcode;
           const currentMarca = document.getElementById('refill-marca')?.value?.trim() || 'Gamesa';
-          const ppcVal = parseInt(document.getElementById('refill-piezas')?.value) || 24;
+          const ppcVal = parseInt(document.getElementById('refill-piezas')?.value, 10) || 24;
 
           refillCurrentProduct = {
             codigoBarras: autoBarcode,
@@ -1612,7 +2113,7 @@ window.handleRefillSubmitSafe = function(event) {
       const msg = (refillMode === 'reception')
         ? '⚠️ Escribe el nombre del producto para recibirlo'
         : '⚠️ Escribe o escanea el producto primero';
-      showToast(msg, 'warning');
+      if (typeof showToast === 'function') showToast(msg, 'warning');
       return { success: false, reason: 'NO_PRODUCT' };
     }
 
@@ -1626,24 +2127,24 @@ window.handleRefillSubmitSafe = function(event) {
       const ppcVal = refillCurrentProduct.piezasPorCaja || document.getElementById('refill-piezas')?.value;
       ppc = window.parseRequiredInteger(ppcVal, 'Piezas por caja', 1);
     } catch (error) {
-      showToast('⚠️ ' + error.message, 'warning');
+      if (typeof showToast === 'function') showToast('⚠️ ' + error.message, 'warning');
       return { success: false, reason: 'INVALID_QUANTITY', error };
     }
 
-    const pieces = parseInt(document.getElementById('refill-pieces').value, 10) || 0;
+    const pieces = parseInt(document.getElementById('refill-pieces')?.value, 10) || 0;
     // AG-04: no aceptar piezas negativas ni cantidades iguales/mayores a una caja
     if (pieces < 0) {
-      showToast('⚠️ Piezas no puede ser negativo', 'warning');
+      if (typeof showToast === 'function') showToast('⚠️ Piezas no puede ser negativo', 'warning');
       return { success: false, reason: 'INVALID_QUANTITY' };
     }
     if (pieces >= ppc) {
-      showToast('⚠️ Piezas debe ser menor que ' + ppc + ' (piezas por caja). Usa Cajas.', 'warning');
+      if (typeof showToast === 'function') showToast('⚠️ Piezas debe ser menor que ' + ppc + ' (piezas por caja). Usa Cajas.', 'warning');
       return { success: false, reason: 'INVALID_QUANTITY' };
     }
     const totalCajas = parseFloat((boxes + (pieces / ppc)).toFixed(2));
 
     if (totalCajas <= 0) {
-      showToast('⚠ Cantidad inválida', 'warning');
+      if (typeof showToast === 'function') showToast('⚠ Cantidad inválida', 'warning');
       return { success: false, reason: 'INVALID_QUANTITY' };
     }
 
@@ -1655,7 +2156,7 @@ window.handleRefillSubmitSafe = function(event) {
       product,
       mode: refillMode,
       selectedLoteId: refillCurrentLoteId,
-      warehouse: document.getElementById('refill-warehouse').value || 'General',
+      warehouse: document.getElementById('refill-warehouse')?.value || 'General',
       expiryDate: document.getElementById('refill-expiry-date')?.value || '',
       totalCajas,
       ppc
@@ -1666,8 +2167,10 @@ window.handleRefillSubmitSafe = function(event) {
   })(), 45000, 'RefillSubmit')
     .catch((error) => {
       if (error && error.message && error.message.includes("TIMEOUT")) {
-        alert("Sin conexión estable. La red falló. Revisa 'Movimientos' antes de volver a escanear.");
-      } else {
+        if (typeof alert === 'function') {
+          alert("Sin conexión estable. La red falló. Revisa 'Movimientos' antes de volver a escanear.");
+        }
+      } else if (typeof showToast === 'function') {
         showToast('❌ ' + (error.message || error), 'error');
       }
       return { success: false, error };
@@ -1705,7 +2208,7 @@ function initRefillSafeBindings() {
 
   document.getElementById('refill-form')?.addEventListener('submit', window.handleRefillSubmitSafe);
   document.getElementById('refill-barcode')?.addEventListener('keypress', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); window.searchProductForRefillSafe(e.target.value); }
+    if (e.key === 'Enter') { e.preventDefault(); window.searchProductForRefillSafe(e.target?.value); }
   });
   document.getElementById('btn-refill-mode-exit')?.addEventListener('click', () => window.setRefillModeSafe('exit'));
   document.getElementById('btn-refill-mode-pieces')?.addEventListener('click', () => window.setRefillModeSafe('pieces'));
@@ -1713,7 +2216,7 @@ function initRefillSafeBindings() {
   document.getElementById('btn-refill-mode-reception')?.addEventListener('click', () => window.setRefillModeSafe('reception'));
 
   document.getElementById('refill-marca')?.addEventListener('change', (e) => {
-    const newMarca = e.target.value?.trim();
+    const newMarca = e.target?.value?.trim();
     if (!newMarca) return;
     if (refillCurrentProduct) {
       refillCurrentProduct.marca = newMarca;
