@@ -22,8 +22,224 @@ window.ANALYTICS_STATE = {
     ...(window.ANALYTICS_STATE || {})
 };
 
+const ANALYTICS_REFILL_TYPES = new Set(['salida', 'entrada_directa_anaquel']);
+const ANALYTICS_INVALID_OP_STATES = new Set([
+    'pending',
+    'cancelled',
+    'stock_confirmado_movimiento_pendiente'
+]);
+const ANALYTICS_EXCLUDED_TYPES = new Set([
+    'operacion_pendiente',
+    'cancelado',
+    'fallido'
+]);
+
 function isRefillMovement(m) {
-    return m && (m.tipo === 'salida' || m.tipo === 'entrada_directa_anaquel');
+    if (!m || typeof m !== 'object') return false;
+    if (m.requiereReconciliacion === true) return false;
+    const tipo = String(m.tipo || '').trim();
+    const estado = String(m.estadoOperacion || '').trim();
+    if (ANALYTICS_INVALID_OP_STATES.has(estado)) return false;
+    if (ANALYTICS_EXCLUDED_TYPES.has(tipo)) return false;
+    return ANALYTICS_REFILL_TYPES.has(tipo);
+}
+
+function getEffectiveAnalyticsNow() {
+    const offset = Number(window.REFILLS_TODAY_STATE?.serverTimeOffsetMs) || 0;
+    return new Date(Date.now() + offset);
+}
+
+function getEffectiveTodayDateKey() {
+    const now = getEffectiveAnalyticsNow();
+    if (typeof getLocalDateString === 'function') return getLocalDateString(now);
+    if (typeof window.getLocalDateString === 'function') return window.getLocalDateString(now);
+    return now.toISOString().slice(0, 10);
+}
+
+function stripAccentsAnalytics(value) {
+    return String(value ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+}
+
+function extractAnalyticsMovementQuantities(m) {
+    const ppcRaw = Number(m?.piezasPorCaja);
+    const ppc = (Number.isFinite(ppcRaw) && ppcRaw >= 1) ? Math.round(ppcRaw) : 1;
+    const cajasRaw = Number(m?.cajasMovidas ?? m?.cajasSolicitadas ?? 0);
+    const cajas = (Number.isFinite(cajasRaw) && cajasRaw >= 0)
+        ? Number(Math.min(cajasRaw, 100000).toFixed(2))
+        : 0;
+    const rawPieces = m?.piezasMovidas;
+    const explicitPieces = (rawPieces !== null && rawPieces !== undefined && rawPieces !== '' && typeof rawPieces !== 'boolean')
+        ? Number(rawPieces)
+        : NaN;
+    const piezas = (Number.isFinite(explicitPieces) && explicitPieces >= 0)
+        ? Math.min(Math.round(explicitPieces), 100000 * ppc)
+        : Math.round(cajas * ppc);
+    return { cajas, piezas };
+}
+
+function getAnalyticsDistinctProductKey(m) {
+    const rawCode = String(m?.productoCodigo || m?.codigoBarra || '').trim();
+    if (rawCode) {
+        return rawCode.replace(/[.#$\[\]/]/g, '_').toLowerCase();
+    }
+    let nombre = String(m?.productoNombre || '').trim();
+    if (typeof window.decryptData === 'function' && nombre) {
+        nombre = window.decryptData(nombre) || nombre;
+    }
+    return stripAccentsAnalytics(nombre);
+}
+
+function readOfflineTodayCacheForAnalytics(det, todayStr) {
+    try {
+        if (!det || !todayStr || typeof localStorage === 'undefined') return [];
+        const raw = localStorage.getItem(`aguila_refills_today_${det}_${todayStr}`);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+        return [];
+    }
+}
+
+function dedupeAnalyticsMovements(...sources) {
+    if (typeof window !== 'undefined' && typeof window.mergeMovementSources === 'function') {
+        return window.mergeMovementSources(...sources);
+    }
+
+    const byOpId = new Map();
+    const opIdToFp = new Map();
+    const byFp = new Map();
+
+    const getPriority = (mov) => {
+        if (!mov || typeof mov !== 'object') return 0;
+        const tipo = String(mov.tipo || '').trim();
+        const estado = String(mov.estadoOperacion || '').trim();
+        if (mov.requiereReconciliacion === true || tipo === 'fallido' || estado === 'stock_confirmado_movimiento_pendiente') {
+            return 2;
+        }
+        if (estado === 'confirmed' || ANALYTICS_REFILL_TYPES.has(tipo) || tipo === 'entrada' || tipo === 'recepcion') {
+            return 4;
+        }
+        if (estado === 'cancelled' || tipo === 'cancelado') return 3;
+        return 1;
+    };
+
+    const getTs = (mov) => {
+        const ms = analyticsTime(mov?.fecha ?? mov?.timestamp ?? mov?.confirmadaEn);
+        return Number.isFinite(ms) ? ms : 0;
+    };
+
+    const buildFp = (mov) => {
+        const tipo = String(mov?.tipo || '').trim();
+        const code = String(mov?.productoCodigo || mov?.codigoBarra || mov?.productoNombre || '')
+            .trim()
+            .replace(/[.#$\[\]/]/g, '_')
+            .toLowerCase();
+        const tsSec = Math.floor(getTs(mov) / 1000);
+        const cajas = extractAnalyticsMovementQuantities(mov).cajas;
+        const user = String(mov?.usuario || '').trim().toLowerCase();
+        return `${tipo}|${code}|${tsSec}|${cajas}|${user}`;
+    };
+
+    const mergeRec = (prev, incoming, canonicalOpId = '') => {
+        if (!prev) {
+            return canonicalOpId ? { ...incoming, operationId: canonicalOpId } : { ...incoming };
+        }
+        const prevPrio = getPriority(prev);
+        const nextPrio = getPriority(incoming);
+        let winner;
+        let loser;
+        if (prevPrio !== nextPrio) {
+            winner = prevPrio > nextPrio ? prev : incoming;
+            loser = prevPrio > nextPrio ? incoming : prev;
+        } else if (getTs(prev) > getTs(incoming)) {
+            winner = prev;
+            loser = incoming;
+        } else {
+            winner = incoming;
+            loser = prev;
+        }
+        const merged = { ...loser, ...winner };
+        if (canonicalOpId) merged.operationId = canonicalOpId;
+        if (getPriority(winner) >= 3) {
+            if (winner.requiereReconciliacion !== true) delete merged.requiereReconciliacion;
+            if (!winner.errorMovimiento) delete merged.errorMovimiento;
+        }
+        return merged;
+    };
+
+    sources.forEach((rawList) => {
+        const list = Array.isArray(rawList) ? rawList : [];
+        list.forEach((m) => {
+            if (!m || typeof m !== 'object') return;
+            const opId = String(m.operationId || m._key || '').trim();
+            const fp = buildFp(m);
+
+            if (opId) {
+                const prevByOp = byOpId.get(opId);
+                const fpCandidate = byFp.get(fp);
+                const fpCandidateOpId = fpCandidate ? String(fpCandidate.operationId || fpCandidate._key || '').trim() : '';
+                const prevByFp = (fpCandidate && (!fpCandidateOpId || fpCandidateOpId === opId)) ? fpCandidate : null;
+                const prev = prevByOp || prevByFp || null;
+                const oldFp = opIdToFp.get(opId) || (prevByOp ? buildFp(prevByOp) : '');
+
+                const merged = mergeRec(prev, m, opId);
+                const mergedFp = buildFp(merged);
+
+                if (oldFp && oldFp !== mergedFp && byFp.get(oldFp) === prevByOp) byFp.delete(oldFp);
+                if (fp !== mergedFp && byFp.get(fp) === prev) byFp.delete(fp);
+
+                byOpId.set(opId, merged);
+                opIdToFp.set(opId, mergedFp);
+                byFp.set(mergedFp, merged);
+            } else {
+                const existing = byFp.get(fp);
+                if (existing) {
+                    const existingOpId = String(existing.operationId || existing._key || '').trim();
+                    if (existingOpId) {
+                        const oldFp = opIdToFp.get(existingOpId) || fp;
+                        const merged = mergeRec(existing, m, existingOpId);
+                        const mergedFp = buildFp(merged);
+                        if (oldFp && oldFp !== mergedFp && byFp.get(oldFp) === existing) byFp.delete(oldFp);
+                        byOpId.set(existingOpId, merged);
+                        opIdToFp.set(existingOpId, mergedFp);
+                        byFp.set(mergedFp, merged);
+                    } else {
+                        const merged = mergeRec(existing, m, '');
+                        const mergedFp = buildFp(merged);
+                        if (fp !== mergedFp) byFp.delete(fp);
+                        byFp.set(mergedFp, merged);
+                    }
+                } else {
+                    byFp.set(fp, { ...m });
+                }
+            }
+        });
+    });
+
+    const seenOpIds = new Set();
+    const seen = new Set();
+    const out = [];
+    byOpId.forEach((item, opId) => {
+        seenOpIds.add(opId);
+        if (!seen.has(item)) {
+            seen.add(item);
+            out.push(item);
+        }
+    });
+    byFp.forEach((item) => {
+        const itemOpId = String(item.operationId || item._key || '').trim();
+        if (itemOpId && seenOpIds.has(itemOpId)) return;
+        if (!seen.has(item)) {
+            seen.add(item);
+            out.push(item);
+        }
+    });
+    return out;
 }
 
 function analyticsDateKey(fecha) {
@@ -181,7 +397,7 @@ window.loadStats = async function (force = false) {
         return window.ANALYTICS_STATE._activePromise;
     }
 
-    const hoy = new Date();
+    const hoy = getEffectiveAnalyticsNow();
     const hoyStr = typeof getLocalDateString === 'function' ? getLocalDateString(hoy) : (typeof window.getLocalDateString === 'function' ? window.getLocalDateString(hoy) : hoy.toISOString().slice(0, 10));
 
     const now = Date.now();
@@ -196,19 +412,23 @@ window.loadStats = async function (force = false) {
 
     const hace30Dias = new Date(hoy);
     hace30Dias.setDate(hace30Dias.getDate() - 29);
+    hace30Dias.setHours(0, 0, 0, 0);
+    const hace30DiasMs = hace30Dias.getTime();
     const hace30DiasStr = typeof getLocalDateString === 'function' ? getLocalDateString(hace30Dias) : (typeof window.getLocalDateString === 'function' ? window.getLocalDateString(hace30Dias) : hace30Dias.toISOString().slice(0, 10));
 
     const loadPromise = (async () => {
         try {
             console.log(`📡 [ARCHITECT] Consultando Firebase para Tienda: ${det} (Modo Optimizado)`);
-            
-            // CORRECCIÓN A4+: Lecturas acotadas (300 movimientos y 100 auditorías cubren holgadamente la ventana de análisis
-            // reduciendo un 85% el consumo de ancho de banda mensual en Firebase RTDB).
+
+            const movOrdered = firebase.database().ref(`movimientos/${det}`).orderByChild('fecha');
+            const movQuery = (typeof movOrdered.startAt === 'function')
+                ? (typeof movOrdered.endAt === 'function'
+                    ? movOrdered.startAt(hace30DiasMs).endAt(9999999999999)
+                    : movOrdered.startAt(hace30DiasMs))
+                : movOrdered.limitToLast(300);
+
             const [movSnap, auditSnap] = await Promise.all([
-                firebase.database().ref(`movimientos/${det}`)
-                    .orderByChild('fecha')
-                    .limitToLast(300)
-                    .once('value'),
+                movQuery.once('value'),
                 firebase.database().ref(`auditorias/${det}`)
                     .orderByChild('fecha')
                     .limitToLast(100)
@@ -216,7 +436,12 @@ window.loadStats = async function (force = false) {
             ]);
 
             const movimientos = [];
-            movSnap.forEach(child => { movimientos.push(child.val()); });
+            movSnap.forEach(child => {
+                const val = child.val();
+                if (!val || typeof val !== 'object') return;
+                const opId = val.operationId || child.key;
+                movimientos.push(opId && !val.operationId ? { ...val, operationId: opId } : val);
+            });
             const auditorias = [];
             auditSnap.forEach(child => { auditorias.push(child.val()); });
 
@@ -272,28 +497,47 @@ window.loadStats = async function (force = false) {
 // PROCESAR MÉTRICAS (7 DÍAS)
 // ============================================================
 function procesarMetricas(fechaHoy) {
-    const movs = window.ANALYTICS_STATE.movimientos;
-    const audits = window.ANALYTICS_STATE.auditorias;
+    const movs = dedupeAnalyticsMovements(window.ANALYTICS_STATE.movimientos || []);
+    const audits = window.ANALYTICS_STATE.auditorias || [];
     const res = window.ANALYTICS_STATE.resumen;
     const refillMovements = movs.filter(isRefillMovement);
 
-    const hoyStr = fechaHoy || (typeof getLocalDateString === 'function' ? getLocalDateString(new Date()) : new Date().toISOString().slice(0, 10));
+    const hoyStr = fechaHoy || getEffectiveTodayDateKey();
     const baseDate = (fechaHoy && /^\d{4}-\d{2}-\d{2}$/.test(String(fechaHoy).trim()))
         ? new Date(String(fechaHoy).trim() + 'T12:00:00')
-        : new Date();
+        : getEffectiveAnalyticsNow();
 
-    const movsHoy = refillMovements.filter(m => movementDateKey(m) === hoyStr);
+    const activeDet = window.ANALYTICS_STATE?.determinante
+        || window.PROFILE_STATE?.determinante
+        || window.INVENTORY_CORE?.determinante
+        || window.INVENTORY_STATE?.determinante
+        || '';
+    const todayStateMatchesStore = !activeDet
+        || !window.REFILLS_TODAY_STATE?.determinante
+        || window.REFILLS_TODAY_STATE.determinante === activeDet;
+    const shouldReadOfflineToday = Boolean(activeDet && hoyStr === getEffectiveTodayDateKey());
+    const offlineToday = shouldReadOfflineToday ? readOfflineTodayCacheForAnalytics(activeDet, hoyStr) : [];
+
+    const todayMerged = dedupeAnalyticsMovements(
+        offlineToday,
+        movs,
+        todayStateMatchesStore ? (window.REFILLS_TODAY_STATE?.movimientos || []) : []
+    );
+
+    const movsHoy = todayMerged.filter((m) => {
+        if (!isRefillMovement(m)) return false;
+        if (movementDateKey(m) !== hoyStr) return false;
+        const q = extractAnalyticsMovementQuantities(m);
+        return q.cajas > 0 || q.piezas > 0;
+    });
+
     res.totalRellenosHoy = movsHoy.length;
-    res.cajasMovidasHoy = Math.round(movsHoy.reduce((acc, m) => acc + (parseFloat(m.cajasMovidas) || 0), 0) * 10) / 10;
-    res.piezasMovidasHoy = movsHoy.reduce((acc, m) => {
-        const parsedPieces = parseInt(m.piezasMovidas, 10);
-        const pieces = (!Number.isNaN(parsedPieces) && parsedPieces > 0)
-            ? parsedPieces
-            : Math.round((parseFloat(m.cajasMovidas) || 0) * (parseInt(m.piezasPorCaja, 10) || 1));
-        return acc + pieces;
-    }, 0);
+    res.cajasMovidasHoy = Number(
+        movsHoy.reduce((acc, m) => acc + extractAnalyticsMovementQuantities(m).cajas, 0).toFixed(2)
+    );
+    res.piezasMovidasHoy = movsHoy.reduce((acc, m) => acc + extractAnalyticsMovementQuantities(m).piezas, 0);
     res.auditoriasHoy = audits.filter(a => a.fecha && analyticsDateKey(a.fecha) === hoyStr).length;
-    res.productosDistintos = new Set(movsHoy.map(m => m.productoNombre).filter(Boolean)).size;
+    res.productosDistintos = new Set(movsHoy.map(getAnalyticsDistinctProductKey).filter(Boolean)).size;
 
     const conteoProd = {};
     refillMovements.forEach(m => {
@@ -327,8 +571,12 @@ function procesarMetricas(fechaHoy) {
         const d = new Date(baseDate);
         d.setDate(baseDate.getDate() - i);
         const fechaStr = typeof getLocalDateString === 'function' ? getLocalDateString(d) : d.toISOString().slice(0, 10);
-        const movimientosDia = refillMovements.filter(m => movementDateKey(m) === fechaStr);
-        res.historico7Dias[fechaStr] = movimientosDia.length;
+        if (fechaStr === hoyStr) {
+            res.historico7Dias[fechaStr] = movsHoy.length;
+        } else {
+            const movimientosDia = refillMovements.filter(m => movementDateKey(m) === fechaStr);
+            res.historico7Dias[fechaStr] = movimientosDia.length;
+        }
     }
 
     const getStartOfCurrentCycle = () => {
@@ -454,7 +702,7 @@ function procesarMetricas(fechaHoy) {
 window.calculateActiveCalendarDays = calculateActiveCalendarDays;
 window.procesarMetricas = procesarMetricas;
 window.recalcularMetricasLocales = function () {
-    const hoyStr = typeof getLocalDateString === 'function' ? getLocalDateString(new Date()) : new Date().toISOString().slice(0, 10);
+    const hoyStr = getEffectiveTodayDateKey();
     procesarMetricas(hoyStr);
     if (typeof window.applyFiltersAndRender === 'function') {
         window.applyFiltersAndRender();
@@ -490,7 +738,7 @@ window.registrarMovimientoEnMemoria = function (m) {
         window.ANALYTICS_STATE._lastLoadedDeterminante = det;
         window.ANALYTICS_STATE.determinante = det;
     }
-    const hoyStr = typeof getLocalDateString === 'function' ? getLocalDateString(new Date()) : (typeof window.getLocalDateString === 'function' ? window.getLocalDateString(new Date()) : new Date().toISOString().slice(0, 10));
+    const hoyStr = getEffectiveTodayDateKey();
     window.ANALYTICS_STATE._lastLoadedDateKey = hoyStr;
     window.ANALYTICS_STATE._dirty = false;
     window.ANALYTICS_STATE._lastLoadedAt = Date.now();

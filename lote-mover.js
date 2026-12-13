@@ -264,10 +264,15 @@
     const loteDestinoId = generarLoteId(destinoNorm, orgCad);
     const productRef = firebase.database().ref('productos/' + det + '/' + safeCode);
 
-    let baseProduct = null;
-    const initialSnap = await productRef.once('value');
-    if (initialSnap.exists()) {
-      baseProduct = initialSnap.val();
+    if (typeof productRef.once === 'function') {
+      try {
+        const initialReq = productRef.once('value');
+        await (typeof window.withTimeout === 'function'
+          ? window.withTimeout(initialReq, 10000, 'LecturaMoverLote')
+          : initialReq);
+      } catch (readErr) {
+        throw new Error('Sin conexión estable: no se pudo leer el producto para mover. Intenta de nuevo.');
+      }
     }
 
     console.log(`🚀 [lote-mover] Iniciando transacción atómica para mover ${cant} cajas...`);
@@ -275,8 +280,8 @@
     return new Promise((resolve, reject) => {
       productRef.transaction((currentData) => {
         try {
-          const current = currentData || baseProduct;
-          if (!current) return undefined; // Abortar si no existe el producto
+          if (!currentData || typeof currentData !== 'object') return undefined; // Abortar si no existe o fue eliminado
+          const current = { ...currentData };
 
           // Copia profunda para evitar restas dobles si la transacción se reintenta
           const lotes = current.lotes ? JSON.parse(JSON.stringify(current.lotes)) : {};
@@ -308,6 +313,7 @@
           if (nuevoStockOrg <= 0.0001) {
             delete lotes[orgKey];
           } else {
+            lotes[orgKey].bodega = origenNorm;
             lotes[orgKey].stock = parseFloat(nuevoStockOrg.toFixed(2));
             lotes[orgKey].actualizado = firebase.database.ServerValue.TIMESTAMP;
           }
@@ -327,6 +333,7 @@
           const nuevoStockDest = (loteDestActual ? (parseFloat(loteDestActual.stock) || 0) : 0) + cant;
 
           if (loteDestActual) {
+            lotes[targetDestKey].bodega = destinoNorm;
             lotes[targetDestKey].stock = parseFloat(nuevoStockDest.toFixed(2));
             lotes[targetDestKey].actualizado = firebase.database.ServerValue.TIMESTAMP;
           } else {
@@ -395,7 +402,7 @@
               codigoBarras: safeCode,
               productoCodigo: safeCode,
               nombre: producto.nombre || '',
-              bodegaOrigen: orgBodega,
+              bodegaOrigen: origenNorm,
               bodegaDestino: destinoNorm,
               cajasMovidas: cant,
               usuario: (firebase.auth().currentUser && firebase.auth().currentUser.email) || 'sistema'
@@ -413,7 +420,7 @@
             codigoBarras: safeCode,
             productoCodigo: safeCode,
             nombre: producto.nombre || '',
-            bodegaOrigen: orgBodega,
+            bodegaOrigen: origenNorm,
             bodegaDestino: destinoNorm,
             cajasMovidas: cant,
             usuario: (firebase.auth().currentUser && firebase.auth().currentUser.email) || 'sistema'
@@ -445,7 +452,7 @@
             safeCode,
             producto: productoResult,
             cantidad: cant,
-            bodegaOrigen: orgBodega,
+            bodegaOrigen: origenNorm,
             bodegaDestino: destinoNorm
           });
         }

@@ -20,18 +20,18 @@
     'security-utils.js?v=1.3',
     'ui.js?v=1.9',
     'listener-manager.js?v=1.0',
-    'inventory-core.js?v=6.6',
+    'inventory-core.js?v=6.7',
     'scanner-mlkit.js?v=7.3',
-    'refill-safe.js?v=7.0',
+    'refill-safe.js?v=7.1',
     'inventory.js?v=3.3',
     'search-controller.js?v=1.1',
-    'lote-mover.js?v=1.1',
+    'lote-mover.js?v=1.2',
     'app.js?v=2.5',
-    'audit.js?v=3.3',
+    'audit.js?v=3.4',
     'system.js?v=1.3',
     'weather.js?v=1.8',
     'profile-ui.js?v=2.6',
-    'analytics.js?v=2.0',
+    'analytics.js?v=2.1',
     'alerts.js?v=1.0',
     'ai-phrases.js?v=1.8'
   ];
@@ -44,8 +44,8 @@
 
   // Fase 3: módulos opcionales que amplían vistas sin poder bloquear el arranque
   const ENHANCEMENT_MODULES = [
-    'refills-today.js?v=1.0',
-    'analytics-refill-dropdown.js?v=1.0'
+    'refills-today.js?v=1.1',
+    'analytics-refill-dropdown.js?v=1.1'
   ];
 
   let appModulesPromise = null;

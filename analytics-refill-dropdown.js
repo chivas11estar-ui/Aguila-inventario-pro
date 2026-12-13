@@ -12,11 +12,13 @@
   const LIST_BODY_ID = 'analytics-dropdown-list-body';
   const SEARCH_INPUT_ID = 'analytics-dropdown-search';
   const REFILL_TYPES = new Set(['salida', 'entrada_directa_anaquel']);
+  const CANCELLED_STATES = new Set(['cancelled']);
   const INVALID_OP_STATES = new Set([
     'pending',
     'cancelled',
     'stock_confirmado_movimiento_pendiente'
   ]);
+  const CONFIRMED_EXTRA_TYPES = new Set(['entrada', 'recepcion']);
   const MAX_REASONABLE_BOXES = 100000;
 
   window.ANALYTICS_DROPDOWN_STATE = window.ANALYTICS_DROPDOWN_STATE || {
@@ -180,11 +182,93 @@
     };
   }
 
+  function isNeedsReconciliationMovement(mov) {
+    if (!mov || typeof mov !== 'object') return false;
+    const tipo = String(mov.tipo || '').trim();
+    const estado = String(mov.estadoOperacion || '').trim();
+    return mov.requiereReconciliacion === true
+      || tipo === 'fallido'
+      || estado === 'stock_confirmado_movimiento_pendiente';
+  }
+
+  function getMovementStatePriority(mov) {
+    if (!mov || typeof mov !== 'object') return 0;
+    const tipo = String(mov.tipo || '').trim();
+    const estado = String(mov.estadoOperacion || '').trim();
+    if (isNeedsReconciliationMovement(mov)) return 2;
+    if (estado === 'confirmed' || REFILL_TYPES.has(tipo) || CONFIRMED_EXTRA_TYPES.has(tipo)) return 4;
+    if (CANCELLED_STATES.has(estado) || tipo === 'cancelado') return 3;
+    if (tipo === 'operacion_pendiente' || estado === 'pending') return 1;
+    return 1;
+  }
+
+  function mergeMovementRecords(prev, incoming, canonicalOpId = '') {
+    if (!prev) {
+      return canonicalOpId ? { ...incoming, operationId: canonicalOpId } : { ...incoming };
+    }
+    const prevPrio = getMovementStatePriority(prev);
+    const nextPrio = getMovementStatePriority(incoming);
+
+    let winner;
+    let loser;
+    if (prevPrio > nextPrio) {
+      winner = prev;
+      loser = incoming;
+    } else if (nextPrio > prevPrio) {
+      winner = incoming;
+      loser = prev;
+    } else {
+      const prevTs = extractTimestampMs(prev);
+      const nextTs = extractTimestampMs(incoming);
+      if (prevTs > nextTs) {
+        winner = prev;
+        loser = incoming;
+      } else {
+        winner = incoming;
+        loser = prev;
+      }
+    }
+
+    const merged = { ...loser, ...winner };
+    if (canonicalOpId) merged.operationId = canonicalOpId;
+
+    if (!String(merged.productoNombre || '').trim() && String(loser.productoNombre || '').trim()) {
+      merged.productoNombre = loser.productoNombre;
+    }
+    if (!String(merged.productoCodigo || merged.codigoBarra || '').trim()) {
+      const fallbackCode = String(loser.productoCodigo || loser.codigoBarra || '').trim();
+      if (fallbackCode) merged.productoCodigo = fallbackCode;
+    }
+    if (!String(merged.marca || '').trim() && String(loser.marca || '').trim()) {
+      merged.marca = loser.marca;
+    }
+    if ((merged.cajasSolicitadas === undefined || merged.cajasSolicitadas === null) && loser.cajasSolicitadas !== undefined) {
+      merged.cajasSolicitadas = loser.cajasSolicitadas;
+    }
+
+    const winnerPrio = getMovementStatePriority(winner);
+    if (winnerPrio >= 3) {
+      if (winner.requiereReconciliacion !== true) {
+        delete merged.requiereReconciliacion;
+      }
+      if (!winner.errorMovimiento) {
+        delete merged.errorMovimiento;
+      }
+    }
+
+    return merged;
+  }
+
   // ============================================================
   // 2. AGREGACIÓN CON DEDUPLICACIÓN ESTRICTA (SOLO HOY)
   // ============================================================
   function mergeMovements(...sources) {
+    if (typeof window !== 'undefined' && typeof window.mergeMovementSources === 'function') {
+      return window.mergeMovementSources(...sources);
+    }
+
     const byOpId = new Map();
+    const opIdToFp = new Map();
     const byFp = new Map();
 
     sources.forEach((rawList) => {
@@ -195,19 +279,47 @@
         const fp = buildFingerprint(m);
 
         if (opId) {
-          const prev = byOpId.get(opId) || byFp.get(fp) || {};
-          const merged = { ...prev, ...m, operationId: opId };
+          const prevByOp = byOpId.get(opId);
+          const fpCandidate = byFp.get(fp);
+          const fpCandidateOpId = fpCandidate ? String(fpCandidate.operationId || fpCandidate._key || '').trim() : '';
+          const prevByFp = (fpCandidate && (!fpCandidateOpId || fpCandidateOpId === opId)) ? fpCandidate : null;
+          const prev = prevByOp || prevByFp || null;
+          const oldFp = opIdToFp.get(opId) || (prevByOp ? buildFingerprint(prevByOp) : '');
+
+          const merged = mergeMovementRecords(prev, m, opId);
+          const mergedFp = buildFingerprint(merged);
+
+          if (oldFp && oldFp !== mergedFp && byFp.get(oldFp) === prevByOp) {
+            byFp.delete(oldFp);
+          }
+          if (fp !== mergedFp && byFp.get(fp) === prev) {
+            byFp.delete(fp);
+          }
+
           byOpId.set(opId, merged);
-          byFp.set(fp, merged);
+          opIdToFp.set(opId, mergedFp);
+          byFp.set(mergedFp, merged);
         } else {
           const existing = byFp.get(fp);
           if (existing) {
-            if (existing.operationId) {
-              const merged = { ...m, ...existing };
-              byOpId.set(existing.operationId, merged);
-              byFp.set(fp, merged);
+            const existingOpId = String(existing.operationId || existing._key || '').trim();
+            if (existingOpId) {
+              const oldFp = opIdToFp.get(existingOpId) || fp;
+              const merged = mergeMovementRecords(existing, m, existingOpId);
+              const mergedFp = buildFingerprint(merged);
+              if (oldFp && oldFp !== mergedFp && byFp.get(oldFp) === existing) {
+                byFp.delete(oldFp);
+              }
+              byOpId.set(existingOpId, merged);
+              opIdToFp.set(existingOpId, mergedFp);
+              byFp.set(mergedFp, merged);
             } else {
-              byFp.set(fp, { ...existing, ...m });
+              const merged = mergeMovementRecords(existing, m, '');
+              const mergedFp = buildFingerprint(merged);
+              if (fp !== mergedFp) {
+                byFp.delete(fp);
+              }
+              byFp.set(mergedFp, merged);
             }
           } else {
             byFp.set(fp, { ...m });
@@ -216,10 +328,24 @@
       });
     });
 
+    const seenOpIds = new Set();
     const seen = new Set();
     const out = [];
-    byOpId.forEach((item) => { if (!seen.has(item)) { seen.add(item); out.push(item); } });
-    byFp.forEach((item) => { if (!seen.has(item)) { seen.add(item); out.push(item); } });
+    byOpId.forEach((item, opId) => {
+      seenOpIds.add(opId);
+      if (!seen.has(item)) {
+        seen.add(item);
+        out.push(item);
+      }
+    });
+    byFp.forEach((item) => {
+      const itemOpId = String(item.operationId || item._key || '').trim();
+      if (itemOpId && seenOpIds.has(itemOpId)) return;
+      if (!seen.has(item)) {
+        seen.add(item);
+        out.push(item);
+      }
+    });
     return out;
   }
 
@@ -238,6 +364,9 @@
       || window.INVENTORY_STATE?.determinante
       || window.PROFILE_STATE?.determinante
       || '';
+    const analyticsStateMatchesStore = !activeDet
+      || !analyticsState.determinante
+      || analyticsState.determinante === activeDet;
     const todayStateMatchesStore = !activeDet
       || !window.REFILLS_TODAY_STATE?.determinante
       || window.REFILLS_TODAY_STATE.determinante === activeDet;
@@ -246,7 +375,7 @@
       ? mergeMovements(params.movimientos)
       : mergeMovements(
           readOfflineTodayCache(todayStr),
-          analyticsState.movimientos || [],
+          analyticsStateMatchesStore ? (analyticsState.movimientos || []) : [],
           todayStateMatchesStore ? (window.REFILLS_TODAY_STATE?.movimientos || []) : []
         );
 

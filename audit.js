@@ -19,6 +19,9 @@ const AUDIT_WAREHOUSE_STORAGE_KEY = 'aguila_audit_warehouse';
 let quickAuditGuardsAttached = false;
 let quickAuditSessionId      = 0;
 let auditTabClickHandler     = null;
+const quickAuditInFlightBarcodes = new Set();
+let isRegisteringAuditCount  = false;
+let isSavingQuickAudit       = false;
 
 Object.defineProperty(window, 'currentAuditWarehouse', {
   get: () => currentAuditWarehouse,
@@ -187,6 +190,9 @@ function cleanupAudit() {
   } else {
     detachQuickAuditExitGuards();
   }
+  quickAuditInFlightBarcodes.clear();
+  isRegisteringAuditCount = false;
+  isSavingQuickAudit = false;
 
   if (window.__auditHydrateInterval) {
     clearInterval(window.__auditHydrateInterval);
@@ -677,6 +683,7 @@ function renderAuditTotalPreview() {
 }
 
 async function registrarConteo() {
+  if (isRegisteringAuditCount) return;
   const boxesRaw = document.getElementById('audit-boxes')?.value ?? '';
   const looseRaw = document.getElementById('audit-loose-pieces')?.value ?? '';
   const cajasEnteras = parseAuditBoxes(boxesRaw) || 0;
@@ -708,7 +715,12 @@ async function registrarConteo() {
 
   const usuario = firebase.auth().currentUser?.email || 'sistema';
   const codigo = sanitizeBarcode(currentAuditProduct.codigoBarras);
+  if (!codigo) {
+    showToast('⚠️ Código de barras inválido para auditoría', 'warning');
+    return;
+  }
 
+  isRegisteringAuditCount = true;
   try {
     const submitBtn = document.querySelector('#audit-form button[type="submit"]');
     if (submitBtn) submitBtn.disabled = true;
@@ -768,14 +780,19 @@ async function registrarConteo() {
     }
     showToast(toastMsg, 'success');
 
+    if (resultado?.snapshot && typeof window.sincronizarProductoEnMemoria === 'function') {
+      window.sincronizarProductoEnMemoria(codigo, resultado.snapshot);
+    } else if (typeof window.sincronizarProductoEnMemoria !== 'function' && typeof window.cargarInventario === 'function') {
+      window.cargarInventario();
+    }
     limpiarCamposAudit();
-    if (typeof window.cargarInventario === 'function') window.cargarInventario();
     renderAuditDifferencesPanel();
 
   } catch (e) {
     console.error('❌ Error en auditoría atómica:', e);
     showToast('❌ Error: ' + (e.message || 'Fallo de registro'), 'error');
   } finally {
+    isRegisteringAuditCount = false;
     const submitBtn = document.querySelector('#audit-form button[type="submit"]');
     if (submitBtn) submitBtn.disabled = false;
   }
@@ -815,6 +832,7 @@ function startQuickAudit() {
   }
 
   const sessionId = ++quickAuditSessionId;
+  quickAuditInFlightBarcodes.clear();
   isQuickAuditMode = true;
   quickAuditItems = [];
   console.log('⚡ Iniciando Auditoría Rápida en:', currentAuditWarehouse);
@@ -867,24 +885,44 @@ async function handleQuickAuditScan(barcode, sessionId = quickAuditSessionId) {
   const trimmedCode = String(barcode || '').trim();
   if (!trimmedCode) return;
 
-  const existingItem = quickAuditItems.find(i => i.codigoBarras === trimmedCode);
+  const lockKey = (typeof sanitizeBarcode === 'function' ? sanitizeBarcode(trimmedCode) : null) || trimmedCode;
+  if (quickAuditInFlightBarcodes.has(lockKey)) return;
+  quickAuditInFlightBarcodes.add(lockKey);
 
-  if (existingItem) {
-    existingItem.quantity++;
-    showToast(`+1 ${existingItem.nombre} (${existingItem.quantity} total)`, 'info');
+  try {
+    const existingItem = quickAuditItems.find(i =>
+      i.codigoBarras === trimmedCode ||
+      ((typeof sanitizeBarcode === 'function' ? sanitizeBarcode(i.codigoBarras) : null) === lockKey)
+    );
+
+    if (existingItem) {
+      existingItem.quantity++;
+      showToast(`+1 ${existingItem.nombre} (${existingItem.quantity} total)`, 'info');
+      renderQuickAuditList();
+      return;
+    }
+
+    const productData = await fetchProductDataForBodega(trimmedCode);
+    if (sessionId !== quickAuditSessionId) return;
+    if (productData) {
+      const duplicateItem = quickAuditItems.find(i =>
+        i.codigoBarras === trimmedCode ||
+        ((typeof sanitizeBarcode === 'function' ? sanitizeBarcode(i.codigoBarras) : null) === lockKey)
+      );
+      if (duplicateItem) {
+        duplicateItem.quantity++;
+        showToast(`+1 ${duplicateItem.nombre} (${duplicateItem.quantity} total)`, 'info');
+      } else {
+        quickAuditItems.push({ ...productData, quantity: 1 });
+        showToast(`+1 ${productData.nombre}`, 'info');
+      }
+    } else {
+      showToast(`❌ Código ${trimmedCode} no encontrado`, 'error');
+    }
     renderQuickAuditList();
-    return;
+  } finally {
+    quickAuditInFlightBarcodes.delete(lockKey);
   }
-
-  const productData = await fetchProductDataForBodega(trimmedCode);
-  if (sessionId !== quickAuditSessionId) return;
-  if (productData) {
-    quickAuditItems.push({ ...productData, quantity: 1 });
-    showToast(`+1 ${productData.nombre}`, 'info');
-  } else {
-    showToast(`❌ Código ${trimmedCode} no encontrado`, 'error');
-  }
-  renderQuickAuditList();
 }
 
 // Busca el lote del producto en la bodega activa
@@ -992,6 +1030,8 @@ function updateQuickAuditItemQuantity(index, change) {
 }
 
 async function saveQuickAudit() {
+  if (isSavingQuickAudit) return;
+
   if (quickAuditItems.length === 0) {
     showToast('⚠️ No hay productos en la lista', 'warning');
     return;
@@ -1010,8 +1050,8 @@ async function saveQuickAudit() {
   }
   currentAuditWarehouse = bodegaDestino;
 
+  isSavingQuickAudit = true;
   const usuario = firebase.auth().currentUser?.email || 'sistema';
-  const RECEPTION = window.INVENTORY_CORE?.RECEPTION_WAREHOUSE || "📥 Recepción";
   const saveQuickBtn = document.getElementById('btn-save-quick-audit');
   if (saveQuickBtn) saveQuickBtn.disabled = true;
 
@@ -1019,9 +1059,10 @@ async function saveQuickAudit() {
 
   let successCount = 0;
   let failCount = 0;
+  const itemsToSave = quickAuditItems.slice();
 
   try {
-    for (const item of quickAuditItems) {
+    for (const item of itemsToSave) {
       try {
         const safeCode = sanitizeBarcode(item.codigoBarras);
         if (!safeCode) continue;
@@ -1063,6 +1104,10 @@ async function saveQuickAudit() {
           excedenteNeto: meta.excedenteNuevo
         });
 
+        if (resultado?.snapshot && typeof window.sincronizarProductoEnMemoria === 'function') {
+          window.sincronizarProductoEnMemoria(safeCode, resultado.snapshot);
+        }
+
         successCount++;
       } catch (error) {
         console.error(`❌ Falló item ${item.codigoBarras}:`, error.message);
@@ -1070,18 +1115,23 @@ async function saveQuickAudit() {
       }
     }
   } finally {
+    isSavingQuickAudit = false;
     if (saveQuickBtn) saveQuickBtn.disabled = false;
   }
 
   if (failCount === 0 && successCount > 0) {
     showToast(`✅ Auditoría Rápida completada: ${successCount} productos actualizados`, 'success');
     endQuickAudit();
-    if (typeof window.cargarInventario === 'function') window.cargarInventario();
+    if (typeof window.sincronizarProductoEnMemoria !== 'function' && typeof window.cargarInventario === 'function') {
+      window.cargarInventario();
+    }
     renderAuditDifferencesPanel();
   } else if (successCount > 0 && failCount > 0) {
     showToast(`⚠️ Auditoría parcial: ${successCount} guardados / ${failCount} con error`, 'warning');
     endQuickAudit();
-    if (typeof window.cargarInventario === 'function') window.cargarInventario();
+    if (typeof window.sincronizarProductoEnMemoria !== 'function' && typeof window.cargarInventario === 'function') {
+      window.cargarInventario();
+    }
     renderAuditDifferencesPanel();
   } else {
     showToast(`❌ Auditoría fallida: 0 guardados / ${failCount} con error`, 'error');
@@ -1091,6 +1141,7 @@ async function saveQuickAudit() {
 function endQuickAudit() {
   const wasActive = isQuickAuditMode;
   quickAuditSessionId++;
+  quickAuditInFlightBarcodes.clear();
   isQuickAuditMode = false;
   quickAuditItems  = [];
 

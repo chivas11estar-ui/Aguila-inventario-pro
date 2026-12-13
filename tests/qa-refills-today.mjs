@@ -36,8 +36,8 @@ for (const tabId of ['tab-inventory', 'tab-refill', 'tab-audit', 'tab-analytics'
 }
 assert.ok(indexHtml.includes('id="btn-open-refills-today"'), 'index.html debe incluir acceso rápido a Rellenos de hoy');
 assert.ok(appLoaderJs.includes('Promise.allSettled'), 'app-loader.js debe aislar módulos opcionales con Promise.allSettled');
-assert.ok(appLoaderJs.includes('refills-today.js?v=1.0'), 'app-loader.js debe cargar refills-today.js');
-assert.ok(appLoaderJs.includes('analytics-refill-dropdown.js?v=1.0'), 'app-loader.js debe cargar analytics-refill-dropdown.js');
+assert.ok(/refills-today\.js\?v=\d+(?:\.\d+)*/.test(appLoaderJs), 'app-loader.js debe cargar refills-today.js');
+assert.ok(/analytics-refill-dropdown\.js\?v=\d+(?:\.\d+)*/.test(appLoaderJs), 'app-loader.js debe cargar analytics-refill-dropdown.js');
 assert.ok(appJs.includes("tabName === 'refills-today'"), 'app.js debe enrutar refills-today');
 assert.ok(appJs.includes('checkRefillsTodayRollover'), 'app.js debe revisar cambio de día al volver de segundo plano');
 assert.ok(appJs.includes('_isSubscribing'), 'app.js debe verificar _isSubscribing antes de iniciar loadRefillsToday');

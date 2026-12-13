@@ -252,19 +252,101 @@ function getEarliestActiveExpiry(lotes) {
   return earliestStr;
 }
 
+const MAX_TRACKED_OPERATIONS = 80;
+const MAX_MEMORY_SYNCED_OPS = 250;
+
+if (!(window.__aguilaMemorySyncedOps instanceof Set)) {
+  window.__aguilaMemorySyncedOps = new Set();
+}
+
+function sanitizeOperationKey(opId) {
+  if (opId === null || opId === undefined) return '';
+  return String(opId).trim().replace(/[.#$\[\]/]/g, '_');
+}
+
+function getEffectiveTimestampMs() {
+  const offset = Number(window.REFILLS_TODAY_STATE?.serverTimeOffsetMs) || 0;
+  return Date.now() + offset;
+}
+
+function resolveServerSentinelsForMemory(value, nowMs = getEffectiveTimestampMs()) {
+  if (value === null || value === undefined || typeof value !== 'object') return value;
+  if (Object.prototype.hasOwnProperty.call(value, '.sv') && value['.sv'] === 'timestamp') {
+    return nowMs;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => resolveServerSentinelsForMemory(item, nowMs));
+  }
+  const cloned = {};
+  for (const [k, v] of Object.entries(value)) {
+    cloned[k] = resolveServerSentinelsForMemory(v, nowMs);
+  }
+  return cloned;
+}
+
+function recordMemorySyncedOperation(opId) {
+  const opKey = sanitizeOperationKey(opId);
+  if (!opKey) return;
+  if (!(window.__aguilaMemorySyncedOps instanceof Set)) {
+    window.__aguilaMemorySyncedOps = new Set();
+  }
+  if (window.__aguilaMemorySyncedOps.has(opKey)) {
+    window.__aguilaMemorySyncedOps.delete(opKey);
+  }
+  window.__aguilaMemorySyncedOps.add(opKey);
+  while (window.__aguilaMemorySyncedOps.size > MAX_MEMORY_SYNCED_OPS) {
+    const oldest = window.__aguilaMemorySyncedOps.values().next().value;
+    if (!oldest) break;
+    window.__aguilaMemorySyncedOps.delete(oldest);
+  }
+}
+
+function buildNextAppliedOperationsMap(existingMap, opKey, meta = {}) {
+  const base = (existingMap && typeof existingMap === 'object' && !Array.isArray(existingMap))
+    ? { ...existingMap }
+    : {};
+  if (!opKey) return base;
+  base[opKey] = {
+    ts: getEffectiveTimestampMs(),
+    ...meta
+  };
+  const entries = Object.entries(base);
+  if (entries.length <= MAX_TRACKED_OPERATIONS) return base;
+  entries.sort((a, b) => (Number(b[1]?.ts) || 0) - (Number(a[1]?.ts) || 0));
+  const pruned = {};
+  for (let i = 0; i < MAX_TRACKED_OPERATIONS; i++) {
+    pruned[entries[i][0]] = entries[i][1];
+  }
+  return pruned;
+}
+
+async function prefetchProductSnapshot(productRef, timeoutMs = 10000) {
+  if (!productRef || typeof productRef.once !== 'function') return null;
+  try {
+    const lecturaPrevia = productRef.once('value');
+    return await (typeof window.withTimeout === 'function'
+      ? window.withTimeout(lecturaPrevia, timeoutMs, 'LecturaStock')
+      : lecturaPrevia);
+  } catch (e) {
+    throw new Error('Sin conexión estable: no se pudo leer el producto. Intenta de nuevo.');
+  }
+}
+
 window.generarLoteId = generarLoteId;
 window.computeProductTotals = computeProductTotals;
 window.getEarliestActiveExpiry = getEarliestActiveExpiry;
+window.sanitizeOperationKey = sanitizeOperationKey;
 if (window.INVENTORY_CORE) {
   window.INVENTORY_CORE.generarLoteId = generarLoteId;
   window.INVENTORY_CORE.computeProductTotals = computeProductTotals;
   window.INVENTORY_CORE.getEarliestActiveExpiry = getEarliestActiveExpiry;
+  window.INVENTORY_CORE.sanitizeOperationKey = sanitizeOperationKey;
 }
 
 // ============================================================
 // 3.1 SINCRONIZACIÓN EN MEMORIA Y RECONCILIACIÓN (R1)
 // ============================================================
-function sincronizarProductoEnMemoria(codigoBarras, productoData) {
+function sincronizarProductoEnMemoria(codigoBarras, productoData, options = {}) {
   if (!codigoBarras) return;
   const safeCode = (typeof sanitizeBarcode === 'function' ? sanitizeBarcode(codigoBarras) : null)
     || String(codigoBarras || '').trim().replace(/[.#$\[\]/]/g, '_');
@@ -275,11 +357,16 @@ function sincronizarProductoEnMemoria(codigoBarras, productoData) {
     window.INVENTORY_STATE.productos = [];
   }
 
+  const effectiveNow = getEffectiveTimestampMs();
+  if (options?.operationId) {
+    recordMemorySyncedOperation(options.operationId);
+  }
+
   // 1. Registrar timestamp y datos en el registro de mutaciones locales para reconciliación anti-stale
   window.INVENTORY_STATE._lastLocalMutations = window.INVENTORY_STATE._lastLocalMutations || {};
   window.INVENTORY_STATE._lastLocalMutations[safeCode] = {
-    timestamp: Date.now(),
-    data: (productoData && typeof productoData === 'object') ? JSON.parse(JSON.stringify(productoData)) : null
+    timestamp: effectiveNow,
+    data: (productoData && typeof productoData === 'object') ? resolveServerSentinelsForMemory(productoData, effectiveNow) : null
   };
 
   // 2. Estampado de última sincronización para prevenir re-entrancia y doble conteo
@@ -622,7 +709,7 @@ async function buscarProductoPorCodigo(codigoBarras) {
 // ============================================================
 // 6. GUARDAR PRODUCTO
 // ============================================================
-async function guardarProducto(formData) {
+async function guardarProducto(formData, options = {}) {
   const rawUbicacion = (formData?.ubicacion || formData?.bodega || '').trim();
   const isReception = rawUbicacion === (window.INVENTORY_CORE?.RECEPTION_WAREHOUSE || "📥 Recepción")
     || /recepci[oó]n/i.test(rawUbicacion);
@@ -634,6 +721,7 @@ async function guardarProducto(formData) {
   const safeCode = sanitizeBarcode(formData.codigoBarras);
   if (!safeCode) throw new Error('Código de barras inválido');
 
+  const opKey = sanitizeOperationKey(options?.operationId);
   const usuario = firebase.auth().currentUser?.email || 'sistema';
   const bodega = normalizarNombreBodega(rawUbicacion);
   const fechaCaducidad = validated.fechaCaducidad || 'sin-fecha';
@@ -677,12 +765,25 @@ async function guardarProducto(formData) {
   }
 
   const productRef = firebase.database().ref('productos/' + det + '/' + safeCode);
+  await prefetchProductSnapshot(productRef);
+
   let savedLoteId = loteId;
   let lastComputedProduct = null;
+  let abortedReason = null;
+  let existingOpMeta = null;
 
-  await new Promise((resolve, reject) => {
+  const txOutcome = await new Promise((resolve, reject) => {
     productRef.transaction((currentProduct) => {
-      const current = currentProduct && typeof currentProduct === 'object' ? currentProduct : {};
+      abortedReason = null;
+      existingOpMeta = null;
+      const current = currentProduct && typeof currentProduct === 'object' ? { ...currentProduct } : {};
+
+      if (opKey && current.operacionesAplicadas && current.operacionesAplicadas[opKey]) {
+        abortedReason = 'ALREADY_APPLIED';
+        existingOpMeta = current.operacionesAplicadas[opKey];
+        return undefined;
+      }
+
       const currentLotes = current.lotes && typeof current.lotes === 'object' ? { ...current.lotes } : {};
 
       // Preservar stock legacy convirtiéndolo en un lote inicial si no existía el mapa lotes
@@ -742,6 +843,14 @@ async function guardarProducto(formData) {
       const totals = computeProductTotals(syncedLotes, piezasPorCaja);
 
       const activeCaducidad = getEarliestActiveExpiry(syncedLotes);
+      const nextAppliedOps = opKey
+        ? buildNextAppliedOperationsMap(current.operacionesAplicadas, opKey, {
+            tipo: options?.tipo || (isReception ? 'recepcion' : 'entrada'),
+            deltaCajas: cajasLlegadas,
+            deltaPiezas: Math.round(cajasLlegadas * piezasPorCaja),
+            loteId: targetLoteKey
+          })
+        : current.operacionesAplicadas;
 
       lastComputedProduct = {
         ...current,
@@ -758,31 +867,63 @@ async function guardarProducto(formData) {
         stock: totals.stock,
         lotes: syncedLotes
       };
+      if (nextAppliedOps) {
+        lastComputedProduct.operacionesAplicadas = nextAppliedOps;
+      }
       return lastComputedProduct;
     }, (error, committed, snapshot) => {
+      const snapVal = snapshot && typeof snapshot.val === 'function' ? snapshot.val() : null;
+      const serverOpMeta = opKey ? snapVal?.operacionesAplicadas?.[opKey] : null;
+      if (!error && !committed && (abortedReason === 'ALREADY_APPLIED' || Boolean(serverOpMeta))) {
+        const resolvedProduct = snapVal || lastComputedProduct;
+        const resolvedLoteId = serverOpMeta?.loteId || existingOpMeta?.loteId || savedLoteId;
+        if (resolvedProduct && typeof sincronizarProductoEnMemoria === 'function') {
+          sincronizarProductoEnMemoria(safeCode, resolvedProduct, { operationId: opKey });
+        }
+        return resolve({
+          alreadyApplied: true,
+          loteId: resolvedLoteId,
+          producto: resolvedProduct
+        });
+      }
       if (error) return reject(error);
       if (!committed) return reject(new Error('LLEGADA_NO_CONFIRMADA'));
-      const committedVal = (snapshot && typeof snapshot.val === 'function' ? snapshot.val() : null) || lastComputedProduct;
+      const committedVal = snapVal || lastComputedProduct;
       if (committedVal && typeof sincronizarProductoEnMemoria === 'function') {
-        sincronizarProductoEnMemoria(safeCode, committedVal);
+        sincronizarProductoEnMemoria(safeCode, committedVal, opKey ? { operationId: opKey } : {});
       }
-      resolve();
+      resolve({
+        alreadyApplied: false,
+        loteId: savedLoteId,
+        producto: committedVal
+      });
     });
   });
 
   console.log('✅ [CORE V3] Llegada acumulada.');
-  return { action: 'saved', codigoBarras: safeCode, loteId: savedLoteId, cajasAgregadas: cajasLlegadas };
+  return {
+    action: 'saved',
+    success: true,
+    alreadyApplied: txOutcome.alreadyApplied,
+    id: safeCode,
+    codigoBarras: safeCode,
+    loteId: txOutcome.loteId,
+    cajasAgregadas: cajasLlegadas,
+    producto: txOutcome.producto
+  };
 }
 
 // ============================================================
 // 7. MODIFICAR STOCK
 // ============================================================
-async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) {
+async function modificarStock(codigoBarras, cantidad, operacion, loteId = null, options = {}) {
   const det = await getCachedDeterminante();
   if (!det) throw new Error('Sin determinante');
 
   const safeCode = sanitizeBarcode(codigoBarras);
   if (!safeCode) throw new Error('Código inválido');
+
+  const opKey = sanitizeOperationKey(options?.operationId);
 
   if (!loteId) {
     const producto = await buscarProductoPorCodigo(codigoBarras);
@@ -798,20 +939,28 @@ async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) 
 
   // Precarga el producto: si la transacción arranca con datos vacíos y devuelve
   // undefined, Firebase la aborta aunque sí haya stock.
-  try {
-    const lecturaPrevia = productRef.once('value');
-    await (typeof window.withTimeout === 'function'
-      ? window.withTimeout(lecturaPrevia, 10000, 'LecturaStock')
-      : lecturaPrevia);
-  } catch (e) {
-    throw new Error('Sin conexión estable: no se pudo leer el producto. Intenta de nuevo.');
-  }
+  await prefetchProductSnapshot(productRef, 10000);
+
+  let abortedReason = null;
+  let existingOpMeta = null;
 
   return new Promise((resolve, reject) => {
     productRef.transaction((currentProduct) => {
-        const current = currentProduct || {};
+        abortedReason = null;
+        existingOpMeta = null;
+        if (!currentProduct || typeof currentProduct !== 'object') {
+          return undefined;
+        }
+        const current = { ...currentProduct };
+
+        if (opKey && current.operacionesAplicadas && current.operacionesAplicadas[opKey]) {
+          abortedReason = 'ALREADY_APPLIED';
+          existingOpMeta = current.operacionesAplicadas[opKey];
+          return undefined;
+        }
+
         const lotes = current.lotes ? JSON.parse(JSON.stringify(current.lotes)) : {};
-        
+
         let stock = 0;
         let isLegacy = false;
 
@@ -837,8 +986,10 @@ async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) 
         }
 
         resultado = parseFloat(resultado.toFixed(2));
-
+        const deltaCajas = parseFloat((resultado - stock).toFixed(2));
         const ppc = current.piezasPorCaja || 1;
+        const deltaPiezas = Math.round(deltaCajas * (parseInt(ppc, 10) || 1));
+
         if (isLegacy) {
             current.stockTotal = resultado;
             current.totalCajas = resultado;
@@ -856,7 +1007,7 @@ async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) 
             }
             lotes[loteId].stock = resultado;
             lotes[loteId].actualizado = firebase.database.ServerValue.TIMESTAMP;
-            
+
             const totals = computeProductTotals(lotes, ppc);
             current.stockTotal = totals.stockTotal;
             current.totalCajas = totals.totalCajas;
@@ -866,20 +1017,64 @@ async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) 
             current.fechaCaducidad = getEarliestActiveExpiry(lotes);
         }
 
+        if (opKey) {
+            current.operacionesAplicadas = buildNextAppliedOperationsMap(current.operacionesAplicadas, opKey, {
+              tipo: options?.tipo || operacion,
+              deltaCajas,
+              deltaPiezas,
+              loteId
+            });
+        }
+
         current.fechaActualizacion = firebase.database.ServerValue.TIMESTAMP;
         return current;
 
     }, (error, committed, snapshot) => {
+      const nuevoValor = snapshot && typeof snapshot.val === 'function' ? snapshot.val() : null;
+      const serverOpMeta = opKey ? nuevoValor?.operacionesAplicadas?.[opKey] : null;
+      if (!error && !committed && (abortedReason === 'ALREADY_APPLIED' || Boolean(serverOpMeta))) {
+        const resolvedLoteId = serverOpMeta?.loteId || existingOpMeta?.loteId || loteId;
+        if (nuevoValor && typeof sincronizarProductoEnMemoria === 'function') {
+          sincronizarProductoEnMemoria(safeCode, nuevoValor, { operationId: opKey });
+        }
+        const returnStock = resolvedLoteId === 'legacy'
+          ? (nuevoValor ? nuevoValor.stockTotal : 0)
+          : (nuevoValor?.lotes?.[resolvedLoteId]?.stock ?? 0);
+        if (opKey || options?.returnObject) {
+          return resolve({
+            success: true,
+            alreadyApplied: true,
+            id: safeCode,
+            codigoBarras: safeCode,
+            loteId: resolvedLoteId,
+            stockRestante: returnStock,
+            returnStock,
+            producto: nuevoValor
+          });
+        }
+        return resolve(returnStock);
+      }
       if (error) {
         reject(error);
       } else if (!committed) {
         reject(new Error('STOCK_INSUFICIENTE'));
       } else {
-        const nuevoValor = snapshot && typeof snapshot.val === 'function' ? snapshot.val() : null;
         if (nuevoValor && typeof sincronizarProductoEnMemoria === 'function') {
-          sincronizarProductoEnMemoria(safeCode, nuevoValor);
+          sincronizarProductoEnMemoria(safeCode, nuevoValor, opKey ? { operationId: opKey } : {});
         }
         const returnStock = loteId === 'legacy' ? (nuevoValor ? nuevoValor.stockTotal : 0) : (nuevoValor && nuevoValor.lotes && nuevoValor.lotes[loteId] ? nuevoValor.lotes[loteId].stock : 0);
+        if (opKey || options?.returnObject) {
+          return resolve({
+            success: true,
+            alreadyApplied: false,
+            id: safeCode,
+            codigoBarras: safeCode,
+            loteId,
+            stockRestante: returnStock,
+            returnStock,
+            producto: nuevoValor
+          });
+        }
         resolve(returnStock);
       }
     });
@@ -889,7 +1084,10 @@ async function modificarStock(codigoBarras, cantidad, operacion, loteId = null) 
 // ============================================================
 // 7.1 MODIFICAR STOCK MULTI-LOTE
 // ============================================================
-async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Relleno Automático') {
+async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Relleno Automático', options = {}) {
+  const effectiveOptions = (motivo && typeof motivo === 'object') ? motivo : (options || {});
+  const motivoText = (typeof motivo === 'string' && motivo.trim()) ? motivo : (effectiveOptions.motivo || 'Relleno Automático');
+
   const det = await getCachedDeterminante();
   if (!det) throw new Error('Sin determinante');
 
@@ -899,16 +1097,36 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
   const cantidadSolicitada = parseFloat(cantidadTotal) || 0;
   if (cantidadSolicitada <= 0) throw new Error('Cantidad inválida');
 
+  const opKey = sanitizeOperationKey(effectiveOptions?.operationId);
   const productRef = firebase.database().ref('productos/' + det + '/' + safeCode);
+  await prefetchProductSnapshot(productRef, 10000);
+
   const ahora = firebase.database.ServerValue.TIMESTAMP;
   const usuario = firebase.auth().currentUser?.email || 'sistema';
   let detalleConfirmado = [];
   let stockDisponible = 0;
+  let abortedReason = null;
+  let existingOpMeta = null;
 
-  const committedSnapshot = await new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     productRef.transaction((currentProduct) => {
-      const current = currentProduct;
-      if (!current || !current.lotes || typeof current.lotes !== 'object') {
+      abortedReason = null;
+      existingOpMeta = null;
+      detalleConfirmado = [];
+
+      if (!currentProduct || typeof currentProduct !== 'object') {
+        stockDisponible = 0;
+        return undefined;
+      }
+      const current = { ...currentProduct };
+
+      if (opKey && current.operacionesAplicadas && current.operacionesAplicadas[opKey]) {
+        abortedReason = 'ALREADY_APPLIED';
+        existingOpMeta = current.operacionesAplicadas[opKey];
+        return undefined;
+      }
+
+      if (!current.lotes || typeof current.lotes !== 'object') {
         stockDisponible = 0;
         return undefined;
       }
@@ -931,7 +1149,6 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
       let pendiente = cantidadSolicitada;
       const lotesActualizados = JSON.parse(JSON.stringify(current.lotes));
       const detalle = [];
-      let totalDerivado = 0;
 
       for (const lote of lotesOrdenados) {
         if (pendiente <= 0) break;
@@ -959,8 +1176,18 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
       detalleConfirmado = detalle;
 
       const totals = computeProductTotals(lotesActualizados, current.piezasPorCaja);
+      const totalMovidoTx = parseFloat(detalle.reduce((sum, item) => sum + (Number(item.tomado) || 0), 0).toFixed(2));
+      const ppc = parseInt(current.piezasPorCaja, 10) || 1;
+      const nextAppliedOps = opKey
+        ? buildNextAppliedOperationsMap(current.operacionesAplicadas, opKey, {
+            tipo: effectiveOptions?.tipo || 'salida',
+            deltaCajas: -totalMovidoTx,
+            deltaPiezas: -Math.round(totalMovidoTx * ppc),
+            detalle
+          })
+        : current.operacionesAplicadas;
 
-      return {
+      const nextProduct = {
         ...current,
         lotes: lotesActualizados,
         fechaCaducidad: getEarliestActiveExpiry(lotesActualizados),
@@ -971,28 +1198,55 @@ async function modificarStockMultiLote(codigoBarras, cantidadTotal, motivo = 'Re
         fechaActualizacion: ahora,
         actualizadoPor: usuario
       };
+      if (nextAppliedOps) {
+        nextProduct.operacionesAplicadas = nextAppliedOps;
+      }
+      return nextProduct;
     }, (error, committed, snapshot) => {
+      const nuevoValor = snapshot && typeof snapshot.val === 'function' ? snapshot.val() : null;
+      const serverOpMeta = opKey ? nuevoValor?.operacionesAplicadas?.[opKey] : null;
+      if (!error && !committed && (abortedReason === 'ALREADY_APPLIED' || Boolean(serverOpMeta))) {
+        const opMeta = serverOpMeta || existingOpMeta;
+        if (nuevoValor && typeof sincronizarProductoEnMemoria === 'function') {
+          sincronizarProductoEnMemoria(safeCode, nuevoValor, { operationId: opKey });
+        }
+        const cachedDetalle = Array.isArray(opMeta?.detalle) ? opMeta.detalle : [];
+        const cachedMovido = (opMeta && opMeta.deltaCajas !== undefined && opMeta.deltaCajas !== null)
+          ? parseFloat(Math.abs(Number(opMeta.deltaCajas)).toFixed(2))
+          : cantidadSolicitada;
+        return resolve({
+          success: true,
+          alreadyApplied: true,
+          id: safeCode,
+          detalle: cachedDetalle,
+          totalMovido: cachedMovido,
+          cantidadSolicitada,
+          stockFinal: nuevoValor?.stockTotal ?? 0,
+          producto: nuevoValor,
+          motivo: motivoText
+        });
+      }
       if (error) return reject(error);
       if (!committed) {
         return reject(new Error('Stock total insuficiente. Disponible: ' + stockDisponible + ', Requerido: ' + cantidadSolicitada));
       }
-      const nuevoValor = snapshot && typeof snapshot.val === 'function' ? snapshot.val() : null;
       if (nuevoValor && typeof sincronizarProductoEnMemoria === 'function') {
-        sincronizarProductoEnMemoria(safeCode, nuevoValor);
+        sincronizarProductoEnMemoria(safeCode, nuevoValor, opKey ? { operationId: opKey } : {});
       }
-      resolve(snapshot);
+      const totalMovido = parseFloat(detalleConfirmado.reduce((sum, lote) => sum + lote.tomado, 0).toFixed(2));
+      resolve({
+        success: true,
+        alreadyApplied: false,
+        id: safeCode,
+        detalle: detalleConfirmado,
+        totalMovido,
+        cantidadSolicitada,
+        stockFinal: nuevoValor?.stockTotal ?? 0,
+        producto: nuevoValor,
+        motivo: motivoText
+      });
     });
   });
-
-  const totalMovido = detalleConfirmado.reduce((sum, lote) => sum + lote.tomado, 0);
-  return {
-    success: true,
-    detalle: detalleConfirmado,
-    totalMovido,
-    cantidadSolicitada,
-    stockFinal: committedSnapshot.val().stockTotal,
-    motivo
-  };
 }
 
 // ============================================================
@@ -1006,18 +1260,21 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
   if (!safeCode) throw new Error('Código inválido');
 
   const productRef = firebase.database().ref('productos/' + det + '/' + safeCode);
+  await prefetchProductSnapshot(productRef, 10000);
+
   const ahora = firebase.database.ServerValue.TIMESTAMP;
   const usuario = firebase.auth().currentUser?.email || 'sistema';
   const RECEPTION = window.INVENTORY_CORE.RECEPTION_WAREHOUSE;
+  const normFn = window.normalizarNombreBodega || (typeof normalizarNombreBodega === 'function' ? normalizarNombreBodega : (b => String(b || '').trim()));
 
   return new Promise((resolve, reject) => {
     let moved = 0;
     productRef.transaction((currentProduct) => {
-      const current = currentProduct;
-      if (!current || !current.lotes || typeof current.lotes !== 'object') {
+      moved = 0;
+      if (!currentProduct || !currentProduct.lotes || typeof currentProduct.lotes !== 'object') {
         return undefined;
       }
-
+      const current = { ...currentProduct };
       const lotes = JSON.parse(JSON.stringify(current.lotes));
       const loteDest = lotes[loteDestinoId];
       if (!loteDest) return undefined;
@@ -1026,7 +1283,7 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
       if (!lotes[targetLoteOrigId] || (parseFloat(lotes[targetLoteOrigId].stock) || 0) <= 0) {
         const fallbackId = Object.keys(lotes).find(k => {
           const l = lotes[k];
-          return l && l.bodega === RECEPTION && (parseFloat(l.stock) || 0) > 0;
+          return l && normFn(l.bodega || l.ubicacion).toLowerCase() === RECEPTION.toLowerCase() && (parseFloat(l.stock) || 0) > 0;
         });
         if (fallbackId) targetLoteOrigId = fallbackId;
       }
@@ -1076,7 +1333,11 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
       } else if (!committed) {
         resolve({ committed: false, moved: 0, code: 'STOCK_RECEPCION_INSUFICIENTE_O_CONFLICTO' });
       } else {
-        resolve({ committed: true, moved, code: null, snapshot: snapshot.val() });
+        const snapshotVal = snapshot && typeof snapshot.val === 'function' ? snapshot.val() : null;
+        if (snapshotVal && typeof sincronizarProductoEnMemoria === 'function') {
+          sincronizarProductoEnMemoria(safeCode, snapshotVal);
+        }
+        resolve({ committed: true, moved, code: null, snapshot: snapshotVal });
       }
     });
   });
@@ -1093,19 +1354,21 @@ async function reubicarStockAuditoria({ codigoBarras, bodegaDestino, cajasContad
   if (!safeCode) throw new Error('Código inválido');
 
   const conteoFinal = Math.max(0, parseFloat(cajasContadas) || 0);
-  const normFn = window.normalizarNombreBodega || (b => String(b || '').trim());
+  const normFn = window.normalizarNombreBodega || (typeof normalizarNombreBodega === 'function' ? normalizarNombreBodega : (b => String(b || '').trim()));
   const bDestNorm = normFn(bodegaDestino);
   const RECEPTION = window.INVENTORY_CORE?.RECEPTION_WAREHOUSE || "📥 Recepción";
   const ahora = firebase.database.ServerValue.TIMESTAMP;
   const usuario = firebase.auth().currentUser?.email || 'sistema';
 
   const productRef = firebase.database().ref(`productos/${det}/${safeCode}`);
+  await prefetchProductSnapshot(productRef, 10000);
   let auditoriaMetadata = {};
 
   return new Promise((resolve, reject) => {
     productRef.transaction((currentProduct) => {
-      const current = currentProduct;
-      if (!current) return undefined;
+      auditoriaMetadata = {};
+      if (!currentProduct || typeof currentProduct !== 'object') return undefined;
+      const current = { ...currentProduct };
 
       const lotes = current.lotes && typeof current.lotes === 'object' ? JSON.parse(JSON.stringify(current.lotes)) : {};
       const targetFecha = (fechaCaducidad || '').trim();
@@ -1114,40 +1377,33 @@ async function reubicarStockAuditoria({ codigoBarras, bodegaDestino, cajasContad
       if (!destKey || !lotes[destKey]) {
         const matched = Object.keys(lotes).find(k => {
           const l = lotes[k];
-          return l && normFn(l.bodega).toLowerCase() === bDestNorm.toLowerCase() && (l.fechaCaducidad || '').trim() === targetFecha;
+          return l && normFn(l.bodega || l.ubicacion).toLowerCase() === bDestNorm.toLowerCase() && (l.fechaCaducidad || '').trim() === targetFecha;
         });
-        destKey = matched || generarLoteId(bodegaDestino, targetFecha);
+        destKey = matched || loteDestinoId || generarLoteId(bDestNorm, targetFecha);
       }
 
       if (!lotes[destKey]) {
-        lotes[destKey] = { bodega: bodegaDestino, fechaCaducidad: targetFecha, stock: 0, actualizado: ahora };
+        lotes[destKey] = { bodega: bDestNorm, fechaCaducidad: targetFecha, stock: 0, actualizado: ahora };
       }
 
-      // Calcular el stock TOTAL actual de la bodega destino
-      let stockDestActual = 0;
-      Object.keys(lotes).forEach(k => {
-        const l = lotes[k];
-        if (l && normFn(l.bodega).toLowerCase() === bDestNorm.toLowerCase()) {
-          stockDestActual += parseFloat(l.stock) || 0;
-        }
-      });
-
-      const delta = conteoFinal - stockDestActual;
+      // Calcular el stock previo estrictamente del lote objetivo auditado (sin tocar lotes hermanos)
+      const stockDestActual = parseFloat(lotes[destKey].stock) || 0;
+      const delta = parseFloat((conteoFinal - stockDestActual).toFixed(2));
       let pendienteReubicar = delta;
       let totalTomado = 0;
       const movimientosDetalle = [];
 
-      // Si necesitamos más cajas (delta positivo), SOLO tomamos de Recepción
+      // Si necesitamos más cajas (delta positivo), SOLO tomamos de Recepción (excluyendo el propio destKey)
       if (delta > 0.0001) {
         const lotesOrigen = Object.entries(lotes)
           .filter(([k, l]) => {
-            if (!l) return false;
+            if (!l || k === destKey) return false;
             // REGLA DE ORO: Solo se permite robar stock de "Recepción"
-            const esRecepcion = normFn(l.bodega).toLowerCase() === RECEPTION.toLowerCase();
+            const esRecepcion = normFn(l.bodega || l.ubicacion).toLowerCase() === RECEPTION.toLowerCase();
             return esRecepcion && (parseFloat(l.stock) || 0) > 0.0001;
           })
           .map(([k, l]) => ({
-            loteId: k, bodega: l.bodega, fechaCaducidad: l.fechaCaducidad || '',
+            loteId: k, bodega: normFn(l.bodega || l.ubicacion), fechaCaducidad: l.fechaCaducidad || '',
             stock: parseFloat(l.stock) || 0,
             mismaCaducidad: (l.fechaCaducidad || '').trim() === targetFecha
           }))
@@ -1166,7 +1422,7 @@ async function reubicarStockAuditoria({ codigoBarras, bodegaDestino, cajasContad
           if (nuevoStockOrig <= 0.001) {
             delete lotes[orig.loteId];
           } else {
-            lotes[orig.loteId] = { ...lotes[orig.loteId], stock: nuevoStockOrig, actualizado: ahora };
+            lotes[orig.loteId] = { ...lotes[orig.loteId], bodega: orig.bodega, stock: nuevoStockOrig, actualizado: ahora };
           }
           movimientosDetalle.push({ desdeBodega: orig.bodega, loteId: orig.loteId, cantidad: aTomar });
           pendienteReubicar = parseFloat((pendienteReubicar - aTomar).toFixed(2));
@@ -1174,25 +1430,14 @@ async function reubicarStockAuditoria({ codigoBarras, bodegaDestino, cajasContad
         }
       }
 
-      // CONSOLIDAR (AG-02): conservar los lotes de ESTA bodega con fecha distinta
-      // (no se borran); solo se eliminan residuales vacíos. El lote destino se
-      // ajusta para que el total absoluto de la bodega siga siendo conteoFinal.
-      let stockOtrosLotesBodegaDest = 0;
-      Object.keys(lotes).forEach(k => {
-        const l = lotes[k];
-        if (l && normFn(l.bodega).toLowerCase() === bDestNorm.toLowerCase() && k !== destKey) {
-          const s = parseFloat(l.stock) || 0;
-          if (s > 0) {
-            stockOtrosLotesBodegaDest += s;
-          } else {
-            delete lotes[k];
-          }
-        }
-      });
-
-      // Sobrescribir con el conteo final absoluto, restando lo conservado
-      const stockDestFinal = Math.max(0, parseFloat((conteoFinal - stockOtrosLotesBodegaDest).toFixed(2)));
-      lotes[destKey] = { ...lotes[destKey], stock: stockDestFinal, actualizado: ahora, fechaCaducidad: targetFecha };
+      const resolvedDestFecha = targetFecha || (lotes[destKey].fechaCaducidad || '');
+      lotes[destKey] = {
+        ...lotes[destKey],
+        bodega: bDestNorm,
+        stock: parseFloat(conteoFinal.toFixed(2)),
+        actualizado: ahora,
+        fechaCaducidad: resolvedDestFecha
+      };
 
       auditoriaMetadata = {
         destLoteId: destKey, cajasContadas: conteoFinal, stockDestinoPrevio: stockDestActual,
@@ -1216,7 +1461,13 @@ async function reubicarStockAuditoria({ codigoBarras, bodegaDestino, cajasContad
     }, (error, committed, snapshot) => {
       if (error) reject(error);
       else if (!committed) reject(new Error('TRANSACCION_AUDITORIA_RECHAZADA'));
-      else resolve({ committed: true, metadata: auditoriaMetadata, snapshot: snapshot.val() });
+      else {
+        const updatedVal = snapshot && typeof snapshot.val === 'function' ? snapshot.val() : null;
+        if (updatedVal && typeof sincronizarProductoEnMemoria === 'function') {
+          sincronizarProductoEnMemoria(safeCode, updatedVal);
+        }
+        resolve({ committed: true, metadata: auditoriaMetadata, snapshot: updatedVal });
+      }
     });
   });
 }
@@ -1292,7 +1543,7 @@ async function cargarInventario() {
       try {
         const productsObject = snapshot.val();
         const recentMutations = window.INVENTORY_STATE._lastLocalMutations || {};
-        const now = Date.now();
+        const now = getEffectiveTimestampMs();
 
         // Limpiar mutaciones locales viejas (> 8000ms)
         Object.keys(recentMutations).forEach(code => {
@@ -1506,7 +1757,6 @@ async function handleAddProductV2(event) {
       (document.getElementById('add-lote-id')?.value && String(document.getElementById('add-lote-id').value).trim()) ||
       (window.EDITING_PRODUCT_ID && String(window.EDITING_PRODUCT_ID).trim()) ||
       null;
-    let isEditApplied = false;
 
     if (editingLoteId) {
       const det = await getCachedDeterminante();
@@ -1518,12 +1768,15 @@ async function handleAddProductV2(event) {
       const usuario = firebase.auth().currentUser?.email || 'sistema';
       const ahora = firebase.database.ServerValue.TIMESTAMP;
       const productRef = firebase.database().ref('productos/' + det + '/' + safeCode);
+      await prefetchProductSnapshot(productRef, 10000);
 
       let loteFound = false;
       let lastComputedEdit = null;
       await new Promise((resolve, reject) => {
         productRef.transaction((currentProduct) => {
-          const current = currentProduct && typeof currentProduct === 'object' ? currentProduct : null;
+          loteFound = false;
+          lastComputedEdit = null;
+          const current = currentProduct && typeof currentProduct === 'object' ? { ...currentProduct } : null;
           if (!current) {
             loteFound = false;
             return undefined;
@@ -1634,7 +1887,7 @@ async function handleAddProductV2(event) {
           if (error) return reject(error);
           if (!committed) {
             if (!loteFound) {
-              return resolve(false);
+              return reject(new Error('El lote a editar no existe o fue eliminado'));
             }
             return reject(new Error('EDICION_NO_CONFIRMADA'));
           }
@@ -1644,16 +1897,10 @@ async function handleAddProductV2(event) {
           }
           resolve(true);
         });
-      }).then((applied) => {
-        isEditApplied = applied;
       });
 
-      if (isEditApplied) {
-        showToast(`✅ ${formData.nombre} actualizado`, 'success');
-      }
-    }
-
-    if (!isEditApplied) {
+      showToast(`✅ ${formData.nombre} actualizado`, 'success');
+    } else {
       await guardarProducto(formData);
       showToast(`✅ ${formData.nombre} guardado en ${rawUbicacion}`, 'success');
     }

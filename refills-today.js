@@ -10,12 +10,14 @@
 
 (function initRefillsTodayModule() {
   const REFILL_TYPES = new Set(['salida', 'entrada_directa_anaquel']);
+  const CONFIRMED_MOVEMENT_TYPES = new Set(['salida', 'entrada_directa_anaquel', 'entrada', 'recepcion']);
   const PENDING_STATES = new Set([
     'pending',
     'stock_confirmado_movimiento_pendiente'
   ]);
   const CANCELLED_STATES = new Set(['cancelled']);
   const CACHE_PREFIX = 'aguila_refills_today_';
+  const RECON_ACK_PREFIX = 'aguila_reconciled_ops_';
   const MAX_REASONABLE_BOXES = 100000;
   const CLOCK_SKEW_WARN_MS = 5 * 60 * 1000;
   const INVENTORY_HOOK_DEBOUNCE_MS = 250;
@@ -472,6 +474,7 @@
     const items = [];
     const pendientes = [];
     const piecesByCode = new Map();
+    const confirmedTimestampsByCode = new Map();
 
     list.forEach((mov, idx) => {
       if (!isMovementToday(mov, todayStr)) return;
@@ -486,11 +489,26 @@
           productoCodigo: String(mov.productoCodigo || mov.codigoBarra || '').trim(),
           cajasSolicitadas: roundBoxes(mov.cajasMovidas ?? mov.cajasSolicitadas ?? 0),
           hora: formatRefillHour(mov),
+          timestampMs: extractTimestampMs(mov),
           requiereReconciliacion: needsReview,
           reintentable: !needsReview,
-          estado: needsReview ? 'Por verificar' : 'Pendiente de confirmar'
+          estado: needsReview ? 'Por verificar' : 'Pendiente de confirmar',
+          posteriorConfirmedCount: 0
         });
         return;
+      }
+
+      const movTipo = String(mov.tipo || '').trim();
+      const movEstado = String(mov.estadoOperacion || '').trim();
+      if (!CANCELLED_STATES.has(movEstado) && movTipo !== 'cancelado' && movTipo !== 'fallido'
+        && (movEstado === 'confirmed' || CONFIRMED_MOVEMENT_TYPES.has(movTipo))) {
+        const confCode = normalizeCode(mov.productoCodigo || mov.codigoBarra || '');
+        if (confCode) {
+          const confTs = extractTimestampMs(mov);
+          const arr = confirmedTimestampsByCode.get(confCode) || [];
+          arr.push(confTs);
+          confirmedTimestampsByCode.set(confCode, arr);
+        }
       }
 
       if (!isRefillMovement(mov)) return;
@@ -561,12 +579,21 @@
       }
     });
 
+    pendientes.forEach((p) => {
+      if (!p || p.reintentable) return;
+      const pCode = normalizeCode(p.productoCodigo);
+      const timestamps = pCode ? (confirmedTimestampsByCode.get(pCode) || []) : [];
+      p.posteriorConfirmedCount = p.timestampMs
+        ? timestamps.filter((ts) => ts >= p.timestampMs).length
+        : timestamps.length;
+    });
+
     items.sort((a, b) => b.timestampMs - a.timestampMs);
 
     const totalCajas = roundBoxes(items.reduce((sum, item) => sum + item.cajasMovidas, 0));
     const totalPiezas = items.reduce((sum, item) => sum + item.piezasMovidas, 0);
     const codigosUnicos = new Set(
-      items.map((item) => normalizeCode(item.productoCodigo)).filter(Boolean)
+      items.map((item) => normalizeCode(item.productoCodigo) || stripAccents(item.productoNombre)).filter(Boolean)
     );
 
     return {
@@ -796,19 +823,63 @@
     return `${CACHE_PREFIX}${det || 'default'}_${todayStr}`;
   }
 
+  function getReconAckKey(det, todayStr = getTodayLocalStr()) {
+    return `${RECON_ACK_PREFIX}${det || 'default'}_${todayStr}`;
+  }
+
   function pruneOldOfflineCaches(activeTodayStr = getTodayLocalStr()) {
     try {
       if (typeof localStorage === 'undefined' || typeof localStorage.length !== 'number') return;
       const toRemove = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
-        if (key && key.startsWith(CACHE_PREFIX) && !key.endsWith(`_${activeTodayStr}`)) {
+        if (!key) continue;
+        const isManaged = key.startsWith(CACHE_PREFIX) || key.startsWith(RECON_ACK_PREFIX);
+        if (isManaged && !key.endsWith(`_${activeTodayStr}`)) {
           toRemove.push(key);
         }
       }
       toRemove.forEach((k) => localStorage.removeItem(k));
     } catch (_) {
       // Ignorar restricciones de almacenamiento
+    }
+  }
+
+  function readAcknowledgedReconOps(det, todayStr = getTodayLocalStr()) {
+    if (!det || typeof localStorage === 'undefined') return new Set();
+    try {
+      const raw = localStorage.getItem(getReconAckKey(det, todayStr));
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return new Set(parsed.map(String));
+      if (parsed && typeof parsed === 'object') return new Set(Object.keys(parsed));
+      return new Set();
+    } catch (_) {
+      return new Set();
+    }
+  }
+
+  function acknowledgeReconciliationOp(det, todayStr, opId, meta = {}) {
+    if (!det || !opId || typeof localStorage === 'undefined') return false;
+    try {
+      pruneOldOfflineCaches(todayStr);
+      const key = getReconAckKey(det, todayStr);
+      let current = {};
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          current = parsed;
+        }
+      }
+      current[String(opId)] = {
+        acknowledgedAt: Date.now(),
+        codigo: String(meta?.codigo || '').trim()
+      };
+      localStorage.setItem(key, JSON.stringify(current));
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -882,8 +953,7 @@
 
     try {
       const offsetRef = firebase.database().ref('.info/serverTimeOffset');
-      state._offsetSubscribed = true;
-      offsetRef.on('value', (snap) => {
+      const onOffsetValue = (snap) => {
         const offset = Number(snap.val()) || 0;
         const prevDate = state.lastRenderedDate;
         state.serverTimeOffsetMs = offset;
@@ -892,7 +962,18 @@
         if (prevDate && newDate !== prevDate) {
           checkRefillsTodayRollover();
         }
-      });
+      };
+      state._offsetSubscribed = true;
+      offsetRef.on('value', onOffsetValue);
+
+      const unsubOffset = () => {
+        try { offsetRef.off('value', onOffsetValue); } catch (_) {}
+        state._offsetSubscribed = false;
+      };
+      state._offsetUnsubscribe = unsubOffset;
+      if (window.LISTENERS_MANAGER && typeof window.LISTENERS_MANAGER.register === 'function') {
+        window.LISTENERS_MANAGER.register('refills_today_offset_listener', unsubOffset);
+      }
     } catch (_) {
       state._offsetSubscribed = false;
     }
@@ -1200,6 +1281,17 @@
             renderRefillsTodayUI(report);
             triggerAutoRetryIfNeeded(report, 'open_today');
           }
+          const analyticsDet = window.ANALYTICS_STATE?.determinante || window.ANALYTICS_STATE?._lastLoadedDeterminante;
+          if (!analyticsDet || analyticsDet === det) {
+            if (typeof window.recalcularMetricasLocales === 'function') {
+              window.recalcularMetricasLocales();
+            } else if (typeof window.procesarMetricas === 'function') {
+              window.procesarMetricas(activeTodayStr);
+            }
+            if (window.APP_STATE?.activeTab === 'analytics' && typeof window.renderAnalyticsUI === 'function') {
+              window.renderAnalyticsUI();
+            }
+          }
           if (typeof window.refreshAnalyticsRefillDropdown === 'function') {
             window.refreshAnalyticsRefillDropdown();
           }
@@ -1385,8 +1477,14 @@
     const report = reportInput || window.REFILLS_TODAY_STATE.lastReport || buildRefillsTodayReport();
     syncBadgesAndCounters(report);
 
-    const { hechos, faltan, determinante, fechaHeader, clockSkewDetected } = report;
+    const { hechos, faltan, determinante, fechaHeader, clockSkewDetected, todayStr } = report;
     const state = window.REFILLS_TODAY_STATE;
+    const activeDet = determinante || getActiveDeterminanteSync();
+    const ackSet = readAcknowledgedReconOps(activeDet, todayStr || getTodayLocalStr());
+    const retryablePendientes = (hechos.pendientes || []).filter((p) => p && p.reintentable);
+    const reconPendientes = (hechos.pendientes || []).filter(
+      (p) => p && !p.reintentable && (!p.operationId || !ackSet.has(p.operationId))
+    );
     const filter = state.missingFilter || 'actionable';
     const filteredMissing = filterMissingItems(faltan, filter, state.searchTerm || '');
 
@@ -1422,11 +1520,11 @@
           </div>
         ` : ''}
 
-        ${hechos.pendientes.length > 0 ? `
+        ${retryablePendientes.length > 0 ? `
           <div style="margin-bottom: 14px; padding: 12px; border-radius: 12px; background: rgba(245, 158, 11, 0.14); border-left: 4px solid var(--warning); font-size: 12px; color: var(--text);">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
               <strong style="font-size: 13px; color: var(--warning);">
-                ⏳ ${hechos.pendientes.length} movimiento(s) pendiente(s) de red hoy
+                ⏳ ${retryablePendientes.length} movimiento(s) pendiente(s) de red hoy
               </strong>
               <button type="button" id="btn-retry-pending-refills" class="warning"
                 ${state.isRetryingPending ? 'disabled' : ''}
@@ -1437,11 +1535,42 @@
             <div style="color: var(--muted); font-weight: 600; margin-bottom: 6px;">
               No vuelvas a escanearlos hasta confirmar conexión:
             </div>
-            ${hechos.pendientes.map((p) => `
+            ${retryablePendientes.map((p) => `
               <div style="font-weight: 700; padding: 2px 0;">
                 • ${escapeText(p.productoNombre)} (${formatDisplayNumber(p.cajasSolicitadas)} caj · ${escapeText(p.hora)} · ${escapeText(p.estado)})
               </div>
             `).join('')}
+          </div>
+        ` : ''}
+
+        ${reconPendientes.length > 0 ? `
+          <div id="refills-today-reconciliation-banner" style="margin-bottom: 14px; padding: 12px; border-radius: 12px; background: rgba(239, 68, 68, 0.10); border-left: 4px solid var(--error, #dc2626); font-size: 12px; color: var(--text);">
+            <div style="font-weight: 800; font-size: 13px; color: var(--error, #dc2626); margin-bottom: 4px;">
+              ⚠️ ${reconPendientes.length} movimiento(s) por verificar (no reintentable)
+            </div>
+            <div style="color: var(--muted); font-weight: 600; margin-bottom: 8px;">
+              El registro no se completó en la nube pero el stock ya pudo haberse actualizado. No se reintentará automáticamente; revisa existencias físicas y márcalo verificado:
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+              ${reconPendientes.map((p) => {
+                const hint = p.posteriorConfirmedCount > 0
+                  ? ` · ${p.posteriorConfirmedCount} movimiento(s) confirmado(s) después`
+                  : '';
+                return `
+                  <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 8px; border-radius: 8px; background: var(--surface-dim); border: 1px solid var(--border);">
+                    <div style="font-weight: 700; flex: 1; min-width: 160px;">
+                      • ${escapeText(p.productoNombre)} (${formatDisplayNumber(p.cajasSolicitadas)} caj · ${escapeText(p.hora)} · ${escapeText(p.estado)}${escapeText(hint)})
+                    </div>
+                    ${p.operationId ? `
+                      <button type="button" data-ack-recon-id="${escapeText(p.operationId)}" data-ack-recon-code="${escapeText(p.productoCodigo)}" class="secondary"
+                        style="min-height: 32px; padding: 4px 10px; font-size: 11px; font-weight: 800; border-radius: 8px; flex-shrink: 0;">
+                        ✓ Marcar verificado
+                      </button>
+                    ` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
           </div>
         ` : ''}
 
@@ -1661,6 +1790,17 @@
         };
       }
       if (total === 0) {
+        const currentReport = window.REFILLS_TODAY_STATE.lastReport || report;
+        const currentAck = readAcknowledgedReconOps(activeDet, currentReport?.todayStr || getTodayLocalStr());
+        const remainingRecon = (currentReport?.hechos?.pendientes || []).filter(
+          (p) => p && !p.reintentable && (!p.operationId || !currentAck.has(p.operationId))
+        );
+        if (remainingRecon.length > 0) {
+          return {
+            message: 'ℹ️ Sin pendientes de red; revisa los avisos "Por verificar"',
+            type: 'info'
+          };
+        }
         return {
           message: '✅ No hay pendientes de hoy por reintentar',
           type: 'info'
@@ -1703,6 +1843,19 @@
           renderRefillsTodayUI(window.REFILLS_TODAY_STATE.lastReport || report);
         }
       }
+    });
+
+    container.querySelectorAll('[data-ack-recon-id]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const opId = btn.getAttribute('data-ack-recon-id');
+        const code = btn.getAttribute('data-ack-recon-code') || '';
+        if (!opId) return;
+        acknowledgeReconciliationOp(activeDet, todayStr || getTodayLocalStr(), opId, { codigo: code });
+        renderRefillsTodayUI(window.REFILLS_TODAY_STATE.lastReport || report);
+        if (typeof window.showToast === 'function') {
+          window.showToast('✓ Aviso marcado como verificado en este dispositivo', 'info');
+        }
+      });
     });
 
     container.querySelectorAll('[data-missing-filter]').forEach((btn) => {
