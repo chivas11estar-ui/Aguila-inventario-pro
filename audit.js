@@ -62,9 +62,12 @@ function resumenOtrasBodegasAudit(producto, bodegaActual) {
     const bodega = getNormalizedLoteWarehouse(l);
     const stock = parseFloat(l.stock) || 0;
     if (!bodega || bodega.toLowerCase() === actualKey || stock <= 0) return;
-    porBodega[bodega] = Math.round(((porBodega[bodega] || 0) + stock) * 100) / 100;
+    if (!porBodega[bodega]) porBodega[bodega] = { stock: 0, fechas: new Set(), pendiente: false };
+    porBodega[bodega].stock = Math.round((porBodega[bodega].stock + stock) * 100) / 100;
+    porBodega[bodega].fechas.add(String(l.fechaCaducidad || '').trim());
+    if (l.pendienteVerificar) porBodega[bodega].pendiente = true;
   });
-  return Object.entries(porBodega).map(([bodega, stock]) => ({ bodega, stock }));
+  return Object.entries(porBodega).map(([bodega, v]) => ({ bodega, stock: v.stock, fechas: [...v.fechas], pendiente: v.pendiente }));
 }
 
 function htmlOtrasBodegasAudit(producto, bodegaActual) {
@@ -79,7 +82,7 @@ function htmlOtrasBodegasAudit(producto, bodegaActual) {
 
 // Pregunta UNA vez, solo con excedente y bodega origen candidata (sin Recepción:
 // esa se sigue consumiendo como hasta hoy). Devuelve {decision, origen} o null si cancela.
-function pedirDecisionExcedenteAudit({ nombre, excedente, candidatas }) {
+function pedirDecisionExcedenteAudit({ nombre, excedente, candidatas, fechaConteo = '' }) {
   return new Promise((resolve) => {
     const info = document.getElementById('audit-stock-info');
     if (!info) { resolve({ decision: 'pendiente', origen: null }); return; }
@@ -90,7 +93,7 @@ function pedirDecisionExcedenteAudit({ nombre, excedente, candidatas }) {
         <strong style="color:#9a3412;">Contaste ${escapeAuditHtml(excedente)} cjs de más de ${escapeAuditHtml(nombre || 'este producto')}.</strong>
         <div style="font-size:13px;color:#9a3412;margin:6px 0;">¿De dónde salieron?</div>
         <div style="display:flex;flex-direction:column;gap:6px;">
-          ${candidatas.map(c => `<button type="button" class="audit-decision-btn" data-decision="traslado" data-origen="${escapeAuditHtml(c.bodega)}" style="padding:10px;border-radius:8px;border:2px solid #fdba74;background:#ffedd5;cursor:pointer;text-align:left;">🔄 Vino de ${escapeAuditHtml(c.bodega)} (${escapeAuditHtml(c.stock)} cjs ahí)</button>`).join('')}
+          ${candidatas.map(c => { const mismatch = fechaConteo && Array.isArray(c.fechas) && c.fechas.length > 0 && !c.fechas.includes(fechaConteo); return `<button type="button" class="audit-decision-btn" data-decision="traslado" data-origen="${escapeAuditHtml(c.bodega)}" style="padding:10px;border-radius:8px;border:2px solid #fdba74;background:#ffedd5;cursor:pointer;text-align:left;">🔄 Vino de ${escapeAuditHtml(c.bodega)} (${escapeAuditHtml(c.stock)} cjs ahí)${mismatch ? '<br><small>⚠️ Otra caducidad ahí: no se descontará de esa bodega</small>' : ''}</button>`; }).join('')}
           <button type="button" class="audit-decision-btn" data-decision="adicional" style="padding:10px;border-radius:8px;border:2px solid #bae6fd;background:#f0f9ff;cursor:pointer;text-align:left;">➕ Es adicional (mercancía nueva)</button>
           <button type="button" class="audit-decision-btn" data-decision="pendiente" style="padding:10px;border-radius:8px;border:2px solid #e5e7eb;background:#f9fafb;cursor:pointer;text-align:left;">⏳ Pendiente (revisar después)</button>
           <button type="button" class="audit-decision-btn" data-decision="cancelar" style="padding:8px;border-radius:8px;border:1px solid #e5e7eb;background:transparent;cursor:pointer;">Cancelar</button>
@@ -805,7 +808,7 @@ async function registrarConteo() {
     let decisionExcedente = null;
     let origenTraslado = null;
     if (candidatas.length > 0) {
-      const eleccion = await pedirDecisionExcedenteAudit({ nombre: currentAuditProduct.nombre, excedente, candidatas });
+      const eleccion = await pedirDecisionExcedenteAudit({ nombre: currentAuditProduct.nombre, excedente, candidatas, fechaConteo: fechaCad });
       if (!eleccion) { showToast('Conteo cancelado, no se registró nada', 'info'); return; }
       decisionExcedente = eleccion.decision;
       origenTraslado = eleccion.origen;
@@ -1170,7 +1173,7 @@ async function saveQuickAudit() {
         let decisionItem = null;
         let origenItem = null;
         if (candidatasItem.length > 0) {
-          const eleccion = await pedirDecisionExcedenteAudit({ nombre: item.nombre, excedente: excedenteItem, candidatas: candidatasItem });
+          const eleccion = await pedirDecisionExcedenteAudit({ nombre: item.nombre, excedente: excedenteItem, candidatas: candidatasItem, fechaConteo: item.fechaCaducidad || '' });
           if (!eleccion) { failCount++; continue; }
           decisionItem = eleccion.decision;
           origenItem = eleccion.origen;
@@ -1374,14 +1377,20 @@ function recordAuditSessionItem({ codigo, nombre, marca, bodega, stockPrevio, co
       conteosPorBodega: {},
       stockSistemaInicial: stockPrevio,
       totalReubicado: 0,
-      totalExcedenteNeto: 0
+      totalExcedenteNeto: 0,
+      excedentePorBodega: {},
+      reubicadoPorBodega: {}
     };
   }
 
   const item = auditSessionDifferences[codigo];
   item.conteosPorBodega[bodega] = contado;
-  item.totalReubicado += (reubicado || 0);
-  item.totalExcedenteNeto += (excedenteNeto || 0);
+  item.excedentePorBodega = item.excedentePorBodega || {};
+  item.reubicadoPorBodega = item.reubicadoPorBodega || {};
+  item.excedentePorBodega[bodega] = excedenteNeto || 0;
+  item.reubicadoPorBodega[bodega] = reubicado || 0;
+  item.totalReubicado = Object.values(item.reubicadoPorBodega).reduce((a, b) => a + b, 0);
+  item.totalExcedenteNeto = Object.values(item.excedentePorBodega).reduce((a, b) => a + b, 0);
 
   // Actualizar contadores visuales en la tarjeta superior
   const totalAuditadas = Object.values(auditSessionDifferences)

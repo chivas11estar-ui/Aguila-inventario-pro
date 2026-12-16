@@ -1434,7 +1434,7 @@ function aplicarConteoAuditoria(currentProduct, opts, deps) {
     tomarDe(origenes);
   }
 
-  lotes[destKey] = { ...lotes[destKey], bodega: bDestNorm, stock: parseFloat(conteoFinal.toFixed(2)), actualizado: ahora, fechaCaducidad: targetFecha };
+  lotes[destKey] = { ...lotes[destKey], bodega: bDestNorm, stock: parseFloat(conteoFinal.toFixed(2)), actualizado: ahora, fechaCaducidad: targetFecha, pendienteVerificar: decision === 'pendiente' };
   const metadata = {
     destLoteId: destKey, cajasContadas: conteoFinal, stockDestinoPrevio: stockDestActual,
     cajasReubicadas: totalTomado, cajasTrasladadas,
