@@ -288,11 +288,10 @@ async function handleRegister(e) {
 
   const email = document.getElementById('register-email')?.value.trim();
   const password = document.getElementById('register-password')?.value;
-  const inviteCode = document.getElementById('register-invite-code')?.value.trim();
   const promoterName = document.getElementById('register-promoter-name')?.value.trim();
   const rawDeterminante = document.getElementById('register-determinante')?.value;
 
-  if (!email || !password || !inviteCode || !promoterName) {
+  if (!email || !password || !promoterName) {
     isRegistering = false;
     showToast('❌ Completa todos los campos', 'error');
     return;
@@ -338,7 +337,6 @@ async function handleRegister(e) {
       const regResult = await window.AuthLoginModule.registerWithDeterminante(
         email,
         password,
-        inviteCode,
         promoterName,
         determinante
       );
@@ -360,7 +358,6 @@ async function handleRegister(e) {
       const profileData = {
         email: email.toLowerCase(),
         nombrePromotor: promoterName,
-        codigoInvitacion: inviteCode,
         determinante: determinante,
         determinantes: {
           [determinante]: true
@@ -408,7 +405,7 @@ async function handleRegister(e) {
         await firebase.auth().signOut();
       } catch (_) {}
       if ((error.message && error.message.includes('PERMISSION_DENIED')) || error.code === 'PERMISSION_DENIED') {
-        showToast('❌ Código de acceso inválido', 'error');
+        showToast('❌ Error al guardar perfil en base de datos', 'error');
       } else {
         showToast('❌ Error al guardar perfil en base de datos', 'error');
       }

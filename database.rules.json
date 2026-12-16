@@ -2,16 +2,10 @@
   "rules": {
     ".read": false,
     ".write": false,
-    "invitaciones": {
-      "$codigo": {
-        ".read": "auth != null",
-        ".write": false
-      }
-    },
     "usuarios": {
       "$uid": {
         ".read": "auth != null && auth.uid == $uid",
-        ".write": "auth != null && auth.uid == $uid && newData.exists() && (data.exists() || root.child('invitaciones').child(newData.child('codigoInvitacion').val()).exists())"
+        ".write": "auth != null && auth.uid == $uid && newData.exists()"
       }
     },
     "productos": {

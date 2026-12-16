@@ -142,7 +142,7 @@ function getFriendlyAuthError(error) {
     'auth/operation-not-allowed': 'El registro no esta habilitado en Firebase.',
     'auth/too-many-requests': 'Demasiados intentos fallidos. Espera unos minutos e intenta de nuevo.',
     'auth/network-request-failed': 'No se pudo conectar. Revisa tu internet e intenta de nuevo.',
-    PERMISSION_DENIED: 'Codigo de acceso invalido.',
+    PERMISSION_DENIED: 'Error al guardar el perfil.',
     FIREBASE_AUTH_UNAVAILABLE: 'El servicio de autenticacion no esta disponible.',
     FIREBASE_DATABASE_UNAVAILABLE: 'La base de datos no esta disponible.'
   };
@@ -339,14 +339,13 @@ async function loginWithDeterminante(email, password, determinante = '') {
  *
  * @param {string} email - Correo electronico.
  * @param {string} password - Contrasena, minimo 6 caracteres.
- * @param {string} inviteCode - Codigo de acceso provisto por admin.
  * @param {string} promoterName - Nombre del promotor.
  * @param {string} determinante - Determinante de tienda (3 a 8 caracteres alfanumericos).
  * @returns {Promise<{success: boolean, user?: object, error?: string}>} Resultado seguro para UI.
  */
 let activeRegisterPromise = null;
 
-async function registerWithDeterminante(email, password, inviteCode, promoterName, determinante) {
+async function registerWithDeterminante(email, password, promoterName, determinante) {
   if (activeRegisterPromise) {
     console.warn('⚠️ registerWithDeterminante concurrente detectado, reutilizando promesa en curso.');
     return activeRegisterPromise;
@@ -365,9 +364,6 @@ async function registerWithDeterminante(email, password, inviteCode, promoterNam
       return { success: false, error: 'La contrasena debe tener al menos 6 caracteres.' };
     }
 
-    if (!inviteCode || typeof inviteCode !== 'string' || !inviteCode.trim()) {
-      return { success: false, error: 'Ingresa un codigo de acceso valido.' };
-    }
 
     if (!promoterName || typeof promoterName !== 'string' || !promoterName.trim()) {
       return { success: false, error: 'Ingresa el nombre del promotor.' };
@@ -406,7 +402,6 @@ async function registerWithDeterminante(email, password, inviteCode, promoterNam
       const profileData = {
         email: normalizedEmail,
         nombrePromotor: promoterName.trim(),
-        codigoInvitacion: inviteCode.trim(),
         determinante: normalizedDeterminante,
         determinantes: {
           [normalizedDeterminante]: true
@@ -452,7 +447,7 @@ async function registerWithDeterminante(email, password, inviteCode, promoterNam
       clearSession();
       logAuthError('registerWithDeterminante', error);
       if ((error.message && error.message.includes('PERMISSION_DENIED')) || error.code === 'PERMISSION_DENIED') {
-        return { success: false, error: 'Codigo de acceso invalido.' };
+        return { success: false, error: 'Error al guardar el perfil.' };
       }
       return {
         success: false,

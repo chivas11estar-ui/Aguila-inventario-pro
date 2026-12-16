@@ -552,7 +552,6 @@ async function testRegistrationValidation() {
     const resEmpty = await window.AuthLoginModule.registerWithDeterminante(
       'directo@aguila.com',
       'secreto123',
-      'INVITE',
       'Nombre',
       ''
     );
@@ -562,7 +561,6 @@ async function testRegistrationValidation() {
     const resShort = await window.AuthLoginModule.registerWithDeterminante(
       'directo@aguila.com',
       'secreto123',
-      'INVITE',
       'Nombre',
       'AB'
     );
@@ -610,7 +608,6 @@ async function testRegistrationValidation() {
     const firstReg = await window.AuthLoginModule.registerWithDeterminante(
       'repetido@aguila.com',
       'password123',
-      'INVITE',
       'Original',
       '99922'
     );
@@ -620,7 +617,6 @@ async function testRegistrationValidation() {
     const secondReg = await window.AuthLoginModule.registerWithDeterminante(
       'repetido@aguila.com',
       'password123',
-      'INVITE',
       'Duplicado',
       '99922'
     );
@@ -644,7 +640,6 @@ async function testRegistrationValidation() {
     const res = await window.AuthLoginModule.registerWithDeterminante(
       'invalido@aguila.com',
       'password123',
-      'CODIGO_MALO',
       'Promotor Fallido',
       '99922'
     );
@@ -652,8 +647,8 @@ async function testRegistrationValidation() {
     assert.equal(res.success, false, 'Debe fallar si base de datos rechaza la escritura');
     assert.equal(authUsers.size, 0, 'El usuario en Auth debe ser eliminado si falló la persistencia en RTDB');
     assert.ok(
-      /invalido/i.test(res.error) || /codigo/i.test(res.error),
-      'Debe mostrar mensaje indicando código de acceso inválido'
+      /error|permiso|guardar/i.test(res.error),
+      'Debe mostrar mensaje de error'
     );
     console.log('  ✅ [PASS] Reversión atómica y mensaje claro ante error PERMISSION_DENIED en RTDB.');
   }
@@ -667,14 +662,12 @@ async function testRegistrationValidation() {
       window.AuthLoginModule.registerWithDeterminante(
         'concurrente@aguila.com',
         'password123',
-        'INVITE',
         'Promotor Concurrente',
         '99922'
       ),
       window.AuthLoginModule.registerWithDeterminante(
         'concurrente@aguila.com',
         'password123',
-        'INVITE',
         'Promotor Concurrente',
         '99922'
       )
@@ -740,7 +733,6 @@ async function testRegistrationSuccessAndDirectAccess() {
     const boundary3 = await window.AuthLoginModule.registerWithDeterminante(
       'min3@aguila.com',
       'password123',
-      'INVITE',
       'Promotor Min',
       ' a-b1 '
     );
@@ -753,7 +745,6 @@ async function testRegistrationSuccessAndDirectAccess() {
     const boundary8 = await window.AuthLoginModule.registerWithDeterminante(
       'max8@aguila.com',
       'password123',
-      'INVITE',
       'Promotor Max',
       '1234-5678'
     );
@@ -766,7 +757,6 @@ async function testRegistrationSuccessAndDirectAccess() {
     const diacriticsReg = await window.AuthLoginModule.registerWithDeterminante(
       'acento@aguila.com',
       'password123',
-      'INVITE',
       'Promotor Con Acento',
       'tié-01'
     );
