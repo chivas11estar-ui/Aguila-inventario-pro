@@ -53,6 +53,69 @@ function escapeAuditHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
+// Fase 0/1: stock del producto en otras bodegas y decisión de un toque.
+function resumenOtrasBodegasAudit(producto, bodegaActual) {
+  const actualKey = String(bodegaActual || '').toLowerCase();
+  const porBodega = {};
+  (Array.isArray(producto?.lotes) ? producto.lotes : []).forEach((l) => {
+    if (!l || typeof l !== 'object') return;
+    const bodega = getNormalizedLoteWarehouse(l);
+    const stock = parseFloat(l.stock) || 0;
+    if (!bodega || bodega.toLowerCase() === actualKey || stock <= 0) return;
+    porBodega[bodega] = Math.round(((porBodega[bodega] || 0) + stock) * 100) / 100;
+  });
+  return Object.entries(porBodega).map(([bodega, stock]) => ({ bodega, stock }));
+}
+
+function htmlOtrasBodegasAudit(producto, bodegaActual) {
+  const otras = resumenOtrasBodegasAudit(producto, bodegaActual);
+  if (otras.length === 0) return '';
+  const total = otras.reduce((a, o) => a + o.stock, 0);
+  const detalle = otras.map(o => `${escapeAuditHtml(o.bodega)}: ${escapeAuditHtml(o.stock)}`).join(', ');
+  return `<div class="audit-warehouse-other-notice" style="margin-top:6px;font-size:12px;color:#0369a1;background:#e0f2fe;padding:6px 8px;border-radius:6px;">
+    📍 También registrado en otras bodegas (${escapeAuditHtml(total)} cjs total): ${detalle}.
+  </div>`;
+}
+
+// Pregunta UNA vez, solo con excedente y bodega origen candidata (sin Recepción:
+// esa se sigue consumiendo como hasta hoy). Devuelve {decision, origen} o null si cancela.
+function pedirDecisionExcedenteAudit({ nombre, excedente, candidatas }) {
+  return new Promise((resolve) => {
+    const info = document.getElementById('audit-stock-info');
+    if (!info) { resolve({ decision: 'pendiente', origen: null }); return; }
+    const previo = info.innerHTML;
+    info.style.display = 'block';
+    info.innerHTML = `
+      <div style="padding:12px;background:#fff7ed;border-left:4px solid #f97316;border-radius:8px;">
+        <strong style="color:#9a3412;">Contaste ${escapeAuditHtml(excedente)} cjs de más de ${escapeAuditHtml(nombre || 'este producto')}.</strong>
+        <div style="font-size:13px;color:#9a3412;margin:6px 0;">¿De dónde salieron?</div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          ${candidatas.map(c => `<button type="button" class="audit-decision-btn" data-decision="traslado" data-origen="${escapeAuditHtml(c.bodega)}" style="padding:10px;border-radius:8px;border:2px solid #fdba74;background:#ffedd5;cursor:pointer;text-align:left;">🔄 Vino de ${escapeAuditHtml(c.bodega)} (${escapeAuditHtml(c.stock)} cjs ahí)</button>`).join('')}
+          <button type="button" class="audit-decision-btn" data-decision="adicional" style="padding:10px;border-radius:8px;border:2px solid #bae6fd;background:#f0f9ff;cursor:pointer;text-align:left;">➕ Es adicional (mercancía nueva)</button>
+          <button type="button" class="audit-decision-btn" data-decision="pendiente" style="padding:10px;border-radius:8px;border:2px solid #e5e7eb;background:#f9fafb;cursor:pointer;text-align:left;">⏳ Pendiente (revisar después)</button>
+          <button type="button" class="audit-decision-btn" data-decision="cancelar" style="padding:8px;border-radius:8px;border:1px solid #e5e7eb;background:transparent;cursor:pointer;">Cancelar</button>
+        </div>
+      </div>`;
+    info.querySelectorAll?.('.audit-decision-btn')?.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        info.innerHTML = previo;
+        if (btn.dataset.decision === 'cancelar') resolve(null);
+        else resolve({ decision: btn.dataset.decision, origen: btn.dataset.origen || null });
+      });
+    });
+    info.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  });
+}
+
+function candidatasTrasladoAudit(producto, bodegaActual) {
+  return resumenOtrasBodegasAudit(producto, bodegaActual)
+    .filter(o => !/recepci[oó]n/i.test(o.bodega));
+}
+
+function nuevoOperationIdAudit() {
+  return `aud_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
 // ============================================================
 // NORMALIZACIÓN COHERENTE DE BODEGAS (C2)
 // ============================================================
@@ -501,6 +564,9 @@ async function buscarProductoAudit() {
       return `${escapeAuditHtml(displayBodega)}: ${escapeAuditHtml(l.stock)}`;
     }).join(', ');
 
+    const expiryEl = document.getElementById('audit-expiry-date');
+    if (expiryEl) expiryEl.value = lotesEnBodega.length === 1 ? (lotesEnBodega[0].fechaCaducidad || '') : '';
+
     if (lotesEnBodega.length === 0) {
       currentAuditLoteId = null;
       const info = document.getElementById('audit-stock-info');
@@ -510,7 +576,7 @@ async function buscarProductoAudit() {
         if (stockOtrasBodegas > 0) {
           extraHtml = `<div class="audit-warehouse-other-notice" style="margin-top:6px;font-size:12px;color:#0369a1;background:#e0f2fe;padding:6px 8px;border-radius:6px;">
           📍 Registrado en otras bodegas (${stockOtrasBodegas} cjs total): ${resumenOtras}.<br>
-          <em>Si las moviste aquí, solo cuenta y el sistema las reubicará sin duplicar.</em>
+          <em>Si las moviste aquí, al registrar te preguntará de qué bodega vinieron para no duplicar.</em>
         </div>`;
         }
         info.innerHTML = `
@@ -560,6 +626,7 @@ function renderAuditStockInfo(lote) {
         📍 ${bodega}
         ${fecha ? ` · 📅 Vence: ${fecha}` : ''}
       </span>
+      ${htmlOtrasBodegasAudit(currentAuditProduct, bodega)}
     </div>`;
 }
 
@@ -598,6 +665,7 @@ function renderAuditLoteSelector(lotes) {
         `;
         }).join('')}
       </div>
+      ${htmlOtrasBodegasAudit(currentAuditProduct, currentAuditWarehouse)}
     </div>`;
 
   // Delegación de eventos (evita inline onclick con datos sin escapar).
@@ -621,6 +689,8 @@ window.seleccionarLoteAudit = function(loteId, stock, bodega, fecha) {
     el.style.background = el.dataset.loteId === loteId ? '#eff6ff' : '#f0f9ff';
   });
 
+  const expiryEl = document.getElementById('audit-expiry-date');
+  if (expiryEl) expiryEl.value = fecha || '';
   renderAuditStockInfo({ loteId, stock, bodega, fechaCaducidad: fecha });
   document.getElementById('audit-boxes')?.focus?.();
   showToast(`📅 Lote seleccionado: vence ${fecha || 'sin fecha'}`, 'info');
@@ -726,15 +796,30 @@ async function registrarConteo() {
     if (submitBtn) submitBtn.disabled = true;
 
     const loteDest = currentAuditProduct.lotes?.find(l => l && l.loteId === currentAuditLoteId);
-    const fechaCad = loteDest?.fechaCaducidad || document.getElementById('audit-expiry-date')?.value || '';
+    const fechaCad = document.getElementById('audit-expiry-date')?.value || loteDest?.fechaCaducidad || '';
 
-    // Reubicación Atómica Multibodega (1 sola transacción Firebase)
+    // Fase 1: un toque solo si hay excedente y otra bodega candidata.
+    const stockPrevioDest = parseFloat(loteDest?.stock) || 0;
+    const excedente = Math.round((cajasContadas - stockPrevioDest) * 100) / 100;
+    const candidatas = excedente > 0 ? candidatasTrasladoAudit(currentAuditProduct, bodegaDestino) : [];
+    let decisionExcedente = null;
+    let origenTraslado = null;
+    if (candidatas.length > 0) {
+      const eleccion = await pedirDecisionExcedenteAudit({ nombre: currentAuditProduct.nombre, excedente, candidatas });
+      if (!eleccion) { showToast('Conteo cancelado, no se registró nada', 'info'); return; }
+      decisionExcedente = eleccion.decision;
+      origenTraslado = eleccion.origen;
+    }
+
     const resultado = await window.reubicarStockAuditoria({
       codigoBarras: codigo,
       bodegaDestino,
       cajasContadas,
       fechaCaducidad: fechaCad,
-      loteDestinoId: currentAuditLoteId
+      loteDestinoId: currentAuditLoteId,
+      decisionExcedente,
+      origenTraslado,
+      operationId: nuevoOperationIdAudit()
     });
 
     const meta = resultado.metadata;
@@ -752,6 +837,9 @@ async function registrarConteo() {
       origenesReubicados: meta.bodegasAfectadas,
       fecha: getLocalISOString(),
       usuario,
+      decisionExcedente: meta.decisionExcedente || null,
+      origenTraslado: meta.origenTraslado || null,
+      pendienteVerificar: Boolean(meta.pendienteVerificar),
       modo: 'reubicacion_atomica_v3'
     });
 
@@ -778,6 +866,8 @@ async function registrarConteo() {
     if (meta.excedenteNuevo > 0) {
       toastMsg += ` · Diferencia: +${meta.excedenteNuevo} cjs`;
     }
+    if (meta.pendienteVerificar) toastMsg += ' · ⏳ Pendiente por verificar';
+    if (meta.conflictoCaducidad) toastMsg += ' · ⚠️ La otra bodega tiene otra caducidad, no se descontó de ahí';
     showToast(toastMsg, 'success');
 
     if (resultado?.snapshot && typeof window.sincronizarProductoEnMemoria === 'function') {
@@ -904,7 +994,9 @@ async function handleQuickAuditScan(barcode, sessionId = quickAuditSessionId) {
 
     const productData = await fetchProductDataForBodega(trimmedCode);
     if (sessionId !== quickAuditSessionId) return;
-    if (productData) {
+    if (productData?.variasCaducidades) {
+      showToast(`⚠️ ${productData.nombre} tiene varias caducidades en esta bodega: cuéntalo en auditoría normal`, 'warning');
+    } else if (productData) {
       const duplicateItem = quickAuditItems.find(i =>
         i.codigoBarras === trimmedCode ||
         ((typeof sanitizeBarcode === 'function' ? sanitizeBarcode(i.codigoBarras) : null) === lockKey)
@@ -943,20 +1035,26 @@ async function fetchProductDataForBodega(barcode) {
     // Buscar lote en la bodega activa con normalización coherente
     const lotes = Array.isArray(producto.lotes) ? producto.lotes : [];
     const activeWarehouseKey = activeWarehouse.toLowerCase();
-    const loteEnBodega = lotes.find((l) => {
+    const lotesEnBodega = lotes.filter((l) => {
       if (!l || typeof l !== 'object') return false;
       const loteWarehouse = getNormalizedLoteWarehouse(l);
-      return Boolean(loteWarehouse) && loteWarehouse.toLowerCase() === activeWarehouseKey;
+      return Boolean(loteWarehouse) && loteWarehouse.toLowerCase() === activeWarehouseKey
+        && (parseFloat(l.stock) || 0) > 0;
     });
+    // Fase 0: con varias caducidades no se atribuye todo al primer lote.
+    const variasCaducidades = lotesEnBodega.length > 1;
+    const loteEnBodega = variasCaducidades ? null : (lotesEnBodega[0] || null);
 
     return {
       id:             safeCode,
       nombre:         producto.nombre,
       marca:          producto.marca,
       codigoBarras:   String(barcode || '').trim(),
-      stockSistema:   loteEnBodega?.stock || 0,
+      stockSistema:   lotesEnBodega.reduce((a, l) => a + (parseFloat(l.stock) || 0), 0),
       loteId:         loteEnBodega?.loteId || null,
-      fechaCaducidad: loteEnBodega?.fechaCaducidad || ''
+      fechaCaducidad: loteEnBodega?.fechaCaducidad || '',
+      variasCaducidades,
+      lotes:          producto.lotes
     };
   } catch (e) {
     return null;
@@ -1067,12 +1165,25 @@ async function saveQuickAudit() {
         const safeCode = sanitizeBarcode(item.codigoBarras);
         if (!safeCode) continue;
 
+        const excedenteItem = Math.round((item.quantity - (parseFloat(item.stockSistema) || 0)) * 100) / 100;
+        const candidatasItem = excedenteItem > 0 ? candidatasTrasladoAudit(item, bodegaDestino) : [];
+        let decisionItem = null;
+        let origenItem = null;
+        if (candidatasItem.length > 0) {
+          const eleccion = await pedirDecisionExcedenteAudit({ nombre: item.nombre, excedente: excedenteItem, candidatas: candidatasItem });
+          if (!eleccion) { failCount++; continue; }
+          decisionItem = eleccion.decision;
+          origenItem = eleccion.origen;
+        }
         const resultado = await window.reubicarStockAuditoria({
           codigoBarras: safeCode,
           bodegaDestino,
           cajasContadas: item.quantity,
           fechaCaducidad: item.fechaCaducidad || '',
-          loteDestinoId: item.loteId
+          loteDestinoId: item.loteId,
+          decisionExcedente: decisionItem,
+          origenTraslado: origenItem,
+          operationId: nuevoOperationIdAudit()
         });
 
         const meta = resultado.metadata;
@@ -1090,6 +1201,9 @@ async function saveQuickAudit() {
           origenesReubicados: meta.bodegasAfectadas,
           fecha: getLocalISOString(),
           usuario,
+          decisionExcedente: meta.decisionExcedente || null,
+          origenTraslado: meta.origenTraslado || null,
+          pendienteVerificar: Boolean(meta.pendienteVerificar),
           modo: 'rapido_reubicacion_v3'
         });
 
@@ -1238,6 +1352,7 @@ function limpiarCamposAudit() {
   clearField('audit-nombre');
   clearField('audit-marca');
   clearField('audit-piezas');
+  clearField('audit-expiry-date');
   const stockInfo = document.getElementById('audit-stock-info');
   if (stockInfo && stockInfo.style) stockInfo.style.display = 'none';
   currentAuditProduct = null;
@@ -1317,7 +1432,7 @@ function renderAuditDifferencesPanel() {
     if (reubicado > 0 && excedente === 0) {
       badgeClass = 'background:#e0f2fe;color:#0369a1;';
       badgeText = `🔄 Reubicadas: ${reubicado} cjs`;
-      causaSugerida = 'Cajas concentradas desde otras bodegas físicas (sin duplicar).';
+      causaSugerida = 'Cajas reubicadas desde otra bodega según tu elección al contar.';
     } else if (excedente > 0) {
       discrepanciesCount++;
       badgeClass = 'background:#fef3c7;color:#92400e;';
@@ -1355,7 +1470,7 @@ function renderAuditDifferencesPanel() {
       <div style="padding:14px;background:var(--bg);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
         <div>
           <strong style="font-size:15px;color:var(--text);display:block;">📋 Resumen de Diferencias de Auditoría</strong>
-          <small style="color:var(--muted);">Auditoría continua: el sistema reubica entre bodegas para no duplicar inventario.</small>
+          <small style="color:var(--muted);">Auditoría continua: si cuentas de más y hay stock en otra bodega, eliges si vino de ahí, es adicional o queda pendiente.</small>
         </div>
         <button id="btn-clear-audit-session" style="padding:6px 12px;font-size:12px;background:var(--card-bg);border:1px solid var(--border);border-radius:6px;cursor:pointer;">
           🧹 Nueva Sesión
@@ -1398,6 +1513,8 @@ window.endQuickAudit                = endQuickAudit;
 window.finishNormalAudit            = finishNormalAudit;
 window.updateQuickAuditItemQuantity = updateQuickAuditItemQuantity;
 window.seleccionarLoteAudit         = window.seleccionarLoteAudit;
+window.resumenOtrasBodegasAudit     = resumenOtrasBodegasAudit;
+window.pedirDecisionExcedenteAudit  = pedirDecisionExcedenteAudit;
 window.renderAuditDifferencesPanel  = renderAuditDifferencesPanel;
 window.recordAuditSessionItem       = recordAuditSessionItem;
 window.parseAuditBoxes              = parseAuditBoxes;

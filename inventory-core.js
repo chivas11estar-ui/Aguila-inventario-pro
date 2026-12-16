@@ -1343,130 +1343,154 @@ async function asignarStockDesdeRecepcion(codigoBarras, bodegaDestino, loteDesti
   });
 }
 
+// AUDIT-PURE-START
+// Fase 1: aplica un conteo de auditoría sobre el producto (puro, probable en Node).
+// - Recepción conserva el comportamiento actual (se consume primero si no hay decisión de traslado).
+// - Traslado solo si el promotor elige origen; nunca borra en bodegas no auditadas sin su elección.
+// - Caducidad: solo se descuenta de lotes con la misma fecha; si el conteo no trae fecha,
+//   adopta la del origen y no fusiona fechas distintas.
+function aplicarConteoAuditoria(currentProduct, opts, deps) {
+  const normFn = deps.normalizarNombreBodega;
+  const RECEPTION = deps.recepcion || '📥 Recepción';
+  const ahora = deps.ahora;
+  const usuario = deps.usuario || 'sistema';
+  const conteoFinal = Math.max(0, parseFloat(opts.cajasContadas) || 0);
+  const bDestNorm = normFn(opts.bodegaDestino);
+  const decision = opts.decisionExcedente || null; // 'traslado' | 'adicional' | 'pendiente' | null
+  const origenTraslado = opts.origenTraslado ? normFn(opts.origenTraslado) : null;
+  const operationId = opts.operationId ? String(opts.operationId).replace(/[.#$\[\]\/]/g, '_') : null;
+
+  if (!currentProduct || typeof currentProduct !== 'object') return null;
+  if (operationId && currentProduct.operacionesAplicadas && currentProduct.operacionesAplicadas[operationId]) {
+    return { product: currentProduct, alreadyApplied: true, metadata: currentProduct.operacionesAplicadas[operationId].auditoria || {} };
+  }
+  const current = { ...currentProduct };
+  const lotes = current.lotes && typeof current.lotes === 'object' ? JSON.parse(JSON.stringify(current.lotes)) : {};
+  let targetFecha = String(opts.fechaCaducidad || '').trim();
+  if (targetFecha === 'sin-fecha') targetFecha = '';
+
+  let destKey = opts.loteDestinoId || null;
+  if (!destKey || !lotes[destKey]) {
+    const matched = Object.keys(lotes).find(k => {
+      const l = lotes[k];
+      return l && normFn(l.bodega || l.ubicacion).toLowerCase() === bDestNorm.toLowerCase()
+        && String(l.fechaCaducidad || '').trim() === targetFecha;
+    });
+    destKey = matched || destKey || deps.generarLoteId(bDestNorm, targetFecha);
+  }
+  if (!lotes[destKey]) lotes[destKey] = { bodega: bDestNorm, fechaCaducidad: targetFecha, stock: 0, actualizado: ahora };
+  if (!targetFecha) targetFecha = String(lotes[destKey].fechaCaducidad || '').trim();
+
+  const stockDestActual = parseFloat(lotes[destKey].stock) || 0;
+  const delta = parseFloat((conteoFinal - stockDestActual).toFixed(2));
+  let pendiente = delta > 0 ? delta : 0;
+  let totalTomado = 0;
+  let cajasTrasladadas = 0;
+  let conflictoCaducidad = false;
+  const movimientosDetalle = [];
+
+  function tomarDe(origenes) {
+    for (const orig of origenes) {
+      if (pendiente <= 0.0001) break;
+      const aTomar = Math.min(orig.stock, pendiente);
+      const nuevo = parseFloat((orig.stock - aTomar).toFixed(2));
+      if (nuevo <= 0.001) delete lotes[orig.loteId];
+      else lotes[orig.loteId] = { ...lotes[orig.loteId], bodega: orig.bodega, stock: nuevo, actualizado: ahora };
+      movimientosDetalle.push({ desdeBodega: orig.bodega, loteId: orig.loteId, cantidad: aTomar, fechaCaducidad: orig.fechaCaducidad });
+      pendiente = parseFloat((pendiente - aTomar).toFixed(2));
+      totalTomado = parseFloat((totalTomado + aTomar).toFixed(2));
+    }
+  }
+  function origenesDe(bodega) {
+    return Object.entries(lotes)
+      .filter(([k, l]) => l && k !== destKey
+        && normFn(l.bodega || l.ubicacion).toLowerCase() === bodega.toLowerCase()
+        && (parseFloat(l.stock) || 0) > 0.0001)
+      .map(([k, l]) => ({ loteId: k, bodega: normFn(l.bodega || l.ubicacion), fechaCaducidad: String(l.fechaCaducidad || '').trim(), stock: parseFloat(l.stock) || 0 }));
+  }
+
+  if (delta > 0.0001 && decision === 'traslado' && origenTraslado
+      && origenTraslado.toLowerCase() !== bDestNorm.toLowerCase()) {
+    let origenes = origenesDe(origenTraslado);
+    if (targetFecha) {
+      const compatibles = origenes.filter(o => o.fechaCaducidad === targetFecha);
+      if (compatibles.length === 0 && origenes.length > 0) conflictoCaducidad = true;
+      origenes = compatibles;
+    } else if (origenes.length > 0) {
+      // Sin fecha en el conteo: adoptar la fecha del origen (la más próxima) y no mezclar otras.
+      origenes.sort((a, b) => (a.fechaCaducidad || '9999').localeCompare(b.fechaCaducidad || '9999'));
+      targetFecha = origenes[0].fechaCaducidad;
+      origenes = origenes.filter(o => o.fechaCaducidad === targetFecha);
+    }
+    const antes = totalTomado;
+    tomarDe(origenes);
+    cajasTrasladadas = parseFloat((totalTomado - antes).toFixed(2));
+  } else if (delta > 0.0001) {
+    // Comportamiento actual: solo Recepción, misma caducidad primero.
+    const origenes = origenesDe(RECEPTION).sort((a, b) => {
+      const am = a.fechaCaducidad === targetFecha, bm = b.fechaCaducidad === targetFecha;
+      return am === bm ? 0 : am ? -1 : 1;
+    });
+    tomarDe(origenes);
+  }
+
+  lotes[destKey] = { ...lotes[destKey], bodega: bDestNorm, stock: parseFloat(conteoFinal.toFixed(2)), actualizado: ahora, fechaCaducidad: targetFecha };
+  const metadata = {
+    destLoteId: destKey, cajasContadas: conteoFinal, stockDestinoPrevio: stockDestActual,
+    cajasReubicadas: totalTomado, cajasTrasladadas,
+    excedenteNuevo: Math.max(0, parseFloat(pendiente.toFixed(2))),
+    bodegasAfectadas: movimientosDetalle,
+    decisionExcedente: decision, origenTraslado: decision === 'traslado' ? origenTraslado : null,
+    pendienteVerificar: decision === 'pendiente',
+    conflictoCaducidad
+  };
+  const totals = deps.computeProductTotals(lotes, current.piezasPorCaja);
+  const product = {
+    ...current, lotes,
+    fechaCaducidad: deps.getEarliestActiveExpiry(lotes),
+    fechaActualizacion: ahora, actualizadoPor: usuario,
+    stockTotal: totals.stockTotal, totalCajas: totals.totalCajas,
+    totalPiezas: totals.totalPiezas, stock: totals.stock
+  };
+  if (operationId) {
+    const ops = { ...(current.operacionesAplicadas || {}) };
+    ops[operationId] = { ts: typeof ahora === 'number' ? ahora : Date.now(), tipo: 'auditoria', auditoria: metadata };
+    const keys = Object.keys(ops);
+    if (keys.length > 50) keys.slice(0, keys.length - 50).forEach(k => delete ops[k]);
+    product.operacionesAplicadas = ops;
+  }
+  return { product, alreadyApplied: false, metadata };
+}
+// AUDIT-PURE-END
+
 // ============================================================
-// 7.3 REUBICACIÓN ATÓMICA PARA AUDITORÍA (SOLO ROBA DE RECEPCIÓN)
+// 7.3 REUBICACIÓN ATÓMICA PARA AUDITORÍA (RECEPCIÓN + TRASLADO ELEGIDO POR EL PROMOTOR)
 // ============================================================
-async function reubicarStockAuditoria({ codigoBarras, bodegaDestino, cajasContadas, fechaCaducidad = '', loteDestinoId = null }) {
+async function reubicarStockAuditoria({ codigoBarras, bodegaDestino, cajasContadas, fechaCaducidad = '', loteDestinoId = null, decisionExcedente = null, origenTraslado = null, operationId = null }) {
   const det = await getCachedDeterminante();
   if (!det) throw new Error('Sin determinante de tienda');
-
   const safeCode = sanitizeBarcode(codigoBarras);
   if (!safeCode) throw new Error('Código inválido');
-
-  const conteoFinal = Math.max(0, parseFloat(cajasContadas) || 0);
   const normFn = window.normalizarNombreBodega || (typeof normalizarNombreBodega === 'function' ? normalizarNombreBodega : (b => String(b || '').trim()));
-  const bDestNorm = normFn(bodegaDestino);
-  const RECEPTION = window.INVENTORY_CORE?.RECEPTION_WAREHOUSE || "📥 Recepción";
-  const ahora = firebase.database.ServerValue.TIMESTAMP;
-  const usuario = firebase.auth().currentUser?.email || 'sistema';
-
   const productRef = firebase.database().ref(`productos/${det}/${safeCode}`);
   await prefetchProductSnapshot(productRef, 10000);
-  let auditoriaMetadata = {};
-
+  let resultado = null;
   return new Promise((resolve, reject) => {
     productRef.transaction((currentProduct) => {
-      auditoriaMetadata = {};
-      if (!currentProduct || typeof currentProduct !== 'object') return undefined;
-      const current = { ...currentProduct };
-
-      const lotes = current.lotes && typeof current.lotes === 'object' ? JSON.parse(JSON.stringify(current.lotes)) : {};
-      const targetFecha = (fechaCaducidad || '').trim();
-
-      let destKey = loteDestinoId;
-      if (!destKey || !lotes[destKey]) {
-        const matched = Object.keys(lotes).find(k => {
-          const l = lotes[k];
-          return l && normFn(l.bodega || l.ubicacion).toLowerCase() === bDestNorm.toLowerCase() && (l.fechaCaducidad || '').trim() === targetFecha;
-        });
-        destKey = matched || loteDestinoId || generarLoteId(bDestNorm, targetFecha);
-      }
-
-      if (!lotes[destKey]) {
-        lotes[destKey] = { bodega: bDestNorm, fechaCaducidad: targetFecha, stock: 0, actualizado: ahora };
-      }
-
-      // Calcular el stock previo estrictamente del lote objetivo auditado (sin tocar lotes hermanos)
-      const stockDestActual = parseFloat(lotes[destKey].stock) || 0;
-      const delta = parseFloat((conteoFinal - stockDestActual).toFixed(2));
-      let pendienteReubicar = delta;
-      let totalTomado = 0;
-      const movimientosDetalle = [];
-
-      // Si necesitamos más cajas (delta positivo), SOLO tomamos de Recepción (excluyendo el propio destKey)
-      if (delta > 0.0001) {
-        const lotesOrigen = Object.entries(lotes)
-          .filter(([k, l]) => {
-            if (!l || k === destKey) return false;
-            // REGLA DE ORO: Solo se permite robar stock de "Recepción"
-            const esRecepcion = normFn(l.bodega || l.ubicacion).toLowerCase() === RECEPTION.toLowerCase();
-            return esRecepcion && (parseFloat(l.stock) || 0) > 0.0001;
-          })
-          .map(([k, l]) => ({
-            loteId: k, bodega: normFn(l.bodega || l.ubicacion), fechaCaducidad: l.fechaCaducidad || '',
-            stock: parseFloat(l.stock) || 0,
-            mismaCaducidad: (l.fechaCaducidad || '').trim() === targetFecha
-          }))
-          .sort((a, b) => {
-            if (a.mismaCaducidad && !b.mismaCaducidad) return -1;
-            if (!a.mismaCaducidad && b.mismaCaducidad) return 1;
-            return 0;
-          });
-
-        for (const orig of lotesOrigen) {
-          if (pendienteReubicar <= 0.0001) break;
-          const disponible = orig.stock;
-          const aTomar = Math.min(disponible, pendienteReubicar);
-          const nuevoStockOrig = parseFloat((disponible - aTomar).toFixed(2));
-
-          if (nuevoStockOrig <= 0.001) {
-            delete lotes[orig.loteId];
-          } else {
-            lotes[orig.loteId] = { ...lotes[orig.loteId], bodega: orig.bodega, stock: nuevoStockOrig, actualizado: ahora };
-          }
-          movimientosDetalle.push({ desdeBodega: orig.bodega, loteId: orig.loteId, cantidad: aTomar });
-          pendienteReubicar = parseFloat((pendienteReubicar - aTomar).toFixed(2));
-          totalTomado = parseFloat((totalTomado + aTomar).toFixed(2));
-        }
-      }
-
-      const resolvedDestFecha = targetFecha || (lotes[destKey].fechaCaducidad || '');
-      lotes[destKey] = {
-        ...lotes[destKey],
-        bodega: bDestNorm,
-        stock: parseFloat(conteoFinal.toFixed(2)),
-        actualizado: ahora,
-        fechaCaducidad: resolvedDestFecha
-      };
-
-      auditoriaMetadata = {
-        destLoteId: destKey, cajasContadas: conteoFinal, stockDestinoPrevio: stockDestActual,
-        cajasReubicadas: totalTomado, excedenteNuevo: Math.max(0, parseFloat(pendienteReubicar.toFixed(2))),
-        bodegasAfectadas: movimientosDetalle
-      };
-
-      const totals = computeProductTotals(lotes, current.piezasPorCaja);
-
-      return {
-        ...current,
-        lotes,
-        fechaCaducidad: getEarliestActiveExpiry(lotes),
-        fechaActualizacion: ahora,
-        actualizadoPor: usuario,
-        stockTotal: totals.stockTotal,
-        totalCajas: totals.totalCajas,
-        totalPiezas: totals.totalPiezas,
-        stock: totals.stock
-      };
+      resultado = aplicarConteoAuditoria(currentProduct,
+        { bodegaDestino, cajasContadas, fechaCaducidad, loteDestinoId, decisionExcedente, origenTraslado, operationId },
+        { normalizarNombreBodega: normFn, generarLoteId, computeProductTotals, getEarliestActiveExpiry,
+          recepcion: window.INVENTORY_CORE?.RECEPTION_WAREHOUSE || "📥 Recepción",
+          ahora: firebase.database.ServerValue.TIMESTAMP,
+          usuario: firebase.auth().currentUser?.email || 'sistema' });
+      return resultado ? resultado.product : undefined;
     }, (error, committed, snapshot) => {
       if (error) reject(error);
       else if (!committed) reject(new Error('TRANSACCION_AUDITORIA_RECHAZADA'));
       else {
         const updatedVal = snapshot && typeof snapshot.val === 'function' ? snapshot.val() : null;
-        if (updatedVal && typeof sincronizarProductoEnMemoria === 'function') {
-          sincronizarProductoEnMemoria(safeCode, updatedVal);
-        }
-        resolve({ committed: true, metadata: auditoriaMetadata, snapshot: updatedVal });
+        if (updatedVal && typeof sincronizarProductoEnMemoria === 'function') sincronizarProductoEnMemoria(safeCode, updatedVal);
+        resolve({ committed: true, alreadyApplied: Boolean(resultado?.alreadyApplied), metadata: resultado?.metadata || {}, snapshot: updatedVal });
       }
     });
   });
@@ -1968,6 +1992,7 @@ window.modificarStock = modificarStock;
 window.modificarStockMultiLote = modificarStockMultiLote;
 window.asignarStockDesdeRecepcion = asignarStockDesdeRecepcion;
 window.reubicarStockAuditoria = reubicarStockAuditoria;
+window.aplicarConteoAuditoria = aplicarConteoAuditoria;
 window.cargarInventario = cargarInventario;
 window.getProductRef = getProductRef;
 window.getCatalogProductRef = getCatalogProductRef;

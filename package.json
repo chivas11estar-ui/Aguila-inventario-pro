@@ -9,14 +9,15 @@
     "playstore:build": "bubblewrap build",
     "start": "npx serve -l 3000 .",
     "lint:syntax": "node -e \"const fs=require('fs'),path=require('path'),{execFileSync}=require('child_process');const targets=[['.','.js'],['functions','.js'],['tests','.mjs']];for(const [d,ext] of targets){if(!fs.existsSync(d))continue;for(const e of fs.readdirSync(d,{withFileTypes:true})){if(e.isFile()&&e.name.endsWith(ext))execFileSync(process.execPath,['--check',path.join(d,e.name)],{stdio:'inherit'});}}\"",
-    "test": "npm run lint:syntax && npm run test:register && npm run test:totals && npm run test:averages && npm run test:inventory && npm run test:audit && npm run test:refills && npm run test:promoter",
+    "test": "npm run lint:syntax && npm run test:register && npm run test:totals && npm run test:averages && npm run test:inventory && npm run test:audit && npm run test:refills && npm run test:promoter && npm run test:audit-fase01",
     "test:register": "node ./tests/qa-register-login-determinante.mjs",
     "test:inventory": "node ./tests/qa-expiry-and-warehouse-selector.mjs",
     "test:totals": "node ./tests/qa-add-product-instant-totals.mjs",
     "test:averages": "node ./tests/qa-daily-refill-average.mjs",
     "test:audit": "node ./tests/qa-audit-decimal-cantidad.mjs",
     "test:refills": "node ./tests/qa-refills-today.mjs",
-    "test:promoter": "node ./tests/qa-promoter-app-improvements.mjs"
+    "test:promoter": "node ./tests/qa-promoter-app-improvements.mjs",
+    "test:audit-fase01": "node ./tests/qa-audit-fase0-1.mjs"
   },
   "keywords": [
     "inventario",
