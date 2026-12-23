@@ -135,9 +135,10 @@ function runTabLoader(tabName) {
   }
 
   if (tabName === 'analytics') {
-    const isDirty = Boolean(window.ANALYTICS_STATE && window.ANALYTICS_STATE._dirty);
     if (typeof window.loadStats === 'function') {
-      const maybePromise = window.loadStats(isDirty);
+      const maybePromise = (typeof window.recargarEstadisticasSiViejas === 'function')
+        ? window.recargarEstadisticasSiViejas()
+        : window.loadStats(Boolean(window.ANALYTICS_STATE && window.ANALYTICS_STATE._dirty));
       if (maybePromise && typeof maybePromise.finally === 'function') {
         maybePromise.finally(() => {
           if (typeof window.refreshAnalyticsRefillDropdown === 'function') {
@@ -161,6 +162,11 @@ function runTabLoader(tabName) {
   }
 
   if (tabName === 'inventory' || tabName === 'out-of-stock') {
+    // Las tarjetas de Stock muestran promedios: refrescar estadísticas
+    // en segundo plano si están sucias o viejas (>30 s).
+    if (typeof window.recargarEstadisticasSiViejas === 'function') {
+      window.recargarEstadisticasSiViejas();
+    }
     if (window.INVENTORY_CORE && typeof window.INVENTORY_CORE._unsubscribeInventario === 'function') {
       if (typeof window.applyFiltersAndRender === 'function') {
         window.applyFiltersAndRender();

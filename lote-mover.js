@@ -428,13 +428,12 @@
           if (typeof window.registrarMovimientoEnMemoria === 'function') {
             window.registrarMovimientoEnMemoria(transferMov);
           } else if (window.ANALYTICS_STATE) {
-            window.ANALYTICS_STATE._dirty = false;
-            window.ANALYTICS_STATE._lastLoadedAt = Date.now();
+            window.ANALYTICS_STATE._dirty = true;
+            if (typeof window.programarRecargaEstadisticas === 'function') {
+              window.programarRecargaEstadisticas();
+            }
             if (Array.isArray(window.ANALYTICS_STATE.movimientos)) {
               window.ANALYTICS_STATE.movimientos.push(transferMov);
-              if (window.ANALYTICS_STATE.movimientos.length > 300) {
-                window.ANALYTICS_STATE.movimientos = window.ANALYTICS_STATE.movimientos.slice(-300);
-              }
             }
           }
           const productoResult = snapshot && typeof snapshot.val === 'function' ? snapshot.val() : (snapshot || null);

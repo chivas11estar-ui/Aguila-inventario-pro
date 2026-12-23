@@ -615,8 +615,10 @@ function syncConfirmedMovementToMemoryAndUI(confirmedMov, stockSyncParams = null
       } else {
         window.ANALYTICS_STATE.movimientos.push(confirmedMov);
       }
-      window.ANALYTICS_STATE._dirty = false;
-      window.ANALYTICS_STATE._lastLoadedAt = Date.now();
+      window.ANALYTICS_STATE._dirty = true;
+      if (typeof window.programarRecargaEstadisticas === 'function') {
+        window.programarRecargaEstadisticas();
+      }
       if (typeof window.recalcularMetricasLocales === 'function') {
         window.recalcularMetricasLocales();
       } else if (typeof window.procesarMetricas === 'function') {
