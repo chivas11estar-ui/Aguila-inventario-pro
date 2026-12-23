@@ -3,7 +3,7 @@
  * Archivo: tests/qa-daily-refill-average.mjs
  *
  * Cobertura de Requerimientos:
- * R1. Carga inicial única en auth.js y actualización instantánea en memoria tras refill sin descargas Firebase
+ * R1. Carga inicial única en auth.js, actualización instantánea en memoria tras refill y recarga de estadísticas con debounce (sin fingir carga fresca)
  * R2. Promedio diario (divisor fijo de 30 días del mes) y precisión de 1 decimal en toda la UI
  * R3. Normalización de fechas en movimientos ({ fecha: numeric }) y verificación integral
  */
@@ -1180,7 +1180,7 @@ function getDaysAgoDateString(daysAgo, baseDate = new Date()) {
     assert.equal(finalMovReads, initialMovReads, 'NO debe haber descargas Firebase de movimientos tras un relleno');
   });
 
-  await runTest(s4, '4.2 Entrada directa a anaquel actualiza promedios en memoria y no invalida con _dirty=true', async () => {
+  await runTest(s4, '4.2 Entrada directa a anaquel actualiza promedios en memoria y marca _dirty=true para recarga con debounce', async () => {
     const { sandbox, telemetry } = createDailyAverageHarness({
       initialStore: {
         productos: { '99922': {} },
@@ -1212,7 +1212,7 @@ function getDaysAgoDateString(daysAgo, baseDate = new Date()) {
     assert.equal(opResult.success, true);
     assert.equal(sandbox.ANALYTICS_STATE.resumen.totalRellenosHoy, 1);
     assert.equal(sandbox.ANALYTICS_STATE.resumen.cajasMovidasHoy, 3);
-    assert.equal(sandbox.ANALYTICS_STATE._dirty, false, '_dirty debe permanecer false para no forzar recarga');
+    assert.equal(sandbox.ANALYTICS_STATE._dirty, true, '_dirty debe quedar true: el registro local no finge carga fresca de Firebase');
   });
 
   await runTest(s4, '4.3 Idempotencia en memoria: registrar dos veces la misma operationId no duplica métricas ni piezas', async () => {
@@ -1241,22 +1241,40 @@ function getDaysAgoDateString(daysAgo, baseDate = new Date()) {
     assert.equal(sandbox.ANALYTICS_STATE.resumen.totalRellenosHoy, 1, 'No debe inflar totalRellenosHoy');
   });
 
-  await runTest(s4, '4.4 Acotamiento de memoria en sesiones largas: el arreglo movimientos se poda a 300 elementos', async () => {
+  await runTest(s4, '4.4 Ventana de 30 días completa: >300 movimientos recientes no se recortan y el promedio sale correcto', async () => {
     const { sandbox } = createDailyAverageHarness();
     sandbox.ANALYTICS_STATE.movimientos = [];
 
+    // 510 salidas de hoy (10 pzs c/u) + 1 salida vieja de hace 40 días.
     for (let i = 1; i <= 510; i++) {
       sandbox.registrarMovimientoEnMemoria({
         operationId: `op_mem_${i}`,
         tipo: 'salida',
         productoCodigo: 'PROD_MEM',
+        productoNombre: 'Producto Memoria',
         cajasMovidas: 1,
         piezasMovidas: 10,
         fecha: Date.now()
       });
     }
+    sandbox.registrarMovimientoEnMemoria({
+      operationId: 'op_mem_vieja',
+      tipo: 'salida',
+      productoCodigo: 'PROD_MEM',
+      productoNombre: 'Producto Memoria',
+      cajasMovidas: 1,
+      piezasMovidas: 999,
+      fecha: Date.now() - 40 * 24 * 60 * 60 * 1000
+    });
 
-    assert.equal(sandbox.ANALYTICS_STATE.movimientos.length, 300, 'El arreglo de movimientos debe podarse a 300 al superar 500');
+    // Sin recorte a 300: quedan los 510 recientes; el viejo solo se
+    // conserva por ser el recién registrado, pero no entra al promedio.
+    assert.equal(sandbox.ANALYTICS_STATE.movimientos.length, 511, 'No debe recortarse a 300 la ventana de 30 días');
+    const stats = sandbox.ANALYTICS_STATE.resumen.analyticsPerProduct['Producto Memoria'];
+    assert.ok(stats, 'Debe existir estadística del producto');
+    assert.equal(stats.monthly, 5100, 'Mensual = 510 salidas x 10 pzs dentro de 30 días');
+    assert.equal(stats.daily, 170, 'Promedio diario = 5100 / 30');
+    assert.equal(sandbox.ANALYTICS_STATE._dirty, true, 'Tras registrar, _dirty queda true para la recarga con debounce');
   });
 
   await runTest(s4, '4.5 Soporte de producto con identificador en codigo (sin codigoBarras) en executeRefillOperation', async () => {

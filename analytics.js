@@ -709,6 +709,38 @@ window.recalcularMetricasLocales = function () {
     }
 };
 
+// Recarga de estadísticas con debounce: varios movimientos seguidos
+// producen una sola consulta a Firebase. No se crea bucle porque
+// loadStats() limpia _dirty al terminar y no vuelve a registrar.
+let _analyticsReloadTimer = null;
+window.programarRecargaEstadisticas = function () {
+    if (_analyticsReloadTimer) clearTimeout(_analyticsReloadTimer);
+    _analyticsReloadTimer = setTimeout(() => {
+        _analyticsReloadTimer = null;
+        if (typeof window.loadStats === 'function') {
+            window.loadStats(true);
+        }
+    }, 6000);
+    if (_analyticsReloadTimer && typeof _analyticsReloadTimer.unref === 'function') {
+        _analyticsReloadTimer.unref();
+    }
+};
+
+// Al entrar a Stock/Datos: si las estadísticas están sucias o tienen
+// más de 30 s, recargar en segundo plano (loadStats repinta al llegar).
+window.recargarEstadisticasSiViejas = function () {
+    const st = window.ANALYTICS_STATE;
+    if (!st || typeof window.loadStats !== 'function') return null;
+    const edad = st._lastLoadedAt ? (Date.now() - st._lastLoadedAt) : Infinity;
+    if (st._dirty || edad > 30000) {
+        return window.loadStats(true);
+    }
+    if (typeof window.renderAnalyticsUI === 'function') {
+        window.renderAnalyticsUI();
+    }
+    return null;
+};
+
 window.registrarMovimientoEnMemoria = function (m) {
     if (!m) return;
     if (!m.fecha && !m.timestamp) {
@@ -730,19 +762,33 @@ window.registrarMovimientoEnMemoria = function (m) {
     } else {
         window.ANALYTICS_STATE.movimientos.push(m);
     }
-    if (window.ANALYTICS_STATE.movimientos.length > 300) {
-        window.ANALYTICS_STATE.movimientos = window.ANALYTICS_STATE.movimientos.slice(-300);
-    }
+    // Conservar la ventana completa de 30 días que usa el promedio.
+    // Antes se recortaba a los últimos 300 movimientos de todos los
+    // tipos y en tiendas con mucho movimiento el promedio salía bajo
+    // (ej. Hotcakes 630g: 170 pzs en vez de 280 reales en 30 días).
+    const hace30 = new Date(getEffectiveAnalyticsNow());
+    hace30.setDate(hace30.getDate() - 29);
+    hace30.setHours(0, 0, 0, 0);
+    const hace30Str = typeof getLocalDateString === 'function'
+        ? getLocalDateString(hace30)
+        : hace30.toISOString().slice(0, 10);
+    window.ANALYTICS_STATE.movimientos = window.ANALYTICS_STATE.movimientos.filter((mov) => {
+        if (mov === m) return true;
+        const fechaMov = movementDateKey(mov);
+        return !fechaMov || fechaMov >= hace30Str;
+    });
     const det = window.PROFILE_STATE?.determinante || window.ANALYTICS_STATE?.determinante;
     if (det) {
         window.ANALYTICS_STATE._lastLoadedDeterminante = det;
         window.ANALYTICS_STATE.determinante = det;
     }
-    const hoyStr = getEffectiveTodayDateKey();
-    window.ANALYTICS_STATE._lastLoadedDateKey = hoyStr;
-    window.ANALYTICS_STATE._dirty = false;
-    window.ANALYTICS_STATE._lastLoadedAt = Date.now();
+    // No fingir una carga fresca de Firebase: el movimiento local ya
+    // actualiza las métricas al momento, pero el estado queda sucio y
+    // se programa una recarga real con debounce para traer también
+    // movimientos de otros teléfonos.
+    window.ANALYTICS_STATE._dirty = true;
     window.recalcularMetricasLocales();
+    window.programarRecargaEstadisticas();
     if (typeof window.renderAnalyticsUI === 'function') {
         window.renderAnalyticsUI();
     }
