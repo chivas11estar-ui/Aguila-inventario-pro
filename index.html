@@ -77,7 +77,7 @@
     window.addEventListener('load', () => {
       [
         './styles.css?v=2.3',
-        './custom-styles.css?v=3.1',
+        './custom-styles.css?v=3.2',
         './tailwind-built.css?v=2.2',
         'https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap',
         'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap',
@@ -92,7 +92,7 @@
   </script>
   <noscript>
     <link rel="stylesheet" href="./styles.css?v=2.3">
-    <link rel="stylesheet" href="./custom-styles.css?v=3.1">
+    <link rel="stylesheet" href="./custom-styles.css?v=3.2">
     <link rel="stylesheet" href="./tailwind-built.css?v=2.2">
   </noscript>
 
@@ -540,6 +540,13 @@
           <span class="material-icons-round">bar_chart</span>
           <span>Datos</span>
         </a>
+        <a href="#" class="nav-btn" data-tab="alerts">
+          <span class="nav-btn-icon-wrap">
+            <span class="material-icons-round">notifications_active</span>
+            <span id="nav-alerts-badge" class="nav-alerts-badge hidden" aria-label="Alertas activas">0</span>
+          </span>
+          <span>Alertas</span>
+        </a>
         <a href="#" class="nav-btn" data-tab="system">
           <span class="material-icons-round">settings</span>
           <span>Ajustes</span>
@@ -727,7 +734,7 @@
               </div>
 
               <div class="form-group" id="refill-expiry-date-group" style="display: none;">
-                <label for="refill-expiry-date">Fecha de Caducidad</label>
+                <label for="refill-expiry-date">Fecha de Caducidad <span style="font-weight: 500; color: var(--muted); font-size: 0.85em;">(opcional)</span></label>
                 <input id="refill-expiry-date" type="date" />
               </div>
 
@@ -891,6 +898,16 @@
           </div>
         </div>
 
+        <!-- TAB: ALERTAS -->
+        <div id="tab-alerts" class="tab-content hidden">
+          <div id="alerts-container">
+            <div class="card" style="text-align: center; padding: 32px 20px; color: var(--muted);">
+              <div style="font-size: 36px; margin-bottom: 10px;">🔔</div>
+              <p style="font-weight: 700;">Cargando alertas de tienda...</p>
+            </div>
+          </div>
+        </div>
+
         <!-- TAB: SISTEMA / PERFIL -->
         <div id="tab-system" class="tab-content hidden">
           <div id="profile-container">
@@ -930,7 +947,7 @@
   <script src="qa-runtime.js?v=1.1" defer></script>
   <script src="firebase-config.js?v=1.9" defer></script>
   <script src="date-utils.js?v=1.2" defer></script>
-  <script src="app-loader.js?v=2.3" defer></script>
+  <script src="app-loader.js?v=2.4" defer></script>
 
   <!-- ============================================================
        AUTENTICACIÓN Y APP (SIEMPRE AL FINAL)

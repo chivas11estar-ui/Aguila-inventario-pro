@@ -191,6 +191,13 @@ let refillAutocompleteState = {
   onInput: null,
   onKeydown: null,
   onDocumentClick: null,
+  onGestureStart: null,
+  onGestureMove: null,
+  onGestureEnd: null,
+  onSuggestionsScroll: null,
+  onGestureCancel: null,
+  onSuggestionsClick: null,
+  itemClickHandlers: [],
   debounceTimer: null
 };
 
@@ -690,7 +697,7 @@ window.setRefillModeSafe = function(mode) {
   // Mostrar buscador por nombre solo en modo recepción
   if (nameGroup) nameGroup.style.display = mode === 'reception' ? 'block' : 'none';
 
-  if (refillCurrentProduct) {
+  if (refillCurrentProduct && document.getElementById('refill-product-info')) {
     renderLoteSelector(refillCurrentProduct.lotes || []);
   } else {
     actualizarVisibilidadManualEntry();
@@ -698,24 +705,66 @@ window.setRefillModeSafe = function(mode) {
 
   // Foco automático para velocidad
   if (mode === 'reception') {
-    setTimeout(() => document.getElementById('refill-name-search')?.focus(), 200);
+    setTimeout(() => {
+      const searchEl = document.getElementById('refill-name-search');
+      if (typeof searchEl?.focus === 'function') searchEl.focus();
+    }, 200);
   } else {
-    setTimeout(() => document.getElementById('refill-barcode')?.focus(), 200);
+    setTimeout(() => {
+      const barEl = document.getElementById('refill-barcode');
+      if (typeof barEl?.focus === 'function') barEl.focus();
+    }, 200);
   }
 };
 
 // AUTOCOMPLETE DE PRODUCTOS POR NOMBRE
+function cleanupSuggestionItemListeners() {
+  if (Array.isArray(refillAutocompleteState.itemClickHandlers)) {
+    refillAutocompleteState.itemClickHandlers.forEach(({ item, handler }) => {
+      if (item && typeof item.removeEventListener === 'function' && handler) {
+        item.removeEventListener('click', handler);
+      }
+    });
+  }
+  refillAutocompleteState.itemClickHandlers = [];
+}
+
 function cleanupRefillAutocomplete() {
   if (refillAutocompleteState.debounceTimer) {
     clearTimeout(refillAutocompleteState.debounceTimer);
     refillAutocompleteState.debounceTimer = null;
   }
+  cleanupSuggestionItemListeners();
   if (refillAutocompleteState.input && typeof refillAutocompleteState.input.removeEventListener === 'function') {
     if (refillAutocompleteState.onInput) {
       refillAutocompleteState.input.removeEventListener('input', refillAutocompleteState.onInput);
     }
     if (refillAutocompleteState.onKeydown) {
       refillAutocompleteState.input.removeEventListener('keydown', refillAutocompleteState.onKeydown);
+    }
+  }
+  if (refillAutocompleteState.suggestions && typeof refillAutocompleteState.suggestions.removeEventListener === 'function') {
+    if (refillAutocompleteState.onGestureStart) {
+      refillAutocompleteState.suggestions.removeEventListener('pointerdown', refillAutocompleteState.onGestureStart);
+      refillAutocompleteState.suggestions.removeEventListener('touchstart', refillAutocompleteState.onGestureStart);
+    }
+    if (refillAutocompleteState.onGestureMove) {
+      refillAutocompleteState.suggestions.removeEventListener('pointermove', refillAutocompleteState.onGestureMove);
+      refillAutocompleteState.suggestions.removeEventListener('touchmove', refillAutocompleteState.onGestureMove);
+    }
+    if (refillAutocompleteState.onGestureEnd) {
+      refillAutocompleteState.suggestions.removeEventListener('pointerup', refillAutocompleteState.onGestureEnd);
+      refillAutocompleteState.suggestions.removeEventListener('touchend', refillAutocompleteState.onGestureEnd);
+    }
+    if (refillAutocompleteState.onSuggestionsScroll) {
+      refillAutocompleteState.suggestions.removeEventListener('scroll', refillAutocompleteState.onSuggestionsScroll);
+    }
+    if (refillAutocompleteState.onGestureCancel) {
+      refillAutocompleteState.suggestions.removeEventListener('pointercancel', refillAutocompleteState.onGestureCancel);
+      refillAutocompleteState.suggestions.removeEventListener('touchcancel', refillAutocompleteState.onGestureCancel);
+    }
+    if (refillAutocompleteState.onSuggestionsClick) {
+      refillAutocompleteState.suggestions.removeEventListener('click', refillAutocompleteState.onSuggestionsClick);
     }
   }
   if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function' && refillAutocompleteState.onDocumentClick) {
@@ -726,7 +775,16 @@ function cleanupRefillAutocomplete() {
   refillAutocompleteState.onInput = null;
   refillAutocompleteState.onKeydown = null;
   refillAutocompleteState.onDocumentClick = null;
+  refillAutocompleteState.onGestureStart = null;
+  refillAutocompleteState.onGestureMove = null;
+  refillAutocompleteState.onGestureEnd = null;
+  refillAutocompleteState.onSuggestionsScroll = null;
+  refillAutocompleteState.onGestureCancel = null;
+  refillAutocompleteState.onSuggestionsClick = null;
 }
+const cleanupAutocompleteListeners = cleanupRefillAutocomplete;
+window.cleanupRefillAutocomplete = cleanupRefillAutocomplete;
+window.cleanupAutocompleteListeners = cleanupAutocompleteListeners;
 
 function initRefillAutocomplete() {
   if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
@@ -744,6 +802,58 @@ function initRefillAutocomplete() {
 
   // Si se re-inicializa sobre otro input/dropdown, limpiar listeners previos
   cleanupRefillAutocomplete();
+
+  let startX = 0;
+  let startY = 0;
+  let startScrollTop = 0;
+  let gestureActive = false;
+  let moved = false;
+  let noGestureScrollAt = null;
+  const handledItems = typeof WeakSet === 'function' ? new WeakSet() : new Set();
+
+  const getGestureCoords = (e) => {
+    const pt = e?.touches?.[0] || e?.changedTouches?.[0] || e || {};
+    const x = Number(pt.clientX ?? pt.pageX ?? pt.x ?? 0);
+    const y = Number(pt.clientY ?? pt.pageY ?? pt.y ?? 0);
+    return {
+      x: Number.isFinite(x) ? x : 0,
+      y: Number.isFinite(y) ? y : 0
+    };
+  };
+
+  const onGestureStart = (e) => {
+    const coords = getGestureCoords(e);
+    startX = coords.x;
+    startY = coords.y;
+    startScrollTop = Number(suggestions.scrollTop) || 0;
+    gestureActive = true;
+    moved = false;
+    noGestureScrollAt = null;
+  };
+
+  const onGestureMove = (e) => {
+    const coords = getGestureCoords(e);
+    const currentScrollTop = Number(suggestions.scrollTop) || 0;
+    if (Math.hypot(coords.x - startX, coords.y - startY) > 8 || Math.abs(currentScrollTop - startScrollTop) > 4) {
+      moved = true;
+    }
+  };
+
+  const onGestureEnd = () => {
+    gestureActive = false;
+  };
+
+  const onSuggestionsScroll = () => {
+    moved = true;
+    if (!gestureActive) {
+      noGestureScrollAt = Date.now();
+    }
+  };
+
+  const onGestureCancel = () => {
+    moved = true;
+    gestureActive = false;
+  };
 
   const selectProduct = async (code, name) => {
     const barcodeInput = document.getElementById('refill-barcode');
@@ -765,10 +875,33 @@ function initRefillAutocomplete() {
     }, 80);
   };
 
+  const onSuggestionsClick = (e) => {
+    if (e && e._refillSuggestionClickChecked) return;
+    const target = e?.target;
+    const item = typeof target?.closest === 'function'
+      ? target.closest('.suggestion-item')
+      : (target?.classList?.contains?.('suggestion-item') ? target : null);
+    if (!item) return;
+    if (moved || (noGestureScrollAt !== null && (Date.now() - noGestureScrollAt < 200))) {
+      moved = false;
+      noGestureScrollAt = null;
+      return;
+    }
+    if (handledItems.has(item)) return;
+    handledItems.add(item);
+    if (typeof e?.preventDefault === 'function') e.preventDefault();
+    if (typeof e?.stopPropagation === 'function') e.stopPropagation();
+    selectProduct(item.dataset?.code, item.dataset?.name);
+  };
+
   const onInput = () => {
     clearTimeout(refillAutocompleteState.debounceTimer);
+    gestureActive = false;
+    moved = false;
+    noGestureScrollAt = null;
     const query = String(input.value || '').trim();
     if (query.length < 2) {
+      cleanupSuggestionItemListeners();
       if (suggestions.style) suggestions.style.display = 'none';
       return;
     }
@@ -780,6 +913,10 @@ function initRefillAutocomplete() {
       if (refillAutocompleteState.input !== input || refillAutocompleteState.suggestions !== suggestions) {
         return;
       }
+      cleanupSuggestionItemListeners();
+      gestureActive = false;
+      moved = false;
+      noGestureScrollAt = null;
       if (Array.isArray(results) && results.length > 0) {
         suggestions.innerHTML = results.map(p => `
           <div class="suggestion-item" data-code="${safeEscape(p.codigo)}" data-name="${safeEscape(p.nombre)}">
@@ -798,17 +935,26 @@ function initRefillAutocomplete() {
 
         if (typeof suggestions.querySelectorAll === 'function') {
           suggestions.querySelectorAll('.suggestion-item').forEach(item => {
+            if (!item || typeof item.addEventListener !== 'function') return;
             let handled = false;
             const handler = (e) => {
-              if (handled) return;
+              if (e && typeof e === 'object') {
+                try { e._refillSuggestionClickChecked = true; } catch (_) {}
+              }
+              if (moved || (noGestureScrollAt !== null && (Date.now() - noGestureScrollAt < 200))) {
+                moved = false;
+                noGestureScrollAt = null;
+                return;
+              }
+              if (handled || handledItems.has(item)) return;
               handled = true;
-              e.preventDefault();
-              e.stopPropagation();
-              selectProduct(item.dataset.code, item.dataset.name);
+              handledItems.add(item);
+              if (typeof e?.preventDefault === 'function') e.preventDefault();
+              if (typeof e?.stopPropagation === 'function') e.stopPropagation();
+              selectProduct(item.dataset?.code, item.dataset?.name);
             };
-            item.addEventListener('pointerdown', handler);
-            item.addEventListener('mousedown', handler);
             item.addEventListener('click', handler);
+            refillAutocompleteState.itemClickHandlers.push({ item, handler });
           });
         }
       } else if (suggestions.style) {
@@ -819,12 +965,12 @@ function initRefillAutocomplete() {
 
   const onKeydown = async (e) => {
     if (e.key === 'Enter') {
-      e.preventDefault();
+      if (typeof e.preventDefault === 'function') e.preventDefault();
       const firstItem = typeof suggestions.querySelector === 'function'
         ? suggestions.querySelector('.suggestion-item')
         : null;
       if (firstItem && suggestions.style?.display === 'block') {
-        await selectProduct(firstItem.dataset.code, firstItem.dataset.name);
+        await selectProduct(firstItem.dataset?.code, firstItem.dataset?.name);
       } else {
         const q = String(input.value || '').trim();
         if (q.length >= 2 && typeof window.buscarCatalogoPorNombre === 'function') {
@@ -845,8 +991,22 @@ function initRefillAutocomplete() {
     }
   };
 
-  input.addEventListener('input', onInput);
-  input.addEventListener('keydown', onKeydown);
+  if (typeof input.addEventListener === 'function') {
+    input.addEventListener('input', onInput);
+    input.addEventListener('keydown', onKeydown);
+  }
+  if (typeof suggestions.addEventListener === 'function') {
+    suggestions.addEventListener('pointerdown', onGestureStart);
+    suggestions.addEventListener('touchstart', onGestureStart, { passive: true });
+    suggestions.addEventListener('pointermove', onGestureMove);
+    suggestions.addEventListener('touchmove', onGestureMove, { passive: true });
+    suggestions.addEventListener('pointerup', onGestureEnd);
+    suggestions.addEventListener('touchend', onGestureEnd, { passive: true });
+    suggestions.addEventListener('scroll', onSuggestionsScroll, { passive: true });
+    suggestions.addEventListener('pointercancel', onGestureCancel);
+    suggestions.addEventListener('touchcancel', onGestureCancel);
+    suggestions.addEventListener('click', onSuggestionsClick);
+  }
   if (typeof document.addEventListener === 'function') {
     document.addEventListener('click', onDocumentClick);
   }
@@ -857,6 +1017,13 @@ function initRefillAutocomplete() {
     onInput,
     onKeydown,
     onDocumentClick,
+    onGestureStart,
+    onGestureMove,
+    onGestureEnd,
+    onSuggestionsScroll,
+    onGestureCancel,
+    onSuggestionsClick,
+    itemClickHandlers: [],
     debounceTimer: null
   };
 }
@@ -1147,23 +1314,37 @@ window.selectLoteForRefillSafe = window.seleccionarLote;
 
 function actualizarVisibilidadManualEntry() {
   const expiryGroup = document.getElementById('refill-expiry-date-group');
+  const expiryInput = document.getElementById('refill-expiry-date');
   const warehouseInput = document.getElementById('refill-warehouse');
   const RECEPTION = window.INVENTORY_CORE?.RECEPTION_WAREHOUSE || "📥 Recepción";
 
   if (refillMode === 'reception') {
-    if (expiryGroup) expiryGroup.style.display = 'none';
+    if (expiryGroup?.style) expiryGroup.style.display = 'block';
+    if (expiryInput) {
+      expiryInput.required = false;
+      if (typeof expiryInput.removeAttribute === 'function') expiryInput.removeAttribute('required');
+    }
     if (warehouseInput) {
       warehouseInput.readOnly = true;
       warehouseInput.value = RECEPTION;
     }
   } else if (refillMode === 'entry') {
-    if (expiryGroup) expiryGroup.style.display = 'block';
+    if (expiryGroup?.style) expiryGroup.style.display = 'block';
+    if (expiryInput) {
+      expiryInput.required = false;
+      if (typeof expiryInput.removeAttribute === 'function') expiryInput.removeAttribute('required');
+    }
     if (warehouseInput) {
       warehouseInput.readOnly = false;
       warehouseInput.placeholder = "Selecciona o escribe la bodega";
     }
   } else {
-    if (expiryGroup) expiryGroup.style.display = 'none';
+    if (expiryGroup?.style) expiryGroup.style.display = 'none';
+    if (expiryInput) {
+      expiryInput.required = false;
+      if (typeof expiryInput.removeAttribute === 'function') expiryInput.removeAttribute('required');
+      expiryInput.value = '';
+    }
     if (warehouseInput) {
       warehouseInput.readOnly = true;
       if (!refillCurrentLoteId) warehouseInput.placeholder = "Se llenará automáticamente";
@@ -1246,7 +1427,7 @@ function sincronizarStockEnMemoriaRefill(params) {
       const pUbi = (typeof window.normalizarNombreBodega === 'function')
         ? window.normalizarNombreBodega(p.ubicacion || p.bodega || '')
         : (typeof normalizarNombreBodega === 'function' ? normalizarNombreBodega(p.ubicacion || p.bodega || '') : (p.ubicacion || p.bodega || '').trim());
-      const pCad = (p.fechaCaducidad || '').trim();
+      const pCad = (p.fechaCaducidad && p.fechaCaducidad !== 'sin-fecha') ? String(p.fechaCaducidad).trim() : '';
       return pUbi.toLowerCase() === normalizedWh.toLowerCase() && pCad === caducidad;
     });
 
@@ -3026,7 +3207,7 @@ window.handleRefillSubmitSafe = function(event) {
 
     const product = refillCurrentProduct;
     const warehouse = document.getElementById('refill-warehouse')?.value || 'General';
-    const expiryDate = document.getElementById('refill-expiry-date')?.value || '';
+    const expiryDate = String(document.getElementById('refill-expiry-date')?.value || '').trim();
     const opFingerprint = getRefillOperationFingerprint({
       mode: refillMode,
       product,
@@ -3108,9 +3289,12 @@ function limpiarFormularioRefillSafe() {
   if (suggestions) suggestions.style.display = 'none';
   const nameSearch = document.getElementById('refill-name-search');
   if (nameSearch) nameSearch.value = '';
+  const expiryInput = document.getElementById('refill-expiry-date');
+  if (expiryInput) expiryInput.value = '';
   refillCurrentProduct = null;
   refillCurrentLoteId = null;
   clearRefillActiveOperationId();
+  actualizarVisibilidadManualEntry();
 }
 window.limpiarFormularioRefillSafe = limpiarFormularioRefillSafe;
 

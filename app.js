@@ -117,7 +117,36 @@ window.addEventListener('hashchange', () => {
   if (hash) switchTab(hash, false);
 });
 
-function runTabLoader(tabName) {
+async function runTabLoader(tabName) {
+  if (tabName === 'alerts') {
+    const hasMovs = Array.isArray(window.ANALYTICS_STATE?.movimientos)
+      && window.ANALYTICS_STATE.movimientos.length > 0;
+    const hasLastLoaded = Boolean(
+      window.ANALYTICS_STATE?._lastLoadedAt || window.ANALYTICS_STATE?.lastLoadedAt
+    );
+    if ((!window.ANALYTICS_STATE?.movimientos || !hasLastLoaded || (!hasMovs && window.ANALYTICS_STATE?._dirty))
+      && typeof window.loadStats === 'function') {
+      try {
+        await window.loadStats();
+      } catch (err) {
+        console.warn('⚠️ [app] Error al cargar estadísticas para Alertas:', err?.message || err);
+      }
+    }
+    if (typeof window.loadRefillsToday === 'function'
+      && !window.REFILLS_TODAY_STATE?._subscribedDet
+      && !window.REFILLS_TODAY_STATE?._isSubscribing) {
+      Promise.resolve(window.loadRefillsToday())
+        .then(() => {
+          if (window.APP_STATE?.activeTab === 'alerts') window.renderAlertsTab?.();
+          window.updateAlertsBadge?.();
+        })
+        .catch(() => {});
+    }
+    window.renderAlertsTab?.();
+    window.updateAlertsBadge?.();
+    return;
+  }
+
   if (tabName === 'refills-today') {
     if (typeof window.loadRefillsToday === 'function') {
       window.loadRefillsToday();
@@ -265,6 +294,8 @@ function initAppDomState() {
   if (initialHash) {
     switchTab(initialHash, false);
   }
+
+  typeof window.updateAlertsBadge === 'function' && window.updateAlertsBadge();
 }
 
 if (document.readyState === 'loading') {
@@ -295,6 +326,7 @@ function reconectarRTDBSiHaceFalta() {
   if (typeof window.checkRefillsTodayRollover === 'function') {
     window.checkRefillsTodayRollover();
   }
+  typeof window.updateAlertsBadge === 'function' && window.updateAlertsBadge();
   if (typeof firebase === 'undefined' || typeof firebase.database !== 'function') return;
   clearTimeout(reconexionTimer);
   reconexionTimer = setTimeout(() => {

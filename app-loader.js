@@ -22,17 +22,17 @@
     'listener-manager.js?v=1.0',
     'inventory-core.js?v=6.7',
     'scanner-mlkit.js?v=7.3',
-    'refill-safe.js?v=7.1',
+    'refill-safe.js?v=7.2',
     'inventory.js?v=3.3',
     'search-controller.js?v=1.1',
     'lote-mover.js?v=1.2',
-    'app.js?v=2.5',
+    'app.js?v=2.6',
     'audit.js?v=3.4',
     'system.js?v=1.3',
     'weather.js?v=1.8',
     'profile-ui.js?v=2.6',
     'analytics.js?v=2.1',
-    'alerts.js?v=1.0',
+    'alerts.js?v=1.1',
     'ai-phrases.js?v=1.8'
   ];
 
